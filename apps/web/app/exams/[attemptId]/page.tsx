@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AlarmCheckIcon } from "pulsoicon-react";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
@@ -20,7 +20,7 @@ function formatRemaining(expiresAt: string, nowMs: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export default function ExamAttemptPage() {
+function ExamAttemptInner() {
   const { attemptId } = useParams<{ attemptId: string }>();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -269,5 +269,13 @@ export default function ExamAttemptPage() {
         )}
       </div>
     </WorkspaceShell>
+  );
+}
+
+export default function ExamAttemptPage() {
+  return (
+    <Suspense fallback={null}>
+      <ExamAttemptInner />
+    </Suspense>
   );
 }
