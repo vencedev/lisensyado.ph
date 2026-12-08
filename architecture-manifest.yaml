@@ -1,0 +1,40 @@
+# Module boundary manifest.
+# Confirm these paths against the actual repository as modules are scaffolded.
+version: 1
+status: accepted
+modules:
+  auth:
+    path: apps/api/src/modules/auth
+    may_depend_on: [users, organizations]
+  users:
+    path: apps/api/src/modules/users
+    may_depend_on: []
+  organizations:
+    path: apps/api/src/modules/organizations
+    may_depend_on: [users]
+  courses:
+    path: apps/api/src/modules/courses
+    may_depend_on: [organizations, content]
+  content:
+    path: apps/api/src/modules/content
+    may_depend_on: [organizations, users]
+  learning:
+    path: apps/api/src/modules/learning
+    may_depend_on: [users, courses, content]
+  examinations:
+    path: apps/api/src/modules/examinations
+    may_depend_on: [users, courses, content, organizations]
+  progress:
+    path: apps/api/src/modules/progress
+    may_depend_on: [learning, examinations, courses, users]
+  payments:
+    path: apps/api/src/modules/payments
+    may_depend_on: [users, organizations, courses]
+  notifications:
+    path: apps/api/src/modules/notifications
+    may_depend_on: [users, organizations]
+rules:
+  - "Dependencies must use public module interfaces."
+  - "No imports from another module's private infrastructure, persistence, entities, or internal folders."
+  - "No circular module dependencies."
+  - "Support Chat for Payment Proof verification lives inside payments."

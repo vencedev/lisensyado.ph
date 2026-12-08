@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f1f8ee;
+  --bg-surface: #ffffff;
+  --bg-surface-soft: #e8ffd7;
+  --text-primary: #1b2e20;
+  --text-secondary: #4b6b53;
+  --text-muted: #6c8a74;
+  --accent: #3e5f44;
+  --accent-hover: #2f4934;
+  --accent-soft: #5e936c;
+  --accent-mint: #93da97;
+  --border-subtle: rgba(62, 95, 68, 0.14);
+}
+
+.dark {
+  --bg-canvas: #0d1410;
+  --bg-surface: #1d2d23;
+  --bg-surface-soft: #283e30;
+  --text-primary: #e8ffd7;
+  --text-secondary: #93da97;
+  --text-muted: #7eb587;
+  --accent: #5e936c;
+  --accent-hover: #4c7b58;
+  --accent-soft: #93da97;
+  --accent-mint: #93da97;
+  --border-subtle: rgba(147, 218, 151, 0.26);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-soft: var(--bg-surface-soft);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-mint: var(--accent-mint);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(62, 95, 68, 0.11) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}

@@ -1,0 +1,100 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  type AuthenticatedRequest,
+  SessionGuard,
+} from '../auth/session.guard.js';
+import {
+  CheckPracticeDto,
+  FlashcardReviewResultDto,
+  LearningOverviewDto,
+  PracticeResultDto,
+  ReviewFlashcardDto,
+  StreakDto,
+} from './learning.dto.js';
+import { LearningService } from './learning.service.js';
+
+@ApiTags('learning')
+@ApiCookieAuth('session')
+@UseGuards(SessionGuard)
+@Controller('learning')
+export class LearningController {
+  constructor(private readonly learningService: LearningService) {}
+
+  // route: GET /learning/programs/:programId/overview -> SessionGuard -> Content + completions/reviews -> 200 LearningOverviewDto
+  @Get('programs/:programId/overview')
+  @ApiOkResponse({ type: LearningOverviewDto })
+  getOverview(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+  ): Promise<LearningOverviewDto> {
+    return this.learningService.getProgramOverview(req.user.id, programId);
+  }
+
+  // route: POST /learning/lessons/:lessonId/complete -> SessionGuard -> idempotent completion insert -> 204
+  @Post('lessons/:lessonId/complete')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  completeLesson(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<void> {
+    return this.learningService.completeLesson(req.user.id, lessonId);
+  }
+
+  // route: POST /learning/practice/check -> SessionGuard -> grade MCQ/numerical -> 200 PracticeResultDto
+  @Post('practice/check')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: PracticeResultDto })
+  checkPractice(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CheckPracticeDto,
+  ): Promise<PracticeResultDto> {
+    return this.learningService.checkPracticeAnswer(
+      req.user.id,
+      dto.questionId,
+      dto.answer,
+    );
+  }
+
+  // route: POST /learning/flashcards/:flashcardId/review -> SessionGuard -> upsert spaced-repetition review -> 200 FlashcardReviewResultDto
+  @Post('flashcards/:flashcardId/review')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: FlashcardReviewResultDto })
+  reviewFlashcard(
+    @Req() req: AuthenticatedRequest,
+    @Param('flashcardId', ParseUUIDPipe) flashcardId: string,
+    @Body() dto: ReviewFlashcardDto,
+  ): Promise<FlashcardReviewResultDto> {
+    return this.learningService.reviewFlashcard(
+      req.user.id,
+      flashcardId,
+      dto.rating,
+    );
+  }
+
+  // route: GET /learning/streak -> SessionGuard -> compute consecutive check-in streak -> 200 StreakDto
+  @Get('streak')
+  @ApiOkResponse({ type: StreakDto })
+  getStreak(@Req() req: AuthenticatedRequest): Promise<StreakDto> {
+    return this.learningService.getStreak(req.user.id);
+  }
+
+  // route: POST /learning/streak/check-in -> SessionGuard -> idempotent today check-in -> 200 StreakDto
+  @Post('streak/check-in')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: StreakDto })
+  checkInToday(@Req() req: AuthenticatedRequest): Promise<StreakDto> {
+    return this.learningService.checkInToday(req.user.id);
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "lisensyado.ph",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:api": "pnpm --filter api start:dev",
+    "dev:web": "pnpm --filter web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm --filter api test",
+    "openapi:generate": "pnpm --filter api openapi:generate",
+    "api:gen": "pnpm --filter api openapi:generate && pnpm --filter web api:types",
+    "redis:up": "docker compose up -d",
+    "redis:down": "docker compose down"
+  }
+}

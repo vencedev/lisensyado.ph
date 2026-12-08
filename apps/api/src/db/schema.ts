@@ -1,0 +1,350 @@
+import {
+  boolean,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  email: text('email').notNull().unique(),
+  fullName: text('full_name').notNull(),
+  role: text('role').notNull().default('reviewee'),
+  targetExamDate: text('target_exam_date'),
+  passwordHash: text('password_hash'),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const sessions = pgTable('sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const oauthAccounts = pgTable(
+  'oauth_accounts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    providerAccountId: text('provider_account_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('oauth_provider_account_idx').on(
+      table.provider,
+      table.providerAccountId,
+    ),
+  ],
+);
+
+export const programs = pgTable('programs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const subjects = pgTable(
+  'subjects',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('subjects_program_code_idx').on(table.programId, table.code),
+  ],
+);
+
+export const programRegistrations = pgTable(
+  'program_registrations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('program_registrations_user_program_idx').on(
+      table.userId,
+      table.programId,
+    ),
+  ],
+);
+
+export const lessons = pgTable('lessons', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  subjectId: uuid('subject_id')
+    .notNull()
+    .references(() => subjects.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  bodyMarkdown: text('body_markdown').notNull(),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const questions = pgTable('questions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  subjectId: uuid('subject_id')
+    .notNull()
+    .references(() => subjects.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(), // 'mcq' | 'numerical'
+  prompt: text('prompt').notNull(),
+  choicesJson: text('choices_json'), // JSON string[] for mcq
+  answerKey: text('answer_key').notNull(),
+  explanation: text('explanation').notNull(),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
+  version: integer('version').notNull().default(1),
+});
+
+export const flashcards = pgTable('flashcards', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  subjectId: uuid('subject_id')
+    .notNull()
+    .references(() => subjects.id, { onDelete: 'cascade' }),
+  front: text('front').notNull(),
+  back: text('back').notNull(),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const lessonCompletions = pgTable(
+  'lesson_completions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    completedAt: timestamp('completed_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('lesson_completions_user_lesson_idx').on(
+      table.userId,
+      table.lessonId,
+    ),
+  ],
+);
+
+export const flashcardReviews = pgTable(
+  'flashcard_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    flashcardId: uuid('flashcard_id')
+      .notNull()
+      .references(() => flashcards.id, { onDelete: 'cascade' }),
+    rating: text('rating').notNull(),
+    nextReviewAt: timestamp('next_review_at', { withTimezone: true }).notNull(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('flashcard_reviews_user_card_idx').on(
+      table.userId,
+      table.flashcardId,
+    ),
+  ],
+);
+
+export const exams = pgTable('exams', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  programId: uuid('program_id')
+    .notNull()
+    .references(() => programs.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
+  isPublished: boolean('is_published').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const examAttempts = pgTable('exam_attempts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  examId: uuid('exam_id')
+    .notNull()
+    .references(() => exams.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('in_progress'), // 'in_progress' | 'submitted' | 'expired'
+  startedAt: timestamp('started_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  score: integer('score'),
+  totalItems: integer('total_items').notNull(),
+  subjectBreakdownJson: text('subject_breakdown_json'),
+});
+
+export const examAttemptItems = pgTable(
+  'exam_attempt_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    attemptId: uuid('attempt_id')
+      .notNull()
+      .references(() => examAttempts.id, { onDelete: 'cascade' }),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questions.id),
+    questionVersion: integer('question_version').notNull(),
+    subjectCode: text('subject_code').notNull(),
+    type: text('type').notNull(),
+    promptSnapshot: text('prompt_snapshot').notNull(),
+    choicesSnapshotJson: text('choices_snapshot_json'),
+    answerKeySnapshot: text('answer_key_snapshot').notNull(),
+    sortOrder: integer('sort_order').notNull(),
+    selectedAnswer: text('selected_answer'),
+    isCorrect: boolean('is_correct'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('exam_attempt_items_attempt_question_idx').on(
+      table.attemptId,
+      table.questionId,
+    ),
+  ],
+);
+
+export const subscriptionPlans = pgTable('subscription_plans', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  programId: uuid('program_id')
+    .notNull()
+    .references(() => programs.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  pricePhp: integer('price_php').notNull(),
+  durationDays: integer('duration_days').notNull(),
+  qrImageUrl: text('qr_image_url').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+});
+
+export const subscriptions = pgTable('subscriptions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  programId: uuid('program_id')
+    .notNull()
+    .references(() => programs.id, { onDelete: 'cascade' }),
+  planId: uuid('plan_id')
+    .notNull()
+    .references(() => subscriptionPlans.id),
+  status: text('status').notNull().default('active'), // 'active' | 'expired' | 'cancelled'
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const supportThreads = pgTable('support_threads', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const supportMessages = pgTable('support_messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  senderUserId: uuid('sender_user_id')
+    .notNull()
+    .references(() => users.id),
+  senderRole: text('sender_role').notNull(), // 'reviewee' | 'admin'
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const paymentProofs = pgTable('payment_proofs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => supportThreads.id, { onDelete: 'cascade' }),
+  messageId: uuid('message_id')
+    .notNull()
+    .references(() => supportMessages.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  planId: uuid('plan_id')
+    .notNull()
+    .references(() => subscriptionPlans.id),
+  objectKey: text('object_key').notNull(),
+  status: text('status').notNull().default('pending'), // 'pending' | 'approved' | 'rejected'
+  reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
+  reviewNote: text('review_note'),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+});
+
+export const studyCheckins = pgTable(
+  'study_checkins',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    checkinDate: text('checkin_date').notNull(), // YYYY-MM-DD (UTC+8)
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('study_checkins_user_date_idx').on(
+      table.userId,
+      table.checkinDate,
+    ),
+  ],
+);
