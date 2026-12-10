@@ -9,10 +9,14 @@ import {
 import { and, eq, gt } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
-import { oauthAccounts, sessions, users } from '../../db/schema.js';
+import { oauthAccounts, sessions } from '../../db/schema.js';
 import { RedisService } from '../../infra/redis/redis.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { UsersService, type PublicUser } from '../users/users.service.js';
+import {
+  UsersService,
+  type PublicUser,
+  type UserSummary,
+} from '../users/users.service.js';
 import {
   generateSessionToken,
   hashPassword,
@@ -59,11 +63,13 @@ export class AuthService {
     if (existing) {
       throw new ConflictException('Email is already registered');
     }
-    const user = await this.usersService.createUser({
+    const created = await this.usersService.createUser({
       email: dto.email,
       fullName: dto.fullName,
       passwordHash: hashPassword(dto.password),
     });
+    const user = await this.usersService.getProfileById(created.id);
+    if (!user) throw new ServiceUnavailableException('Created user was not found');
     const sessionToken = await this.createSession(user.id);
     void this.notificationsService
       ?.sendWelcomeEmail(user.id)
@@ -81,37 +87,28 @@ export class AuthService {
     ) {
       throw new UnauthorizedException('Invalid email or password');
     }
+    const user = await this.usersService.getProfileById(existing.id);
+    if (!user) throw new UnauthorizedException('Invalid email or password');
     const sessionToken = await this.createSession(existing.id);
     return {
-      user: {
-        id: existing.id,
-        email: existing.email,
-        fullName: existing.fullName,
-        role: existing.role,
-        targetExamDate: existing.targetExamDate,
-      },
+      user,
       sessionToken,
     };
   }
 
-  async getSessionUser(token: string): Promise<PublicUser | null> {
+  async getSessionUser(token: string): Promise<UserSummary | null> {
     const tokenHash = hashSessionToken(token);
-    const cached = await this.redisService?.getSession<PublicUser>(tokenHash);
+    const cached = await this.redisService?.getSession<UserSummary>(tokenHash);
     if (cached) {
-      return cached;
+      return this.usersService.findById(cached.id);
     }
 
     const [row] = await this.requireDb()
       .select({
-        id: users.id,
-        email: users.email,
-        fullName: users.fullName,
-        role: users.role,
-        targetExamDate: users.targetExamDate,
+        userId: sessions.userId,
         expiresAt: sessions.expiresAt,
       })
       .from(sessions)
-      .innerJoin(users, eq(sessions.userId, users.id))
       .where(
         and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, new Date())),
       )
@@ -119,10 +116,11 @@ export class AuthService {
 
     if (!row) return null;
 
-    const { expiresAt, ...user } = row;
     const remainingSeconds = Math.floor(
-      (expiresAt.getTime() - Date.now()) / 1000,
+      (row.expiresAt.getTime() - Date.now()) / 1000,
     );
+    const user = await this.usersService.findById(row.userId);
+    if (!user) return null;
     if (remainingSeconds > 0) {
       await this.redisService?.setSession(
         tokenHash,
@@ -222,7 +220,7 @@ export class AuthService {
       )
       .limit(1);
 
-    let user: PublicUser | null = linked
+    let user: UserSummary | null = linked
       ? await this.usersService.findById(linked.userId)
       : await this.usersService.findByEmail(profile.email);
 
@@ -246,9 +244,13 @@ export class AuthService {
     }
 
     const sessionToken = await this.createSession(user.id);
+    const publicUser = await this.usersService.getProfileById(user.id);
+    if (!publicUser) {
+      throw new ServiceUnavailableException('User profile was not found');
+    }
     void this.notificationsService
       ?.sendWelcomeEmail(user.id)
       .catch(() => undefined);
-    return { user, sessionToken };
+    return { user: publicUser, sessionToken };
   }
 }

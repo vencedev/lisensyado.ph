@@ -5,11 +5,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import type { PublicUser } from '../users/users.service.js';
+import type { UserSummary } from '../users/users.service.js';
 import { getCookieValue } from './auth.crypto.js';
 import { AuthService } from './auth.service.js';
 
-export type AuthenticatedRequest = Request & { user: PublicUser };
+export type AuthenticatedRequest = Request & { user: UserSummary };
 
 @Injectable()
 export class SessionGuard implements CanActivate {

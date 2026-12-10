@@ -49,6 +49,15 @@ describe('AuthService', () => {
         fullName: 'New User',
         role: 'reviewee',
       }),
+      getProfileById: vi.fn().mockResolvedValue({
+        id: 'u1',
+        email: 'new@lisensyado.ph',
+        fullName: 'New User',
+        nickname: null,
+        role: 'reviewee',
+        targetExamDate: null,
+        avatarUrl: null,
+      }),
     };
     const service = new AuthService(db, usersService as never);
 
@@ -70,8 +79,18 @@ describe('AuthService', () => {
         id: 'u1',
         email: 'a@b.com',
         fullName: 'A',
+        nickname: null,
         role: 'reviewee',
         passwordHash: hashPassword('correct-pass'),
+      }),
+      getProfileById: vi.fn().mockResolvedValue({
+        id: 'u1',
+        email: 'a@b.com',
+        fullName: 'A',
+        nickname: null,
+        role: 'reviewee',
+        targetExamDate: null,
+        avatarUrl: null,
       }),
     };
     const service = new AuthService(db, usersService as never);

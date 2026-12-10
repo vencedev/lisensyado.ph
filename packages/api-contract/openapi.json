@@ -159,6 +159,114 @@
         ]
       }
     },
+    "/users/me/profile": {
+      "patch": {
+        "operationId": "UsersController_updateProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/me/avatar-upload-url": {
+      "post": {
+        "operationId": "UsersController_createAvatarUploadUrl",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileImageUploadRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileImageUploadUrlDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/me/avatar": {
+      "patch": {
+        "operationId": "UsersController_setAvatar",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProfileImageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/admin/users": {
       "get": {
         "operationId": "AdminController_listUsers",
@@ -171,7 +279,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/AuthUserDto"
+                    "$ref": "#/components/schemas/AdminUserDto"
                   }
                 }
               }
@@ -217,7 +325,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthUserDto"
+                  "$ref": "#/components/schemas/AdminUserDto"
                 }
               }
             }
@@ -1426,11 +1534,19 @@
           "fullName": {
             "type": "string"
           },
+          "nickname": {
+            "type": "string",
+            "nullable": true
+          },
           "role": {
             "type": "string",
             "example": "reviewee"
           },
           "targetExamDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
             "type": "string",
             "nullable": true
           }
@@ -1439,8 +1555,10 @@
           "id",
           "email",
           "fullName",
+          "nickname",
           "role",
-          "targetExamDate"
+          "targetExamDate",
+          "avatarUrl"
         ]
       },
       "LoginDto": {
@@ -1457,6 +1575,151 @@
         "required": [
           "email",
           "password"
+        ]
+      },
+      "UpdateUserProfileDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "example": "Juan Dela Cruz",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "nickname": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "targetExamDate": {
+            "type": "string",
+            "example": "2027-04-20",
+            "format": "date"
+          }
+        },
+        "required": [
+          "fullName",
+          "targetExamDate"
+        ]
+      },
+      "UserProfileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string"
+          },
+          "targetExamDate": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "nickname",
+          "role",
+          "targetExamDate",
+          "avatarUrl"
+        ]
+      },
+      "ProfileImageUploadRequestDto": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5242880
+          }
+        },
+        "required": [
+          "contentType",
+          "size"
+        ]
+      },
+      "ProfileImageUploadUrlDto": {
+        "type": "object",
+        "properties": {
+          "uploadUrl": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadUrl",
+          "objectKey"
+        ]
+      },
+      "SetProfileImageDto": {
+        "type": "object",
+        "properties": {
+          "objectKey": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "objectKey"
+        ]
+      },
+      "AdminUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string"
+          },
+          "targetExamDate": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "nickname",
+          "role",
+          "targetExamDate"
         ]
       },
       "UpdateUserRoleDto": {

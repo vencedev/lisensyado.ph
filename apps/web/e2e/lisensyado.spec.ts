@@ -20,8 +20,10 @@ test.describe("Lisensyado E2E journeys", () => {
               id: "theme-test-user",
               email: "theme-test@lisensyado.ph",
               fullName: "Theme Test",
+              nickname: null,
               role: "reviewee",
               targetExamDate: "2027-04-20",
+              avatarUrl: null,
             }
           : pathname === "/programs/registrations"
             ? [
@@ -47,9 +49,10 @@ test.describe("Lisensyado E2E journeys", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /Kunti nalang/i })).toBeVisible();
 
-    await page.getByRole("button", { name: "Toggle dark mode" }).dispatchEvent(
-      "click",
-    );
+    await page
+      .getByRole("button", { name: "Open profile menu for Theme Test" })
+      .dispatchEvent("click");
+    await page.getByRole("switch", { name: "Dark mode" }).dispatchEvent("click");
     await expect(page.locator("[data-theme]")).toHaveAttribute(
       "data-theme",
       "dark",
@@ -58,10 +61,10 @@ test.describe("Lisensyado E2E journeys", () => {
       "background-color",
       "rgb(29, 45, 35)",
     );
-    await expect(page.getByLabel("Target exam date")).toHaveCSS(
-      "background-color",
-      "rgb(40, 62, 48)",
-    );
+    await expect(page.getByText("2027-04-20")).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Target exam date" }),
+    ).toHaveCount(0);
 
     await page.getByRole("button", { name: "Expand sidebar" }).dispatchEvent(
       "click",
@@ -94,6 +97,135 @@ test.describe("Lisensyado E2E journeys", () => {
       "background-color",
       "rgb(20, 32, 23)",
     );
+  });
+
+  test("profile menu edits settings and uploads a custom photo", async ({
+    page,
+  }) => {
+    let profile = {
+      id: "profile-test-user",
+      email: "profile-test@lisensyado.ph",
+      fullName: "Profile Test",
+      nickname: "PT",
+      role: "reviewee",
+      targetExamDate: "2027-04-20",
+      avatarUrl: null as string | null,
+    };
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      let data: unknown = [];
+      let status = 200;
+
+      if (pathname === "/auth/me") {
+        data = profile;
+      } else if (pathname === "/payments/support-chat") {
+        data = { threadId: "profile-test-thread", messages: [] };
+      } else if (pathname === "/programs/registrations") {
+        data = [
+          {
+            programId: "profile-test-program",
+            code: "CE",
+            name: "Civil Engineering",
+          },
+        ];
+      } else if (pathname === "/learning/streak") {
+        data = { streakCount: 0, checkedInToday: false };
+      } else if (
+        pathname ===
+        "/learning/programs/profile-test-program/overview"
+      ) {
+        data = { lessons: [], practiceQuestions: [], flashcards: [] };
+      } else if (pathname === "/exams/programs/profile-test-program") {
+        data = { exams: [], recentAttempts: [] };
+      } else if (pathname === "/users/me/profile") {
+        profile = { ...profile, ...JSON.parse(request.postData() ?? "{}") };
+        data = profile;
+      } else if (pathname === "/users/me/avatar-upload-url") {
+        data = {
+          uploadUrl: "http://localhost:3000/profile-image-upload",
+          objectKey: "profile-images/profile-test-user/avatar.png",
+        };
+        status = 201;
+      } else if (pathname === "/users/me/avatar") {
+        profile = {
+          ...profile,
+          avatarUrl: "http://localhost:3000/avatar.png",
+        };
+        data = profile;
+      } else if (pathname === "/auth/logout") {
+        await route.fulfill({ status: 204 });
+        return;
+      }
+
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+    await page.route("http://localhost:3000/profile-image-upload", (route) =>
+      route.fulfill({ status: 200 }),
+    );
+    await page.goto("/");
+
+    await expect(
+      page.getByRole("textbox", { name: "Target exam date" }),
+    ).toHaveCount(0);
+    await expect(page.getByText("2027-04-20")).toBeVisible();
+
+    const profileTrigger = page.getByRole("button", {
+      name: "Open profile menu for PT",
+    });
+    await expect(profileTrigger).toBeVisible();
+    await profileTrigger.dispatchEvent("click");
+    const menu = page.getByRole("dialog", { name: "Profile menu" });
+    await expect(menu.getByText("PT").first()).toBeVisible();
+    await expect(menu.getByText("Profile Test", { exact: true })).toHaveCount(0);
+    await expect(menu.getByText("profile-test@lisensyado.ph")).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Billing" })).toHaveAttribute(
+      "href",
+      "/billing#billing",
+    );
+    await expect(menu.getByRole("link", { name: "Chat" })).toHaveCount(0);
+    await menu.getByRole("link", { name: "Billing" }).click();
+    await expect(page).toHaveURL(/\/billing#billing$/);
+    await expect(
+      page.getByRole("heading", { name: "Subscription & QR Payment" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Open profile menu for PT" })
+      .click();
+    await page.getByRole("dialog", { name: "Profile menu" })
+      .getByRole("link", { name: "Account settings" })
+      .click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(
+      page.getByRole("textbox", { name: "Target exam date" }),
+    ).toHaveAttribute("type", "date");
+
+    await page.getByRole("textbox", { name: /Account name/ }).fill("Updated Name");
+    await page.getByRole("textbox", { name: "Nickname" }).fill("Ace");
+    await page.getByRole("textbox", { name: "Target exam date" })
+      .first()
+      .fill("2027-05-01");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toHaveText("Profile settings saved.");
+
+    await page.getByLabel("Choose profile photo").setInputFiles({
+      name: "avatar.png",
+      mimeType: "image/png",
+      buffer: Buffer.from([137, 80, 78, 71]),
+    });
+    await expect(page.getByRole("status")).toHaveText("Profile photo updated.");
+
+    await page
+      .getByRole("button", { name: "Open profile menu for Ace" })
+      .dispatchEvent("click");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login$/);
   });
 
   test("reviewee registration, program, learning, formal exam, billing chat, and admin guard", async ({

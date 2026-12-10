@@ -31,7 +31,6 @@ export default function Home() {
     minutes: "00",
     seconds: "00",
   });
-
   const { data: user, isLoading } = useQuery({
     queryKey: ["auth", "me"],
     queryFn: async () => {
@@ -206,16 +205,6 @@ export default function Home() {
     onSuccess: (res) => setQotdResult(res),
   });
 
-  const logout = useMutation({
-    mutationFn: async () => {
-      await api.POST("/auth/logout");
-    },
-    onSuccess: () => {
-      queryClient.setQueryData(["auth", "me"], null);
-      router.replace("/login");
-    },
-  });
-
   if (
     isLoading ||
     !user ||
@@ -251,24 +240,8 @@ export default function Home() {
   const activeSubs = subscriptions.filter((s) => s.status === "active");
   const qotd = overview?.practiceQuestions[0];
 
-  const headerRight = (
-    <div className="flex items-center gap-2 sm:gap-3">
-      <span className="hidden sm:inline text-xs text-ink-secondary">
-        <strong className="text-ink">{user.fullName}</strong> ({user.role})
-      </span>
-      <button
-        type="button"
-        onClick={() => logout.mutate()}
-        disabled={logout.isPending}
-        className="rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover cursor-pointer"
-      >
-        {logout.isPending ? "Signing out..." : "Sign out"}
-      </button>
-    </div>
-  );
-
   return (
-    <WorkspaceShell title="Overview" headerRight={headerRight}>
+    <WorkspaceShell title="Overview">
       <div ref={containerRef}>
         {/* Top Row: RoadmapCountdownCard + DailyStreakCard */}
         <section className="dash-reveal w-full grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-5 items-stretch">
@@ -315,7 +288,8 @@ export default function Home() {
                 className="m-0 text-[13.5px] leading-relaxed max-w-[500px]"
                 style={{ color: theme.textSecondary }}
               >
-                Welcome back, {user.fullName}. Keep building mastery in{" "}
+                Welcome back, {user.nickname?.trim() || user.fullName}. Keep
+                building mastery in{" "}
                 {primaryProgram.name}.
               </p>
             </div>
@@ -327,32 +301,13 @@ export default function Home() {
                 border: `1px solid ${theme.border}`,
               }}
             >
-              <div className="flex items-center justify-between gap-2.5 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <div>
                   <div className="text-xs font-bold uppercase tracking-wider opacity-60">
                     PRC Board Exam Schedule
                   </div>
                   <div className="text-sm font-bold mt-0.5">{examDate}</div>
                 </div>
-                <input
-                  type="date"
-                  aria-label="Target exam date"
-                  value={examDate}
-                  onChange={async (e) => {
-                    const nextDate = e.target.value;
-                    if (!nextDate || registrations.length === 0) return;
-                    await api.POST("/programs/onboarding", {
-                      body: {
-                        programIds: registrations.map((r) => r.programId),
-                        targetExamDate: nextDate,
-                      },
-                    });
-                    void queryClient.invalidateQueries({
-                      queryKey: ["auth", "me"],
-                    });
-                  }}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-surface-soft px-2.5 py-1 text-xs font-semibold text-ink"
-                />
               </div>
 
               <div className="grid grid-cols-4 gap-2 sm:gap-3">

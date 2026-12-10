@@ -12,8 +12,10 @@ export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   email: text('email').notNull().unique(),
   fullName: text('full_name').notNull(),
+  nickname: text('nickname'),
   role: text('role').notNull().default('reviewee'),
   targetExamDate: text('target_exam_date'),
+  avatarObjectKey: text('avatar_object_key'),
   passwordHash: text('password_hash'),
   createdAt: timestamp('created_at', { withTimezone: true })
     .defaultNow()

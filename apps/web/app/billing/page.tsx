@@ -138,7 +138,10 @@ export default function BillingPage() {
       }
     >
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-5">
+        <section
+          id="billing"
+          className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-5"
+        >
           <h2 className="font-display text-lg font-bold text-ink">
             Subscription &amp; QR Payment
           </h2>
@@ -209,7 +212,10 @@ export default function BillingPage() {
           )}
         </section>
 
-        <section className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm flex flex-col gap-4">
+        <section
+          id="support-chat"
+          className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm flex flex-col gap-4"
+        >
           <h2 className="font-display text-lg font-bold text-ink">
             Personal Support Chat
           </h2>

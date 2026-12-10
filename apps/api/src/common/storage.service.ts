@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -41,6 +42,7 @@ export class StorageService {
     key: string,
     contentType: string,
     expiresInSeconds = 300,
+    contentLength?: number,
   ): Promise<string> {
     const { client, bucket } = this.requireCfg();
     return getSignedUrl(
@@ -49,9 +51,23 @@ export class StorageService {
         Bucket: bucket,
         Key: key,
         ContentType: contentType,
+        ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
       }),
       { expiresIn: expiresInSeconds },
     );
+  }
+
+  async getObjectMetadata(
+    key: string,
+  ): Promise<{ contentType: string | undefined; contentLength: number | undefined }> {
+    const { client, bucket } = this.requireCfg();
+    const result = await client.send(
+      new HeadObjectCommand({ Bucket: bucket, Key: key }),
+    );
+    return {
+      contentType: result.ContentType,
+      contentLength: result.ContentLength,
+    };
   }
 
   async createPresignedDownloadUrl(

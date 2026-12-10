@@ -25,6 +25,7 @@ import {
 } from "react";
 import { api } from "@/lib/api";
 import { THEMES } from "@/lib/theme";
+import { ProfileMenu } from "./ProfileMenu";
 
 function getTimeGreeting() {
   const hr = new Date().getHours();
@@ -56,7 +57,6 @@ function WorkspaceShellInner({
 
   const railRef = useRef<HTMLElement>(null);
   const chevronRef = useRef<SVGSVGElement>(null);
-  const knobRef = useRef<HTMLSpanElement>(null);
   const greetingRef = useRef<HTMLDivElement>(null);
   const greetIdxRef = useRef(0);
   const userNameRef = useRef("Reviewee");
@@ -94,12 +94,13 @@ function WorkspaceShellInner({
   }, []);
 
   useEffect(() => {
-    const cleanName = user?.fullName?.trim() || "Reviewee";
+    const cleanName =
+      user?.nickname?.trim() || user?.fullName?.trim() || "Reviewee";
     userNameRef.current = cleanName;
     queueMicrotask(() =>
       setGreeting({ prefix: getTimeGreeting(), suffix: `${cleanName} !` }),
     );
-  }, [user?.fullName]);
+  }, [user?.fullName, user?.nickname]);
 
   useEffect(() => {
     const updateClock = () => {
@@ -161,16 +162,6 @@ function WorkspaceShellInner({
     const t = setInterval(cycleGreeting, 4500);
     return () => clearInterval(t);
   }, [cycleGreeting]);
-
-  useEffect(() => {
-    if (!knobRef.current) return;
-    gsap.to(knobRef.current, {
-      x: isDark ? 20 : 0,
-      backgroundColor: isDark ? "#93DA97" : "#3E5F44",
-      duration: 0.34,
-      ease: "back.out(1.7)",
-    });
-  }, [isDark]);
 
   useEffect(() => {
     const el = railRef.current;
@@ -252,7 +243,8 @@ function WorkspaceShellInner({
 
   const logout = useMutation({
     mutationFn: async () => {
-      await api.POST("/auth/logout");
+      const res = await api.POST("/auth/logout");
+      if (res.error) throw new Error("Unable to sign out. Please try again.");
     },
     onSuccess: () => {
       queryClient.setQueryData(["auth", "me"], null);
@@ -366,7 +358,7 @@ function WorkspaceShellInner({
             borderColor: theme.border,
             boxShadow: theme.shadow,
           }}
-          className="hidden md:flex relative shrink-0 min-h-[calc(100vh-40px)] rounded-[26px] border pt-[26px] px-[13px] pb-[22px] flex-col justify-between items-center select-none z-30"
+          className="hidden md:flex relative shrink-0 min-h-[calc(100vh-40px)] rounded-[26px] border pt-[26px] px-[13px] pb-[22px] flex-col items-center select-none z-30"
         >
           <button
             type="button"
@@ -472,36 +464,6 @@ function WorkspaceShellInner({
             </nav>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleDark}
-            aria-label="Toggle dark mode"
-            style={{
-              backgroundColor: isCollapsed ? "transparent" : theme.surfaceSoft,
-            }}
-            className={`rounded-2xl flex items-center cursor-pointer transition-all whitespace-nowrap overflow-hidden ${
-              isCollapsed ? "w-11 h-6 justify-center" : "w-full h-11 px-3.5 justify-between"
-            }`}
-          >
-            {!isCollapsed && (
-              <span className="text-xs font-semibold" style={{ color: theme.textPrimary }}>
-                {isDark ? "Dark mode" : "Light mode"}
-              </span>
-            )}
-            <span
-              className="relative w-11 h-6 rounded-full p-0.5 flex items-center shrink-0"
-              style={{
-                backgroundColor: theme.canvas,
-                border: `1px solid ${theme.border}`,
-              }}
-            >
-              <span
-                ref={knobRef}
-                className="w-4 h-4 rounded-full block"
-                style={{ backgroundColor: theme.accent }}
-              />
-            </span>
-          </button>
         </aside>
 
         <main className="flex-1 min-w-0 flex flex-col gap-5">
@@ -537,31 +499,19 @@ function WorkspaceShellInner({
                 <span style={{ color: theme.textMuted }}>{clock.date}</span>
               </div>
 
-              <button
-                type="button"
-                onClick={toggleDark}
-                aria-label="Toggle theme"
-                style={{
-                  backgroundColor: theme.canvas,
-                  borderColor: theme.border,
-                  color: theme.textSecondary,
-                }}
-                className="md:hidden rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
-              >
-                {isDark ? "☀" : "☾"}
-              </button>
-
-              {headerRight ??
-                (user && (
-                  <button
-                    type="button"
-                    onClick={() => logout.mutate()}
-                    disabled={logout.isPending}
-                    className="rounded-xl bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover cursor-pointer"
-                  >
-                    {logout.isPending ? "Signing out..." : "Sign out"}
-                  </button>
-                ))}
+              {headerRight}
+              {user && (
+                <ProfileMenu
+                  user={user}
+                  isDark={isDark}
+                  isSigningOut={logout.isPending}
+                  signOutError={
+                    logout.error instanceof Error ? logout.error.message : null
+                  }
+                  onToggleTheme={toggleDark}
+                  onSignOut={() => logout.mutate()}
+                />
+              )}
             </div>
           </header>
 

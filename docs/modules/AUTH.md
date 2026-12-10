@@ -27,8 +27,13 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Persistence and API
 
-- Database schema: **TBD**. Do not invent migrations or tables without a feature/data specification.
-- Public application interface: **TBD**.
+- PostgreSQL stores credentials and sessions; Redis session entries are a
+  bounded cache, not the authentication source of truth.
+- The session guard resolves a current `UserSummary` through the public
+  `UsersService` interface. `GET /auth/me` resolves the public profile,
+  including its time-limited avatar URL.
+- Registration and login responses use `AuthUserDto`; profile fields in the
+  contract are maintained in NestJS OpenAPI and generated web types.
 - HTTP endpoints and OpenAPI schemas: define per feature specification.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
@@ -52,4 +57,7 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 
 ## Implementation notes
 
-Do not treat this document as a complete PRD or schema. Update it when decisions are approved, and link the relevant ADR and feature specs.
+The Users profile controller is composed in `AuthModule` so it can reuse the
+session guard without a module cycle; profile persistence remains owned by
+`UsersService`. Do not treat this document as a complete PRD or schema. Update
+it when decisions are approved, and link relevant ADRs and feature specs.

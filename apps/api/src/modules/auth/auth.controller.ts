@@ -8,6 +8,7 @@ import {
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -22,6 +23,7 @@ import { getCookieValue } from './auth.crypto.js';
 import { AuthUserDto, LoginDto, RegisterDto } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
 import { type AuthenticatedRequest, SessionGuard } from './session.guard.js';
+import { UsersService } from '../users/users.service.js';
 
 const COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -38,7 +40,10 @@ function setSessionCookie(res: Response, token: string) {
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly usersService: UsersService,
+  ) {}
 
   // route: POST /auth/register -> rate limit -> validate DTO -> AuthService.register -> set HttpOnly session cookie -> 201 AuthUserDto
   @Post('register')
@@ -83,13 +88,17 @@ export class AuthController {
     res.clearCookie('session', { path: '/' });
   }
 
-  // route: GET /auth/me -> SessionGuard -> return req.user -> 200 AuthUserDto
+  // route: GET /auth/me -> SessionGuard -> resolve the current profile -> 200 AuthUserDto
   @Get('me')
   @UseGuards(SessionGuard)
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: AuthUserDto })
-  me(@Req() req: AuthenticatedRequest): AuthUserDto {
-    return req.user;
+  async me(@Req() req: AuthenticatedRequest): Promise<AuthUserDto> {
+    const user = await this.usersService.getProfileById(req.user.id);
+    if (!user) {
+      throw new UnauthorizedException('User profile was not found');
+    }
+    return user;
   }
 
   // route: GET /auth/google -> redirect to Google OAuth consent screen

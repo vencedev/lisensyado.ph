@@ -132,6 +132,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UsersController_updateProfile"];
+        trace?: never;
+    };
+    "/users/me/avatar-upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["UsersController_createAvatarUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UsersController_setAvatar"];
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -723,14 +771,55 @@ export interface components {
             id: string;
             email: string;
             fullName: string;
+            nickname: string | null;
             /** @example reviewee */
             role: string;
             targetExamDate: string | null;
+            avatarUrl: string | null;
         };
         LoginDto: {
             /** @example reviewee@lisensyado.ph */
             email: string;
             password: string;
+        };
+        UpdateUserProfileDto: {
+            /** @example Juan Dela Cruz */
+            fullName: string;
+            nickname?: string | null;
+            /**
+             * Format: date
+             * @example 2027-04-20
+             */
+            targetExamDate: string;
+        };
+        UserProfileDto: {
+            id: string;
+            email: string;
+            fullName: string;
+            nickname: string | null;
+            role: string;
+            targetExamDate: string | null;
+            avatarUrl: string | null;
+        };
+        ProfileImageUploadRequestDto: {
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png" | "image/webp";
+            size: number;
+        };
+        ProfileImageUploadUrlDto: {
+            uploadUrl: string;
+            objectKey: string;
+        };
+        SetProfileImageDto: {
+            objectKey: string;
+        };
+        AdminUserDto: {
+            id: string;
+            email: string;
+            fullName: string;
+            nickname: string | null;
+            role: string;
+            targetExamDate: string | null;
         };
         UpdateUserRoleDto: {
             /** @enum {string} */
@@ -1215,6 +1304,75 @@ export interface operations {
             };
         };
     };
+    UsersController_updateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+        };
+    };
+    UsersController_createAvatarUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileImageUploadRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileImageUploadUrlDto"];
+                };
+            };
+        };
+    };
+    UsersController_setAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProfileImageDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+        };
+    };
     AdminController_listUsers: {
         parameters: {
             query?: never;
@@ -1229,7 +1387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthUserDto"][];
+                    "application/json": components["schemas"]["AdminUserDto"][];
                 };
             };
         };
@@ -1254,7 +1412,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthUserDto"];
+                    "application/json": components["schemas"]["AdminUserDto"];
                 };
             };
         };

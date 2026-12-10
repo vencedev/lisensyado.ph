@@ -9,3 +9,23 @@ export class UpdateUserRoleDto {
   @IsIn(ASSIGNABLE_ROLES)
   role!: AssignableRole;
 }
+
+export class AdminUserDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  email!: string;
+
+  @ApiProperty()
+  fullName!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  nickname!: string | null;
+
+  @ApiProperty()
+  role!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  targetExamDate!: string | null;
+}

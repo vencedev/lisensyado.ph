@@ -38,9 +38,15 @@ export class AuthUserDto {
   @ApiProperty()
   fullName!: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  nickname!: string | null;
+
   @ApiProperty({ example: 'reviewee' })
   role!: string;
 
   @ApiProperty({ type: String, nullable: true })
   targetExamDate!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  avatarUrl!: string | null;
 }

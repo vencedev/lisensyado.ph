@@ -1,24 +1,48 @@
-import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { StorageService } from '../../common/storage.service.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { users } from '../../db/schema.js';
+import {
+  MAX_PROFILE_IMAGE_BYTES,
+  PROFILE_IMAGE_EXTENSION,
+} from './users.constants.js';
 
-export type PublicUser = {
+export type UserSummary = {
   id: string;
   email: string;
   fullName: string;
+  nickname: string | null;
   role: string;
   targetExamDate: string | null;
 };
 
-export type UserRecord = PublicUser & {
+export type PublicUser = UserSummary & {
+  avatarUrl: string | null;
+};
+
+export type UserRecord = UserSummary & {
   passwordHash: string | null;
 };
 
+type ProfileRow = UserSummary & { avatarObjectKey: string | null };
+
+const PROFILE_IMAGE_PREFIX = 'profile-images/';
+
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: Database | null) {}
+  constructor(
+    @Inject(DRIZZLE_DB) private readonly db: Database | null,
+    private readonly storage: StorageService,
+  ) {}
 
   private requireDb(): Database {
     if (!this.db) {
@@ -33,6 +57,7 @@ export class UsersService {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
         passwordHash: users.passwordHash,
@@ -43,12 +68,13 @@ export class UsersService {
     return row ?? null;
   }
 
-  async findById(id: string): Promise<PublicUser | null> {
+  async findById(id: string): Promise<UserSummary | null> {
     const [row] = await this.requireDb()
       .select({
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
       })
@@ -58,12 +84,29 @@ export class UsersService {
     return row ?? null;
   }
 
+  async getProfileById(id: string): Promise<PublicUser | null> {
+    const [row] = await this.requireDb()
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        role: users.role,
+        targetExamDate: users.targetExamDate,
+        avatarObjectKey: users.avatarObjectKey,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+    return row ? this.toPublicUser(row) : null;
+  }
+
   async createUser(input: {
     email: string;
     fullName: string;
     passwordHash: string | null;
     role?: string;
-  }): Promise<PublicUser> {
+  }): Promise<UserSummary> {
     const [created] = await this.requireDb()
       .insert(users)
       .values({
@@ -76,18 +119,20 @@ export class UsersService {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
       });
     return created;
   }
 
-  async listUsers(): Promise<PublicUser[]> {
+  async listUsers(): Promise<UserSummary[]> {
     return this.requireDb()
       .select({
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
       })
@@ -105,10 +150,111 @@ export class UsersService {
       .where(eq(users.id, userId));
   }
 
+  async updateProfile(
+    userId: string,
+    input: { fullName: string; nickname?: string | null; targetExamDate: string },
+  ): Promise<PublicUser> {
+    const fullName = input.fullName.trim();
+    if (fullName.length < 2) {
+      throw new BadRequestException('Account name must be at least 2 characters');
+    }
+
+    const nickname = input.nickname?.trim() || null;
+    const [updated] = await this.requireDb()
+      .update(users)
+      .set({ fullName, nickname, targetExamDate: input.targetExamDate })
+      .where(eq(users.id, userId))
+      .returning({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        role: users.role,
+        targetExamDate: users.targetExamDate,
+        avatarObjectKey: users.avatarObjectKey,
+      });
+    if (!updated) throw new NotFoundException('User profile was not found');
+    return this.toPublicUser(updated);
+  }
+
+  async createProfileImageUploadUrl(
+    userId: string,
+    contentType: string,
+    size: number,
+  ): Promise<{ uploadUrl: string; objectKey: string }> {
+    const extension = PROFILE_IMAGE_EXTENSION[contentType];
+    if (!extension) {
+      throw new BadRequestException('Unsupported profile image content type');
+    }
+    if (
+      !Number.isInteger(size) ||
+      size < 1 ||
+      size > MAX_PROFILE_IMAGE_BYTES
+    ) {
+      throw new BadRequestException('Profile image must be 5 MB or smaller');
+    }
+
+    const objectKey = `${PROFILE_IMAGE_PREFIX}${userId}/${randomUUID()}.${extension}`;
+    const uploadUrl = await this.storage.createPresignedUploadUrl(
+      objectKey,
+      contentType,
+      300,
+      size,
+    );
+    return { uploadUrl, objectKey };
+  }
+
+  async setProfileImage(userId: string, objectKey: string): Promise<PublicUser> {
+    const expectedPrefix = `${PROFILE_IMAGE_PREFIX}${userId}/`;
+    if (!objectKey.startsWith(expectedPrefix)) {
+      throw new BadRequestException('Invalid profile image object key');
+    }
+
+    const metadata = await this.storage.getObjectMetadata(objectKey);
+    if (
+      !metadata.contentLength ||
+      metadata.contentLength > MAX_PROFILE_IMAGE_BYTES ||
+      !metadata.contentType ||
+      !PROFILE_IMAGE_EXTENSION[metadata.contentType]
+    ) {
+      throw new BadRequestException('Invalid profile image object');
+    }
+
+    const [updated] = await this.requireDb()
+      .update(users)
+      .set({ avatarObjectKey: objectKey })
+      .where(eq(users.id, userId))
+      .returning({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        role: users.role,
+        targetExamDate: users.targetExamDate,
+        avatarObjectKey: users.avatarObjectKey,
+      });
+    if (!updated) throw new NotFoundException('User profile was not found');
+    return this.toPublicUser(updated);
+  }
+
+  private async toPublicUser(row: ProfileRow): Promise<PublicUser> {
+    return {
+      id: row.id,
+      email: row.email,
+      fullName: row.fullName,
+      nickname: row.nickname,
+      role: row.role,
+      targetExamDate: row.targetExamDate,
+      avatarUrl: row.avatarObjectKey
+        ? await this.storage.createPresignedDownloadUrl(row.avatarObjectKey, 3600)
+        : null,
+    };
+  }
+
   async updateRole(
     userId: string,
     role: 'reviewee' | 'instructor' | 'admin',
-  ): Promise<PublicUser | null> {
+  ): Promise<UserSummary | null> {
     const [updated] = await this.requireDb()
       .update(users)
       .set({ role })
@@ -117,6 +263,7 @@ export class UsersService {
         id: users.id,
         email: users.email,
         fullName: users.fullName,
+        nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
       });

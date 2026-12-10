@@ -1,0 +1,62 @@
+import { BadRequestException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import type { StorageService } from '../../common/storage.service.js';
+import { UsersService } from './users.service.js';
+
+describe('UsersService profile images', () => {
+  it('only creates upload URLs for supported image types and bounded sizes', async () => {
+    const createPresignedUploadUrl = vi
+      .fn()
+      .mockResolvedValue('https://upload.test');
+    const storage = {
+      createPresignedUploadUrl,
+    } as unknown as StorageService;
+    const service = new UsersService(null, storage);
+
+    await expect(
+      service.createProfileImageUploadUrl('user-1', 'application/pdf', 100),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.createProfileImageUploadUrl('user-1', 'image/png', 5 * 1024 * 1024 + 1),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(createPresignedUploadUrl).not.toHaveBeenCalled();
+
+    await service.createProfileImageUploadUrl('user-1', 'image/png', 1024);
+    expect(createPresignedUploadUrl).toHaveBeenCalledWith(
+      expect.stringMatching(/^profile-images\/user-1\/[\w-]+\.png$/),
+      'image/png',
+      300,
+      1024,
+    );
+  });
+
+  it('rejects profile images outside the signed-in user namespace', async () => {
+    const getObjectMetadata = vi.fn();
+    const storage = {
+      getObjectMetadata,
+    } as unknown as StorageService;
+    const service = new UsersService(null, storage);
+
+    await expect(
+      service.setProfileImage('user-1', 'profile-images/user-2/avatar.png'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(getObjectMetadata).not.toHaveBeenCalled();
+  });
+
+  it('validates uploaded object metadata before saving an avatar', async () => {
+    const storage = {
+      getObjectMetadata: vi.fn().mockResolvedValue({
+        contentType: 'text/html',
+        contentLength: 100,
+      }),
+    } as unknown as StorageService;
+    const service = new UsersService(null, storage);
+
+    await expect(
+      service.setProfileImage(
+        'user-1',
+        'profile-images/user-1/avatar.png',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

@@ -17,6 +17,8 @@ Dependencies are through public module interfaces, not private repositories/enti
 - profile read/update
 - account status and profile lifecycle
 - user-facing preferences when not owned elsewhere
+- account name, optional nickname, and target exam date
+- user-customized profile photo
 
 ## Boundary rules
 
@@ -25,9 +27,18 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Persistence and API
 
-- Database schema: **TBD**. Do not invent migrations or tables without a feature/data specification.
-- Public application interface: **TBD**.
-- HTTP endpoints and OpenAPI schemas: define per feature specification.
+- PostgreSQL remains the source of truth. `users.nickname` and
+  `users.avatar_object_key` store the optional nickname and private storage key.
+- Profile updates require account name and target exam date; nickname is
+  optional. Email remains read-only in profile settings.
+- `PATCH /users/me/profile` updates those profile fields.
+- Profile photos use `POST /users/me/avatar-upload-url` and
+  `PATCH /users/me/avatar`. Uploads are user-scoped, presigned, limited to
+  PNG/JPEG/WebP, and capped at 5 MB. The API returns a time-limited avatar URL,
+  never the storage key.
+- The HTTP controller is composed in `AuthModule` to reuse its session guard;
+  it calls the exported `UsersService` interface and does not access Auth
+  internals.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -43,10 +54,15 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 
 ## Open decisions
 
-- [ ] Profile fields and verification semantics
+- [ ] Whether account name or target exam date needs verification
 - [ ] Account deletion/export policy
 - [ ] User uniqueness and lifecycle rules
+- [ ] Retention/cleanup policy for replaced profile-photo objects
 
 ## Implementation notes
 
-Do not treat this document as a complete PRD or schema. Update it when decisions are approved, and link the relevant ADR and feature specs.
+The profile fields and upload behavior above were selected for the account
+settings feature. Existing accounts may have no target exam date until it is
+set in settings. Replaced profile-photo objects are not currently deleted.
+This document is not a complete PRD; update it when additional decisions are
+approved and link the relevant ADR or feature specs.
