@@ -1,12 +1,94 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { DRIZZLE_DB } from '../../db/db.module.js';
+import type { Database } from '../../db/index.js';
+import { programExamSeasons } from '../../db/schema.js';
 import { CoursesService } from '../courses/courses.service.js';
 import { ExaminationsService } from '../examinations/examinations.service.js';
 import { LearningService } from '../learning/learning.service.js';
+import { UsersService } from '../users/users.service.js';
 import type {
   ExamScoreTrendDto,
+  LeaderboardEntryDto,
+  LeaderboardSeasonDto,
+  ProgramLeaderboardsDto,
   ProgramProgressDto,
   SubjectProgressDto,
 } from './progress.dto.js';
+
+const LEADERBOARD_LIMIT = 50;
+
+type RankCandidate = {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  value: number;
+};
+
+export function computeSeasonReadiness(input: {
+  lessonsCompleted: number;
+  lessonsTotal: number;
+  flashcardsReviewed: number;
+  flashcardsTotal: number;
+  averageExamPct: number | null;
+}): number {
+  const lessonRatio =
+    input.lessonsTotal > 0 ? input.lessonsCompleted / input.lessonsTotal : 0;
+  const cardRatio =
+    input.flashcardsTotal > 0
+      ? input.flashcardsReviewed / input.flashcardsTotal
+      : 0;
+  return input.averageExamPct !== null
+    ? Math.round(
+        (lessonRatio * 0.4 +
+          cardRatio * 0.25 +
+          (input.averageExamPct / 100) * 0.35) *
+          100,
+      )
+    : Math.round((lessonRatio * 0.6 + cardRatio * 0.4) * 100);
+}
+
+export function rankLeaderboard(
+  candidates: RankCandidate[],
+  currentUserId: string,
+  limit = LEADERBOARD_LIMIT,
+): LeaderboardEntryDto[] {
+  const sorted = [...candidates].sort(
+    (left, right) =>
+      right.value - left.value ||
+      left.displayName.localeCompare(right.displayName) ||
+      left.userId.localeCompare(right.userId),
+  );
+  let rank = 0;
+  let previousValue: number | undefined;
+  const ranked = sorted.map((candidate) => {
+    if (previousValue === undefined || candidate.value !== previousValue) {
+      rank += 1;
+      previousValue = candidate.value;
+    }
+    return {
+      rank,
+      displayName: candidate.displayName,
+      avatarUrl: candidate.avatarUrl,
+      value: candidate.value,
+      isCurrentUser: candidate.userId === currentUserId,
+    };
+  });
+
+  const visible = ranked.slice(0, limit);
+  const currentUser = ranked.find((entry) => entry.isCurrentUser);
+  if (currentUser && !visible.some((entry) => entry.isCurrentUser)) {
+    visible.push(currentUser);
+  }
+  return visible;
+}
 
 export function computeProgramProgress(input: {
   program: {
@@ -115,10 +197,73 @@ export function computeProgramProgress(input: {
 @Injectable()
 export class ProgressService {
   constructor(
+    @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly coursesService: CoursesService,
     private readonly learningService: LearningService,
     private readonly examinationsService: ExaminationsService,
+    private readonly usersService: UsersService,
   ) {}
+
+  private requireDb(): Database {
+    if (!this.db) {
+      throw new ServiceUnavailableException('Database is not configured');
+    }
+    return this.db;
+  }
+
+  private async requireActiveProgram(
+    programId: string,
+  ): Promise<{ id: string; code: string; name: string }> {
+    const program = await this.coursesService.findActiveProgram(programId);
+    if (!program) throw new NotFoundException('Program not found');
+    return program;
+  }
+
+  private async findCurrentSeason(programId: string) {
+    const [season] = await this.requireDb()
+      .select({
+        id: programExamSeasons.id,
+        boardExamDate: programExamSeasons.boardExamDate,
+        startsAt: programExamSeasons.startsAt,
+        endsAt: programExamSeasons.endsAt,
+      })
+      .from(programExamSeasons)
+      .where(
+        and(
+          eq(programExamSeasons.programId, programId),
+          isNull(programExamSeasons.endsAt),
+        ),
+      )
+      .limit(1);
+    return season ?? null;
+  }
+
+  private toSeasonDto(season: {
+    id: string;
+    boardExamDate: string;
+    startsAt: Date;
+    endsAt: Date | null;
+  }): LeaderboardSeasonDto {
+    return {
+      id: season.id,
+      boardExamDate: season.boardExamDate,
+      startsAt: season.startsAt.toISOString(),
+      endsAt: season.endsAt?.toISOString() ?? null,
+    };
+  }
+
+  private assertBoardExamDate(boardExamDate: string): void {
+    const parsed = new Date(`${boardExamDate}T00:00:00.000Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(boardExamDate) ||
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== boardExamDate
+    ) {
+      throw new BadRequestException(
+        'Board exam date must be a valid YYYY-MM-DD date',
+      );
+    }
+  }
 
   async getProgramProgress(
     userId: string,
@@ -143,5 +288,193 @@ export class ProgressService {
       flashcards: overview.flashcards,
       attempts: examData.recentAttempts,
     });
+  }
+
+  async getCurrentProgramSeason(
+    programId: string,
+  ): Promise<LeaderboardSeasonDto | null> {
+    await this.requireActiveProgram(programId);
+    const season = await this.findCurrentSeason(programId);
+    return season ? this.toSeasonDto(season) : null;
+  }
+
+  async createProgramSeason(
+    programId: string,
+    boardExamDate: string,
+    createdBy: string,
+  ): Promise<LeaderboardSeasonDto> {
+    await this.requireActiveProgram(programId);
+    this.assertBoardExamDate(boardExamDate);
+    return this.requireDb().transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`program-leaderboard-season:${programId}`}))`,
+      );
+      const now = new Date();
+      await tx
+        .update(programExamSeasons)
+        .set({ endsAt: now })
+        .where(
+          and(
+            eq(programExamSeasons.programId, programId),
+            isNull(programExamSeasons.endsAt),
+          ),
+        );
+      const [season] = await tx
+        .insert(programExamSeasons)
+        .values({
+          programId,
+          boardExamDate,
+          startsAt: now,
+          createdBy,
+        })
+        .returning({
+          id: programExamSeasons.id,
+          boardExamDate: programExamSeasons.boardExamDate,
+          startsAt: programExamSeasons.startsAt,
+          endsAt: programExamSeasons.endsAt,
+        });
+      return this.toSeasonDto(season);
+    });
+  }
+
+  async correctCurrentProgramSchedule(
+    programId: string,
+    boardExamDate: string,
+  ): Promise<LeaderboardSeasonDto> {
+    await this.requireActiveProgram(programId);
+    this.assertBoardExamDate(boardExamDate);
+    return this.requireDb().transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`program-leaderboard-season:${programId}`}))`,
+      );
+      const [season] = await tx
+        .update(programExamSeasons)
+        .set({ boardExamDate })
+        .where(
+          and(
+            eq(programExamSeasons.programId, programId),
+            isNull(programExamSeasons.endsAt),
+          ),
+        )
+        .returning({
+          id: programExamSeasons.id,
+          boardExamDate: programExamSeasons.boardExamDate,
+          startsAt: programExamSeasons.startsAt,
+          endsAt: programExamSeasons.endsAt,
+        });
+      if (!season) throw new NotFoundException('No active season for Program');
+      return this.toSeasonDto(season);
+    });
+  }
+
+  async getProgramLeaderboards(
+    userId: string,
+    programId: string,
+  ): Promise<ProgramLeaderboardsDto> {
+    const program = await this.requireActiveProgram(programId);
+    if (!(await this.coursesService.isRegistered(userId, programId))) {
+      throw new ForbiddenException('Program registration required');
+    }
+    const season = await this.findCurrentSeason(programId);
+    if (!season) {
+      return {
+        programId,
+        programCode: program.code,
+        programName: program.name,
+        currentSeason: null,
+        averageExamScore: [],
+        readiness: [],
+        examActivity: [],
+      };
+    }
+
+    const registeredUserIds =
+      await this.coursesService.listRegisteredUserIds(programId);
+    const [profiles, activity, examStats] = await Promise.all([
+      this.usersService.listLeaderboardProfiles(registeredUserIds),
+      this.learningService.getProgramSeasonActivity(
+        programId,
+        registeredUserIds,
+        season.startsAt,
+      ),
+      this.examinationsService.getProgramSeasonExamStats(
+        programId,
+        registeredUserIds,
+        season.startsAt,
+      ),
+    ]);
+
+    const activityByUser = new Map(
+      activity.users.map((row) => [row.userId, row]),
+    );
+    const examsByUser = new Map(examStats.map((row) => [row.userId, row]));
+    const candidates = profiles.map((profile) => {
+      const userActivity = activityByUser.get(profile.id);
+      const userExams = examsByUser.get(profile.id);
+      const lessonsCompleted = userActivity?.lessonsCompleted ?? 0;
+      const flashcardsReviewed = userActivity?.flashcardsReviewed ?? 0;
+      const completedAttempts = userExams?.completedAttempts ?? 0;
+      const averageExamPct = userExams?.averageExamPct ?? null;
+      return {
+        userId: profile.id,
+        displayName: profile.displayName,
+        avatarUrl: profile.avatarUrl,
+        hasSeasonActivity:
+          lessonsCompleted + flashcardsReviewed + completedAttempts > 0,
+        averageExamPct,
+        readiness: computeSeasonReadiness({
+          lessonsCompleted,
+          lessonsTotal: activity.lessonTotal,
+          flashcardsReviewed,
+          flashcardsTotal: activity.flashcardTotal,
+          averageExamPct,
+        }),
+        completedAttempts,
+      };
+    });
+
+    return {
+      programId,
+      programCode: program.code,
+      programName: program.name,
+      currentSeason: this.toSeasonDto(season),
+      averageExamScore: rankLeaderboard(
+        candidates.flatMap((candidate) =>
+          candidate.averageExamPct === null
+            ? []
+            : [
+                {
+                  userId: candidate.userId,
+                  displayName: candidate.displayName,
+                  avatarUrl: candidate.avatarUrl,
+                  value: candidate.averageExamPct,
+                },
+              ],
+        ),
+        userId,
+      ),
+      readiness: rankLeaderboard(
+        candidates
+          .filter((candidate) => candidate.hasSeasonActivity)
+          .map((candidate) => ({
+            userId: candidate.userId,
+            displayName: candidate.displayName,
+            avatarUrl: candidate.avatarUrl,
+            value: candidate.readiness,
+          })),
+        userId,
+      ),
+      examActivity: rankLeaderboard(
+        candidates
+          .filter((candidate) => candidate.completedAttempts > 0)
+          .map((candidate) => ({
+            userId: candidate.userId,
+            displayName: candidate.displayName,
+            avatarUrl: candidate.avatarUrl,
+            value: candidate.completedAttempts,
+          })),
+        userId,
+      ),
+    };
   }
 }

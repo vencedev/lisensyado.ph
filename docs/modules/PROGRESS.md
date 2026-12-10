@@ -1,6 +1,7 @@
 # Progress and Analytics Projection Module
 
-**Status:** Proposed boundary; detailed behavior not yet approved.
+**Status:** Proposed boundary; Program Leaderboards behavior is approved in
+the [feature specification](../specifications/features/FEAT-progress-program-leaderboards.md).
 
 ## Purpose and ownership
 
@@ -17,6 +18,7 @@ Dependencies are through public module interfaces, not private repositories/enti
 - progress projections
 - dashboard aggregates
 - analytics read models
+- Program-season leaderboard projections
 
 ## Boundary rules
 
@@ -26,9 +28,12 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Persistence and API
 
-- Database schema: **TBD**. Do not invent migrations or tables without a feature/data specification.
-- Public application interface: **TBD**.
-- HTTP endpoints and OpenAPI schemas: define per feature specification.
+- Database schema is defined per approved feature specification; the
+  leaderboard season schema is in `apps/api/src/db/schema.ts`.
+- Public application interfaces and HTTP endpoints are defined per feature
+  specification and exported through the owning module.
+- OpenAPI schemas are generated from NestJS and stored in
+  `packages/api-contract/openapi.json`.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -44,10 +49,12 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 
 ## Open decisions
 
-- [ ] Metrics and formulas
+- [x] Program Leaderboard metrics and formulas — defined in the approved
+  feature specification.
 - [ ] Freshness/SLA expectations
 - [ ] Rebuild and retention policy
-- [ ] Privacy and analytics access
+- [x] Program Leaderboard privacy and access — defined in the approved
+  feature specification.
 
 ## Implementation notes
 

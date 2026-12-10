@@ -28,6 +28,11 @@ _Avoid_: Teacher, tutor, author
 An optional partner organization that manages its own **Reviewees**, **Instructors**, and courses.
 _Avoid_: Org, tenant, school
 
+**Leaderboard Season**:
+A period of Reviewee rankings for a **Program**, started when an **Admin**
+creates a board-exam schedule.
+_Avoid_: Personal exam countdown, target exam date
+
 **Formal Exam**:
 A timed, scored assessment attempt with strict server-enforced integrity rules.
 _Avoid_: Quiz, test, drill

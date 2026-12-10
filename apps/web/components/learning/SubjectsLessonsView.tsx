@@ -8,6 +8,7 @@ import {
   LockIcon,
 } from "pulsoicon-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { MathText } from "@/components/content/MathText";
 import { THEMES } from "@/lib/theme";
 
 export type LessonViewItem = {
@@ -205,7 +206,7 @@ export function SubjectsLessonsView({
                     {list[0]?.title ?? code}
                   </h3>
                   <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
-                    {list[0]?.summary}
+                    <MathText text={list[0]?.summary ?? ""} />
                   </p>
                 </div>
 
@@ -274,7 +275,7 @@ export function SubjectsLessonsView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-ink truncate">
-                    {lesson.title}
+                    <MathText text={lesson.title} />
                   </span>
                   {lesson.locked ? (
                     <LockIcon size={13} className="shrink-0 text-ink-muted" />
@@ -307,10 +308,10 @@ export function SubjectsLessonsView({
                   {activeLesson.isFreePreview ? " · Free Preview" : " · Locked"}
                 </span>
                 <h3 className="mt-1 text-xl font-extrabold text-ink">
-                  {activeLesson.title}
+                  <MathText text={activeLesson.title} />
                 </h3>
                 <p className="mt-1 text-xs text-ink-secondary">
-                  {activeLesson.summary}
+                  <MathText text={activeLesson.summary} />
                 </p>
               </div>
               {!activeLesson.locked && (
@@ -336,7 +337,7 @@ export function SubjectsLessonsView({
                   border: `1px solid ${theme.border}`,
                 }}
               >
-                {activeLesson.bodyMarkdown}
+                <MathText text={activeLesson.bodyMarkdown} />
               </div>
             ) : (
               <p className="text-xs italic text-ink-muted">

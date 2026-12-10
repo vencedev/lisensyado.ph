@@ -1,9 +1,52 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageService } from '../../common/storage.service.js';
+import type { Database } from '../../db/index.js';
 import { UsersService } from './users.service.js';
 
 describe('UsersService profile images', () => {
+  it('returns temporary image URLs for leaderboard profiles with avatars', async () => {
+    const where = vi.fn().mockResolvedValue([
+      {
+        id: 'user-1',
+        fullName: 'Bhea Example',
+        nickname: 'Bhea',
+        avatarObjectKey: 'profile-images/user-1/avatar.png',
+      },
+      {
+        id: 'user-2',
+        fullName: 'Alex Example',
+        nickname: null,
+        avatarObjectKey: null,
+      },
+    ]);
+    const db = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({ where }),
+      }),
+    } as unknown as Database;
+    const createPresignedDownloadUrl = vi
+      .fn()
+      .mockResolvedValue('https://images.test/bhea.png');
+    const storage = { createPresignedDownloadUrl } as unknown as StorageService;
+    const service = new UsersService(db, storage);
+
+    await expect(service.listLeaderboardProfiles(['user-1', 'user-2'])).resolves
+      .toEqual([
+        {
+          id: 'user-1',
+          displayName: 'Bhea',
+          avatarUrl: 'https://images.test/bhea.png',
+        },
+        { id: 'user-2', displayName: 'Alex Example', avatarUrl: null },
+      ]);
+    expect(createPresignedDownloadUrl).toHaveBeenCalledOnce();
+    expect(createPresignedDownloadUrl).toHaveBeenCalledWith(
+      'profile-images/user-1/avatar.png',
+      3600,
+    );
+  });
+
   it('only creates upload URLs for supported image types and bounded sizes', async () => {
     const createPresignedUploadUrl = vi
       .fn()

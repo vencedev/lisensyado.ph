@@ -1,10 +1,33 @@
 import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateProgramSeasonExamStats,
   EXAM_GRACE_MS,
   ExaminationsService,
   scoreAttemptItems,
 } from './examinations.service.js';
+
+describe('aggregateProgramSeasonExamStats', () => {
+  it('counts all submitted attempts and averages available score percentages', () => {
+    const result = aggregateProgramSeasonExamStats([
+      { userId: 'reviewee-1', score: 8, totalItems: 10 },
+      { userId: 'reviewee-1', score: 2, totalItems: 3 },
+      { userId: 'reviewee-2', score: null, totalItems: 0 },
+    ]);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
+      userId: 'reviewee-1',
+      completedAttempts: 2,
+    });
+    expect(result[0].averageExamPct).toBeCloseTo(73.3333333333, 8);
+    expect(result[1]).toEqual({
+      userId: 'reviewee-2',
+      completedAttempts: 1,
+      averageExamPct: null,
+    });
+  });
+});
 
 describe('scoreAttemptItems', () => {
   it('scores 1 point per item with no negative marking and computes per-subject breakdown', () => {

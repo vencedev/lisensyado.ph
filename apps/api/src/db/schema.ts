@@ -1,5 +1,7 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   integer,
   pgTable,
   text,
@@ -104,6 +106,29 @@ export const programRegistrations = pgTable(
   ],
 );
 
+export const programExamSeasons = pgTable(
+  'program_exam_seasons',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    boardExamDate: text('board_exam_date').notNull(),
+    startsAt: timestamp('starts_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    uniqueIndex('program_exam_seasons_active_program_idx')
+      .on(table.programId)
+      .where(sql`${table.endsAt} IS NULL`),
+  ],
+);
+
 export const lessons = pgTable('lessons', {
   id: uuid('id').defaultRandom().primaryKey(),
   subjectId: uuid('subject_id')
@@ -187,20 +212,30 @@ export const flashcardReviews = pgTable(
   ],
 );
 
-export const exams = pgTable('exams', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  programId: uuid('program_id')
-    .notNull()
-    .references(() => programs.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  description: text('description').notNull(),
-  durationMinutes: integer('duration_minutes').notNull(),
-  isFreePreview: boolean('is_free_preview').notNull().default(false),
-  isPublished: boolean('is_published').notNull().default(true),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
+export const exams = pgTable(
+  'exams',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    examType: text('exam_type').notNull().default('other'),
+    isFreePreview: boolean('is_free_preview').notNull().default(false),
+    isPublished: boolean('is_published').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'exams_exam_type_check',
+      sql`${table.examType} IN ('other', 'mock_board', 'evaluation')`,
+    ),
+  ],
+);
 
 export const examAttempts = pgTable('exam_attempts', {
   id: uuid('id').defaultRandom().primaryKey(),

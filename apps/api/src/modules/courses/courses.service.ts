@@ -73,6 +73,21 @@ export class CoursesService {
     }));
   }
 
+  async findActiveProgram(
+    programId: string,
+  ): Promise<{ id: string; code: string; name: string } | null> {
+    const [program] = await this.requireDb()
+      .select({
+        id: programs.id,
+        code: programs.code,
+        name: programs.name,
+      })
+      .from(programs)
+      .where(and(eq(programs.id, programId), eq(programs.isActive, true)))
+      .limit(1);
+    return program ?? null;
+  }
+
   async listMyRegistrations(userId: string): Promise<ProgramRegistrationDto[]> {
     const rows = await this.requireDb()
       .select({
@@ -90,6 +105,28 @@ export class CoursesService {
       ...r,
       registeredAt: r.registeredAt.toISOString(),
     }));
+  }
+
+  async listRegisteredUserIds(programId: string): Promise<string[]> {
+    const rows = await this.requireDb()
+      .select({ userId: programRegistrations.userId })
+      .from(programRegistrations)
+      .where(eq(programRegistrations.programId, programId));
+    return rows.map((row) => row.userId);
+  }
+
+  async isRegistered(userId: string, programId: string): Promise<boolean> {
+    const [registration] = await this.requireDb()
+      .select({ userId: programRegistrations.userId })
+      .from(programRegistrations)
+      .where(
+        and(
+          eq(programRegistrations.userId, userId),
+          eq(programRegistrations.programId, programId),
+        ),
+      )
+      .limit(1);
+    return Boolean(registration);
   }
 
   async registerForProgram(

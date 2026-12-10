@@ -19,6 +19,14 @@ Dependencies are through public module interfaces, not private repositories/enti
 - media metadata and references
 - versioning and revision workflow
 
+## Math formatting
+
+Store mathematical expressions as LaTeX in content strings, using `\(...\)`
+for inline math and `\[...\]` for display math. The web client renders these
+delimiters consistently wherever authored content appears, including lessons,
+questions, answers, formal exams, program descriptions, and flashcards. Ordinary
+text remains plain text.
+
 ## Boundary rules
 
 - Examinations consumes approved assessment snapshots/public representations.

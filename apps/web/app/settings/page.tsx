@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -169,17 +168,7 @@ export default function SettingsPage() {
 
   if (isLoading || !user) {
     return (
-      <WorkspaceShell
-        title="Account Settings"
-        headerRight={
-          <Link
-            href="/"
-            className="text-xs font-semibold text-accent hover:underline"
-          >
-            Back to overview
-          </Link>
-        }
-      >
+      <WorkspaceShell title="Account Settings">
         <p className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 text-sm text-ink-secondary">
           {isError ? "Unable to load your profile." : "Loading profile..."}
         </p>
@@ -188,17 +177,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <WorkspaceShell
-      title="Account Settings"
-      headerRight={
-        <Link
-          href="/"
-          className="text-xs font-semibold text-accent hover:underline"
-        >
-          Back to overview
-        </Link>
-      }
-    >
+    <WorkspaceShell title="Account Settings">
       <div className="mx-auto max-w-3xl space-y-5">
         <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7">
           <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">

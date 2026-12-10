@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
@@ -59,10 +60,10 @@ export default function MockExamsPage() {
                       {exam.isFreePreview ? " · Free Preview" : " · Subscription"}
                     </span>
                     <h3 className="mt-1 text-base font-bold text-ink">
-                      {exam.title}
+                      <MathText text={exam.title} />
                     </h3>
                     <p className="mt-1 text-xs text-ink-secondary">
-                      {exam.description}
+                      <MathText text={exam.description} />
                     </p>
                   </div>
                   <button
@@ -88,7 +89,7 @@ export default function MockExamsPage() {
                     className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs"
                   >
                     <span className="text-ink">
-                      {a.examTitle} · <strong>{a.status}</strong>
+                      <MathText text={a.examTitle} /> · <strong>{a.status}</strong>
                       {a.score !== null ? ` (${a.score}/${a.totalItems})` : ""}
                     </span>
                     <Link

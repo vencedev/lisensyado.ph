@@ -1,6 +1,213 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Lisensyado E2E journeys", () => {
+  test("leaderboards use the primary registered Program without a picker", async ({
+    page,
+  }) => {
+    const leaderboardRequests: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+
+    await page.route("https://avatar.test/**", async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><circle cx=".5" cy=".5" r=".5"/></svg>',
+      }),
+    );
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      let data: unknown = [];
+      if (pathname === "/auth/me") {
+        data = {
+          id: "leaderboard-test-user",
+          email: "leaderboard-test@lisensyado.ph",
+          fullName: "Leaderboard Test",
+          nickname: null,
+          role: "reviewee",
+          targetExamDate: "2027-04-20",
+          avatarUrl: null,
+        };
+      } else if (pathname === "/programs/registrations") {
+        data = [
+          {
+            programId: "primary-program",
+            code: "CE",
+            name: "Civil Engineering",
+            registeredAt: "2026-12-10T00:00:00.000Z",
+          },
+          {
+            programId: "secondary-program",
+            code: "ME",
+            name: "Mechanical Engineering",
+            registeredAt: "2026-12-11T00:00:00.000Z",
+          },
+        ];
+      } else if (pathname === "/learning/programs/primary-program/overview") {
+        data = { lessons: [], practiceQuestions: [], flashcards: [] };
+      } else if (
+        pathname === "/progress/programs/primary-program/leaderboards/current"
+      ) {
+        leaderboardRequests.push(pathname);
+        data = {
+          programId: "primary-program",
+          programCode: "CE",
+          programName: "Civil Engineering",
+          currentSeason: { boardExamDate: "2027-04-20" },
+          averageExamScore: [
+            {
+              rank: 1,
+              displayName: "Bhea",
+              avatarUrl: "https://avatar.test/bhea.svg",
+              value: 50,
+              isCurrentUser: true,
+            },
+          ],
+          readiness: [],
+          examActivity: [],
+        };
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/modules");
+    await page
+      .getByRole("button", { name: "Open profile menu for Leaderboard Test" })
+      .click();
+    await page.getByRole("link", { name: "Leaderboards" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Leaderboards", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("select")).toHaveCount(0);
+    await expect(
+      page.getByText("CE · Civil Engineering", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.locator('img[src="https://avatar.test/bhea.svg"]'),
+    ).toBeVisible();
+    await expect(page.getByText("1", { exact: true })).toBeVisible();
+    await expect.poll(() => leaderboardRequests.length).toBe(1);
+    expect(
+      pageErrors.filter((message) => message.includes("Hydration failed")),
+    ).toEqual([]);
+  });
+
+  test("renders LaTeX throughout learning content", async ({ page }) => {
+    const practicePrompt = String.raw`A line has a slope of \(3/4\). What is its angle?`;
+    const practiceExplanation = String.raw`Use \(\arctan(3/4)\) to find the angle.`;
+    const flashcardAnswer = String.raw`\((1+i)^n\) — converts present worth \(P\) to future worth \(F\) after \(n\) periods.`;
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "latex-test-user",
+              email: "latex-test@lisensyado.ph",
+              fullName: "LaTeX Test",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: "2027-04-20",
+              avatarUrl: null,
+            }
+          : pathname === "/programs/registrations"
+            ? [
+                {
+                  programId: "latex-test-program",
+                  code: "CE",
+                  name: "Civil Engineering",
+                },
+              ]
+            : pathname ===
+                "/learning/programs/latex-test-program/overview"
+              ? {
+                  lessons: [
+                    {
+                      id: "latex-test-lesson",
+                      subjectCode: "MSTE",
+                      title: "Compound Interest",
+                      summary: String.raw`Apply the \(F/P\) factor.`,
+                      bodyMarkdown: String.raw`Equivalent value: \[F = P(1+i)^n\]`,
+                      isFreePreview: true,
+                      locked: false,
+                      completed: false,
+                    },
+                  ],
+                  practiceQuestions: [
+                    {
+                      id: "latex-test-question",
+                      subjectCode: "MSTE",
+                      type: "mcq",
+                      prompt: practicePrompt,
+                      choices: [
+                        String.raw`\(36.87^\circ\)`,
+                        "35 degrees",
+                        "40 degrees",
+                        "45 degrees",
+                      ],
+                    },
+                  ],
+                  flashcards: [
+                    {
+                      id: "latex-test-card",
+                      subjectCode: "MSTE",
+                      front: String.raw`Compound Amount Factor \((F/P, i, n)\)`,
+                      back: flashcardAnswer,
+                      lastRating: null,
+                    },
+                  ],
+                }
+              : pathname === "/learning/practice/check"
+                ? {
+                    correct: false,
+                    correctAnswer: String.raw`\(36.87^\circ\)`,
+                    explanation: practiceExplanation,
+                  }
+              : [];
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/flash-cards");
+    const frontFormula = page.locator(".flip-front-body .katex");
+    await expect(frontFormula).toHaveCount(1);
+    await page
+      .getByRole("button", { name: "Flip card to reveal answer" })
+      .click();
+
+    const renderedFormulas = page.locator(".flip-back-body .katex");
+    await expect(renderedFormulas).toHaveCount(4);
+    await expect(renderedFormulas.first()).toBeVisible();
+
+    await page.goto("/practice");
+    await expect(page.locator(".katex")).toHaveCount(2);
+    await page
+      .locator("button")
+      .filter({ has: page.locator(".katex") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: "Check answer" }).click();
+    await expect(page.locator(".katex")).toHaveCount(4);
+
+    await page.goto("/question-bank");
+    await expect(page.locator(".katex")).toHaveCount(1);
+
+    await page.goto("/learn/latex-test-program?tab=lessons");
+    await page.getByRole("button", { name: /MSTE/ }).first().click();
+    await expect(page.locator(".katex")).toHaveCount(2);
+    await expect(page.locator(".katex-display")).toHaveCount(1);
+  });
+
   test("unauthenticated / redirects to /login", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/login$/);

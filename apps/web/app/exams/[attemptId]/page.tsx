@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AlarmCheckIcon } from "pulsoicon-react";
 import { Suspense, useEffect, useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
@@ -188,7 +189,9 @@ function ExamAttemptInner() {
                       )}
                     </div>
 
-                    <p className="text-sm font-medium text-ink">{item.prompt}</p>
+                    <p className="text-sm font-medium text-ink">
+                      <MathText text={item.prompt} />
+                    </p>
 
                     {item.type === "mcq" ? (
                       <div className="grid gap-2 sm:grid-cols-2">
@@ -213,7 +216,7 @@ function ExamAttemptInner() {
                                 : "border-[var(--border-subtle)] bg-surface text-ink-secondary"
                             } ${locked ? "opacity-80" : "cursor-pointer"}`}
                           >
-                            {choice}
+                            <MathText text={choice} />
                           </button>
                         ))}
                       </div>
@@ -258,7 +261,12 @@ function ExamAttemptInner() {
                       >
                         {item.isCorrect
                           ? "Correct"
-                          : `Incorrect · Answer: ${item.correctAnswer}`}
+                          : (
+                            <>
+                              Incorrect · Answer:{" "}
+                              <MathText text={item.correctAnswer ?? ""} />
+                            </>
+                          )}
                       </p>
                     )}
                   </div>

@@ -6,4 +6,8 @@ Naming suggestion: `FEAT-<area>-<short-name>.md`.
 
 Do not implement a substantial cross-module feature from a chat prompt alone. Convert it into a reviewed feature specification with acceptance criteria, owning module, API contract, security/tenant implications, data invariants, and test plan.
 
-No feature specs are approved in this starter package; product requirements must be validated.
+## Approved feature specifications
+
+- [Program Leaderboards](./FEAT-progress-program-leaderboards.md) — season-based
+  same-Program rankings for Reviewees, with Admin-managed exam schedules and
+  exam classifications.

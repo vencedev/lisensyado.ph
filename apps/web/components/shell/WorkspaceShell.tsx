@@ -20,12 +20,18 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
 } from "react";
 import { api } from "@/lib/api";
+import { MathText } from "@/components/content/MathText";
 import { THEMES } from "@/lib/theme";
 import { ProfileMenu } from "./ProfileMenu";
+
+const subscribeToNoChanges = () => () => {};
+const getClientMountedSnapshot = () => true;
+const getServerMountedSnapshot = () => false;
 
 function getTimeGreeting() {
   const hr = new Date().getHours();
@@ -49,6 +55,11 @@ function WorkspaceShellInner({
 
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [isDark, setIsDark] = useState(false);
+  const hasMounted = useSyncExternalStore(
+    subscribeToNoChanges,
+    getClientMountedSnapshot,
+    getServerMountedSnapshot,
+  );
   const [clock, setClock] = useState({ time: "--:--:--", date: "" });
   const [greeting, setGreeting] = useState({
     prefix: "Welcome back,",
@@ -303,7 +314,8 @@ function WorkspaceShellInner({
       Icon: BankCard2Icon,
       active: pathname.startsWith("/billing"),
     },
-    ...(user?.role === "instructor" || user?.role === "admin"
+    ...(hasMounted &&
+    (user?.role === "instructor" || user?.role === "admin")
       ? [
           {
             href: "/instructor",
@@ -314,7 +326,7 @@ function WorkspaceShellInner({
           },
         ]
       : []),
-    ...(user?.role === "admin"
+    ...(hasMounted && user?.role === "admin"
       ? [
           {
             href: "/admin/payments",
@@ -482,8 +494,10 @@ function WorkspaceShellInner({
                 <span style={{ color: theme.accentSoft }}>{greeting.suffix}</span>
               </div>
               <div className="text-[11px] font-semibold" style={{ color: theme.textMuted }}>
-                {title}
-                {primaryProgram ? ` • ${primaryProgram.code}` : ""}
+                <MathText text={title} />
+                {hasMounted && primaryProgram
+                  ? ` • ${primaryProgram.code}`
+                  : ""}
               </div>
             </div>
 
@@ -500,7 +514,7 @@ function WorkspaceShellInner({
               </div>
 
               {headerRight}
-              {user && (
+              {hasMounted && user && (
                 <ProfileMenu
                   user={user}
                   isDark={isDark}

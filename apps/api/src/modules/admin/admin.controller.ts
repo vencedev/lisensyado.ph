@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,8 +17,18 @@ import {
   type AuthenticatedRequest,
   SessionGuard,
 } from '../auth/session.guard.js';
+import { ExaminationsService } from '../examinations/examinations.service.js';
+import {
+  AdminExamClassificationDto,
+  AdminLeaderboardManagementDto,
+  AdminUserDto,
+  SetBoardExamDateDto,
+  UpdateExamTypeDto,
+  UpdateUserRoleDto,
+} from './admin.dto.js';
+import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
+import { ProgressService } from '../progress/progress.service.js';
 import { UsersService } from '../users/users.service.js';
-import { AdminUserDto, UpdateUserRoleDto } from './admin.dto.js';
 
 @ApiTags('admin')
 @ApiCookieAuth('session')
@@ -25,7 +36,11 @@ import { AdminUserDto, UpdateUserRoleDto } from './admin.dto.js';
 @RequireRoles('admin')
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly progressService: ProgressService,
+    private readonly examinationsService: ExaminationsService,
+  ) {}
 
   // route: GET /admin/users -> SessionGuard + RolesGuard('admin') -> UsersService.listUsers -> 200 AdminUserDto[]
   @Get('users')
@@ -50,5 +65,56 @@ export class AdminController {
       throw new NotFoundException('User not found');
     }
     return updated;
+  }
+
+  // route: GET /admin/programs/:programId/leaderboard-management -> Admin role -> 200 AdminLeaderboardManagementDto
+  @Get('programs/:programId/leaderboard-management')
+  @ApiOkResponse({ type: AdminLeaderboardManagementDto })
+  async getLeaderboardManagement(
+    @Param('programId', ParseUUIDPipe) programId: string,
+  ): Promise<AdminLeaderboardManagementDto> {
+    const [currentSeason, exams] = await Promise.all([
+      this.progressService.getCurrentProgramSeason(programId),
+      this.examinationsService.listExamClassifications(programId),
+    ]);
+    return { currentSeason, exams };
+  }
+
+  // route: POST /admin/programs/:programId/leaderboard-seasons -> Admin role -> starts a new season
+  @Post('programs/:programId/leaderboard-seasons')
+  @ApiOkResponse({ type: LeaderboardSeasonDto })
+  createLeaderboardSeason(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: SetBoardExamDateDto,
+  ) {
+    return this.progressService.createProgramSeason(
+      programId,
+      dto.boardExamDate,
+      req.user.id,
+    );
+  }
+
+  // route: PATCH /admin/programs/:programId/leaderboard-seasons/current -> Admin role -> corrects date without resetting season
+  @Patch('programs/:programId/leaderboard-seasons/current')
+  @ApiOkResponse({ type: LeaderboardSeasonDto })
+  correctCurrentLeaderboardSchedule(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: SetBoardExamDateDto,
+  ) {
+    return this.progressService.correctCurrentProgramSchedule(
+      programId,
+      dto.boardExamDate,
+    );
+  }
+
+  // route: PATCH /admin/exams/:examId/type -> Admin role -> updates exam classification
+  @Patch('exams/:examId/type')
+  @ApiOkResponse({ type: AdminExamClassificationDto })
+  updateExamType(
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @Body() dto: UpdateExamTypeDto,
+  ) {
+    return this.examinationsService.setExamType(examId, dto.examType);
   }
 }

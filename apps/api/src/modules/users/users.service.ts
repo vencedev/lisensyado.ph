@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { StorageService } from '../../common/storage.service.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
@@ -31,6 +31,12 @@ export type PublicUser = UserSummary & {
 
 export type UserRecord = UserSummary & {
   passwordHash: string | null;
+};
+
+export type LeaderboardProfile = {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
 };
 
 type ProfileRow = UserSummary & { avatarObjectKey: string | null };
@@ -138,6 +144,33 @@ export class UsersService {
       })
       .from(users)
       .orderBy(asc(users.createdAt));
+  }
+
+  async listLeaderboardProfiles(
+    userIds: string[],
+  ): Promise<LeaderboardProfile[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.requireDb()
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        avatarObjectKey: users.avatarObjectKey,
+      })
+      .from(users)
+      .where(and(inArray(users.id, userIds), eq(users.role, 'reviewee')));
+    return Promise.all(
+      rows.map(async (user) => ({
+        id: user.id,
+        displayName: user.nickname?.trim() || user.fullName,
+        avatarUrl: user.avatarObjectKey
+          ? await this.storage.createPresignedDownloadUrl(
+              user.avatarObjectKey,
+              3600,
+            )
+          : null,
+      })),
+    );
   }
 
   async setTargetExamDate(

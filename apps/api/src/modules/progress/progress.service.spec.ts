@@ -1,5 +1,78 @@
 import { describe, expect, it } from 'vitest';
-import { computeProgramProgress } from './progress.service.js';
+import {
+  computeProgramProgress,
+  computeSeasonReadiness,
+  rankLeaderboard,
+} from './progress.service.js';
+
+describe('computeSeasonReadiness', () => {
+  it('uses the existing readiness weights with a season exam average', () => {
+    expect(
+      computeSeasonReadiness({
+        lessonsCompleted: 5,
+        lessonsTotal: 10,
+        flashcardsReviewed: 5,
+        flashcardsTotal: 10,
+        averageExamPct: 80,
+      }),
+    ).toBe(61);
+  });
+
+  it('uses lesson and flashcard weights when there are no season exam scores', () => {
+    expect(
+      computeSeasonReadiness({
+        lessonsCompleted: 5,
+        lessonsTotal: 10,
+        flashcardsReviewed: 5,
+        flashcardsTotal: 10,
+        averageExamPct: null,
+      }),
+    ).toBe(50);
+  });
+});
+
+describe('rankLeaderboard', () => {
+  it('uses dense ranks for ties and includes the current user outside the limit', () => {
+    expect(
+      rankLeaderboard(
+        [
+          {
+            userId: 'a',
+            displayName: 'Alex',
+            avatarUrl: 'https://images.test/alex.png',
+            value: 100,
+          },
+          { userId: 'b', displayName: 'Bea', avatarUrl: null, value: 100 },
+          { userId: 'self', displayName: 'Casey', avatarUrl: null, value: 80 },
+        ],
+        'self',
+        2,
+      ),
+    ).toEqual([
+      {
+        rank: 1,
+        displayName: 'Alex',
+        avatarUrl: 'https://images.test/alex.png',
+        value: 100,
+        isCurrentUser: false,
+      },
+      {
+        rank: 1,
+        displayName: 'Bea',
+        avatarUrl: null,
+        value: 100,
+        isCurrentUser: false,
+      },
+      {
+        rank: 2,
+        displayName: 'Casey',
+        avatarUrl: null,
+        value: 80,
+        isCurrentUser: true,
+      },
+    ]);
+  });
+});
 
 describe('computeProgramProgress', () => {
   it('computes subject mastery, exam average, and readiness score', () => {

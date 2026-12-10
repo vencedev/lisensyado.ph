@@ -70,6 +70,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     { href: "/admin/payments", label: "Payment Proofs", Icon: BankCard2Icon },
     { href: "/admin/messages", label: "Messages", Icon: MailIcon },
     { href: "/admin/users", label: "Users & Roles", Icon: BadgeCheckIcon },
+    { href: "/admin/leaderboards", label: "Leaderboards", Icon: AwardIcon },
   ];
 
   const theme = THEMES.light;

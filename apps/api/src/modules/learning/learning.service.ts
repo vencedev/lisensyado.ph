@@ -5,12 +5,15 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
   flashcardReviews,
+  flashcards,
   lessonCompletions,
+  lessons,
+  subjects,
   studyCheckins,
 } from '../../db/schema.js';
 import { ContentService } from '../content/content.service.js';
@@ -28,6 +31,16 @@ const REVIEW_OFFSETS_MS: Record<'again' | 'hard' | 'good' | 'easy', number> = {
   hard: 24 * 60 * 60 * 1000,
   good: 3 * 24 * 60 * 60 * 1000,
   easy: 7 * 24 * 60 * 60 * 1000,
+};
+
+export type ProgramSeasonActivity = {
+  lessonTotal: number;
+  flashcardTotal: number;
+  users: Array<{
+    userId: string;
+    lessonsCompleted: number;
+    flashcardsReviewed: number;
+  }>;
 };
 
 export function toManilaDateStr(date = new Date()): string {
@@ -133,6 +146,78 @@ export class LearningService {
           back: c.back,
           lastRating: reviewMap.get(c.id) ?? null,
         })),
+    };
+  }
+
+  async getProgramSeasonActivity(
+    programId: string,
+    userIds: string[],
+    startedAt: Date,
+  ): Promise<ProgramSeasonActivity> {
+    const [programLessons, programFlashcards] = await Promise.all([
+      this.contentService.listProgramLessons(programId),
+      this.contentService.listProgramFlashcards(programId),
+    ]);
+
+    if (userIds.length === 0) {
+      return {
+        lessonTotal: programLessons.length,
+        flashcardTotal: programFlashcards.length,
+        users: [],
+      };
+    }
+
+    const db = this.requireDb();
+    const [lessonCounts, flashcardCounts] = await Promise.all([
+      db
+        .select({
+          userId: lessonCompletions.userId,
+          count: count(),
+        })
+        .from(lessonCompletions)
+        .innerJoin(lessons, eq(lessonCompletions.lessonId, lessons.id))
+        .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+        .where(
+          and(
+            eq(subjects.programId, programId),
+            inArray(lessonCompletions.userId, userIds),
+            gte(lessonCompletions.completedAt, startedAt),
+          ),
+        )
+        .groupBy(lessonCompletions.userId),
+      db
+        .select({
+          userId: flashcardReviews.userId,
+          count: count(),
+        })
+        .from(flashcardReviews)
+        .innerJoin(flashcards, eq(flashcardReviews.flashcardId, flashcards.id))
+        .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
+        .where(
+          and(
+            eq(subjects.programId, programId),
+            inArray(flashcardReviews.userId, userIds),
+            gte(flashcardReviews.reviewedAt, startedAt),
+          ),
+        )
+        .groupBy(flashcardReviews.userId),
+    ]);
+
+    const completedByUser = new Map(
+      lessonCounts.map((row) => [row.userId, row.count]),
+    );
+    const reviewedByUser = new Map(
+      flashcardCounts.map((row) => [row.userId, row.count]),
+    );
+
+    return {
+      lessonTotal: programLessons.length,
+      flashcardTotal: programFlashcards.length,
+      users: userIds.map((userId) => ({
+        userId,
+        lessonsCompleted: completedByUser.get(userId) ?? 0,
+        flashcardsReviewed: reviewedByUser.get(userId) ?? 0,
+      })),
     };
   }
 

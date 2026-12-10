@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
@@ -66,7 +67,9 @@ export default function PracticePage() {
                   <div className="text-xs font-semibold text-accent">
                     Q{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
                   </div>
-                  <p className="text-sm font-medium text-ink">{q.prompt}</p>
+                  <p className="text-sm font-medium text-ink">
+                    <MathText text={q.prompt} />
+                  </p>
                   {q.type === "mcq" ? (
                     <div className="grid gap-2 sm:grid-cols-2">
                       {q.choices.map((choice) => (
@@ -82,7 +85,7 @@ export default function PracticePage() {
                               : "border-[var(--border-subtle)] bg-surface text-ink-secondary"
                           }`}
                         >
-                          {choice}
+                          <MathText text={choice} />
                         </button>
                       ))}
                     </div>
@@ -119,10 +122,14 @@ export default function PracticePage() {
                         res.correct ? "text-accent" : "text-red-700"
                       }`}
                     >
-                      {res.correct
-                        ? "Correct!"
-                        : `Answer: ${res.correctAnswer}.`}{" "}
-                      {res.explanation}
+                      {res.correct ? (
+                        "Correct!"
+                      ) : (
+                        <>
+                          Answer: <MathText text={res.correctAnswer} />.
+                        </>
+                      )}{" "}
+                      <MathText text={res.explanation} />
                     </p>
                   )}
                 </div>

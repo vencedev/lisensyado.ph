@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 
@@ -93,7 +94,9 @@ export default function QuestionBankPage() {
                       Solve in Practice →
                     </Link>
                   </div>
-                  <p className="text-sm font-medium text-ink">{q.prompt}</p>
+                  <p className="text-sm font-medium text-ink">
+                    <MathText text={q.prompt} />
+                  </p>
                 </div>
               ))
             )}

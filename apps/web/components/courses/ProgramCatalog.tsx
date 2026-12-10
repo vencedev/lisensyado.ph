@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { MathText } from "@/components/content/MathText";
 import { api } from "@/lib/api";
 
 export function ProgramCatalog({ isSignedIn }: { isSignedIn: boolean }) {
@@ -134,7 +135,7 @@ export function ProgramCatalog({ isSignedIn }: { isSignedIn: boolean }) {
                 )}
               </div>
               <p className="mt-2 text-xs text-ink-secondary">
-                {program.description}
+                <MathText text={program.description} />
               </p>
               {program.subjects.length > 0 && (
                 <ul className="mt-3 space-y-1 border-t border-[var(--border-subtle)] pt-3">
@@ -146,7 +147,9 @@ export function ProgramCatalog({ isSignedIn }: { isSignedIn: boolean }) {
                       <span className="font-semibold text-ink">
                         {subject.code}
                       </span>
-                      <span>{subject.name}</span>
+                      <span>
+                        <MathText text={subject.name} />
+                      </span>
                     </li>
                   ))}
                 </ul>

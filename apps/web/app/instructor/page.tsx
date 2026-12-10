@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
@@ -235,6 +236,11 @@ export default function InstructorStudioPage() {
                 New {tab.slice(0, -1)}
               </h2>
               <div className="mt-4 space-y-3 text-sm">
+                <p className="text-[11px] leading-relaxed text-[#6C8A74] dark:text-[#7EB587]">
+                  Use LaTeX for math throughout lessons, questions, choices,
+                  answers, explanations, and flashcards: <code>\(...\)</code>{" "}
+                  inline or <code>\[...\]</code> on a separate line.
+                </p>
                 <label className="block">
                   <span className="text-xs font-semibold text-[#5E7463] dark:text-[#9BB59E]">
                     Subject
@@ -368,6 +374,10 @@ export default function InstructorStudioPage() {
                       rows={3}
                       className="w-full rounded-xl border border-[#DCEAD5] px-3 py-2 dark:border-[#273B2B] dark:bg-[#19281D]"
                     />
+                    <p className="text-[11px] leading-relaxed text-[#6C8A74] dark:text-[#7EB587]">
+                      Use LaTeX for formulas: <code>\(...\)</code> inline or{" "}
+                      <code>\[...\]</code> on a separate line.
+                    </p>
                     <label className="flex items-center gap-2 text-xs">
                       <input
                         type="checkbox"
@@ -408,9 +418,11 @@ export default function InstructorStudioPage() {
                             {item.subjectCode}
                             {item.isFreePreview ? " · FREE" : ""}
                           </span>
-                          <p className="text-sm font-semibold">{item.title}</p>
+                          <p className="text-sm font-semibold">
+                            <MathText text={item.title} />
+                          </p>
                           <p className="text-xs text-[#5E7463] dark:text-[#9BB59E]">
-                            {item.summary}
+                            <MathText text={item.summary} />
                           </p>
                         </div>
                         <button
@@ -435,9 +447,11 @@ export default function InstructorStudioPage() {
                             {item.version}
                             {item.isFreePreview ? " · FREE" : ""}
                           </span>
-                          <p className="text-sm font-semibold">{item.prompt}</p>
+                          <p className="text-sm font-semibold">
+                            <MathText text={item.prompt} />
+                          </p>
                           <p className="text-xs text-[#5E7463] dark:text-[#9BB59E]">
-                            Answer: {item.answerKey}
+                            Answer: <MathText text={item.answerKey} />
                           </p>
                         </div>
                         <button
@@ -461,9 +475,11 @@ export default function InstructorStudioPage() {
                             {item.subjectCode}
                             {item.isFreePreview ? " · FREE" : ""}
                           </span>
-                          <p className="text-sm font-semibold">{item.front}</p>
+                          <p className="text-sm font-semibold">
+                            <MathText text={item.front} />
+                          </p>
                           <p className="text-xs text-[#5E7463] dark:text-[#9BB59E]">
-                            {item.back}
+                            <MathText text={item.back} />
                           </p>
                         </div>
                         <button

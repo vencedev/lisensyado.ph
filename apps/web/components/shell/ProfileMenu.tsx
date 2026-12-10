@@ -105,6 +105,13 @@ export function ProfileMenu({
             >
               Billing
             </Link>
+            <Link
+              href="/leaderboards"
+              onClick={() => setIsOpen(false)}
+              className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              Leaderboards
+            </Link>
             <button
               type="button"
               role="switch"

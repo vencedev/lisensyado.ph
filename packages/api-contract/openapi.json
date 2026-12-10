@@ -341,6 +341,246 @@
         ]
       }
     },
+    "/admin/programs/{programId}/leaderboard-management": {
+      "get": {
+        "operationId": "AdminController_getLeaderboardManagement",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLeaderboardManagementDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/programs/{programId}/leaderboard-seasons": {
+      "post": {
+        "operationId": "AdminController_createLeaderboardSeason",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBoardExamDateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaderboardSeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/programs/{programId}/leaderboard-seasons/current": {
+      "patch": {
+        "operationId": "AdminController_correctCurrentLeaderboardSchedule",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBoardExamDateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaderboardSeasonDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/exams/{examId}/type": {
+      "patch": {
+        "operationId": "AdminController_updateExamType",
+        "parameters": [
+          {
+            "name": "examId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExamTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamClassificationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/progress/programs/{programId}": {
+      "get": {
+        "operationId": "ProgressController_getProgramProgress",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramProgressDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/programs/{programId}/leaderboards/current": {
+      "get": {
+        "operationId": "ProgressController_getProgramLeaderboards",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramLeaderboardsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
     "/programs": {
       "get": {
         "operationId": "CoursesController_listPrograms",
@@ -492,6 +732,202 @@
         ],
         "tags": [
           "programs"
+        ]
+      }
+    },
+    "/learning/programs/{programId}/overview": {
+      "get": {
+        "operationId": "LearningController_getOverview",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/lessons/{lessonId}/complete": {
+      "post": {
+        "operationId": "LearningController_completeLesson",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/check": {
+      "post": {
+        "operationId": "LearningController_checkPractice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckPracticeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/flashcards/{flashcardId}/review": {
+      "post": {
+        "operationId": "LearningController_reviewFlashcard",
+        "parameters": [
+          {
+            "name": "flashcardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewFlashcardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlashcardReviewResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/streak": {
+      "get": {
+        "operationId": "LearningController_getStreak",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/streak/check-in": {
+      "post": {
+        "operationId": "LearningController_checkInToday",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
         ]
       }
     },
@@ -1073,202 +1509,6 @@
         ]
       }
     },
-    "/learning/programs/{programId}/overview": {
-      "get": {
-        "operationId": "LearningController_getOverview",
-        "parameters": [
-          {
-            "name": "programId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LearningOverviewDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
-    "/learning/lessons/{lessonId}/complete": {
-      "post": {
-        "operationId": "LearningController_completeLesson",
-        "parameters": [
-          {
-            "name": "lessonId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
-    "/learning/practice/check": {
-      "post": {
-        "operationId": "LearningController_checkPractice",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckPracticeDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PracticeResultDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
-    "/learning/flashcards/{flashcardId}/review": {
-      "post": {
-        "operationId": "LearningController_reviewFlashcard",
-        "parameters": [
-          {
-            "name": "flashcardId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReviewFlashcardDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FlashcardReviewResultDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
-    "/learning/streak": {
-      "get": {
-        "operationId": "LearningController_getStreak",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StreakDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
-    "/learning/streak/check-in": {
-      "post": {
-        "operationId": "LearningController_checkInToday",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StreakDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "learning"
-        ]
-      }
-    },
     "/exams/programs/{programId}": {
       "get": {
         "operationId": "ExaminationsController_listProgramExams",
@@ -1444,41 +1684,6 @@
         ],
         "tags": [
           "exams"
-        ]
-      }
-    },
-    "/progress/programs/{programId}": {
-      "get": {
-        "operationId": "ProgressController_getProgramProgress",
-        "parameters": [
-          {
-            "name": "programId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProgramProgressDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "progress"
         ]
       }
     }
@@ -1738,6 +1943,343 @@
           "role"
         ]
       },
+      "LeaderboardSeasonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "boardExamDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "boardExamDate",
+          "startsAt",
+          "endsAt"
+        ]
+      },
+      "AdminExamClassificationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "examType": {
+            "type": "string",
+            "enum": [
+              "other",
+              "mock_board",
+              "evaluation"
+            ]
+          },
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "examType",
+          "isPublished"
+        ]
+      },
+      "AdminLeaderboardManagementDto": {
+        "type": "object",
+        "properties": {
+          "currentSeason": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeaderboardSeasonDto"
+              }
+            ]
+          },
+          "exams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminExamClassificationDto"
+            }
+          }
+        },
+        "required": [
+          "currentSeason",
+          "exams"
+        ]
+      },
+      "SetBoardExamDateDto": {
+        "type": "object",
+        "properties": {
+          "boardExamDate": {
+            "type": "string",
+            "example": "2027-04-20",
+            "format": "date"
+          }
+        },
+        "required": [
+          "boardExamDate"
+        ]
+      },
+      "UpdateExamTypeDto": {
+        "type": "object",
+        "properties": {
+          "examType": {
+            "type": "string",
+            "enum": [
+              "other",
+              "mock_board",
+              "evaluation"
+            ]
+          }
+        },
+        "required": [
+          "examType"
+        ]
+      },
+      "SubjectProgressDto": {
+        "type": "object",
+        "properties": {
+          "subjectCode": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "lessonsCompleted": {
+            "type": "number"
+          },
+          "lessonsTotal": {
+            "type": "number"
+          },
+          "flashcardsReviewed": {
+            "type": "number"
+          },
+          "flashcardsTotal": {
+            "type": "number"
+          },
+          "masteryPct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "subjectCode",
+          "subjectName",
+          "lessonsCompleted",
+          "lessonsTotal",
+          "flashcardsReviewed",
+          "flashcardsTotal",
+          "masteryPct"
+        ]
+      },
+      "ExamScoreTrendDto": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string"
+          },
+          "examId": {
+            "type": "string"
+          },
+          "examTitle": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "accuracyPct": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "attemptId",
+          "examId",
+          "examTitle",
+          "status",
+          "score",
+          "totalItems",
+          "accuracyPct",
+          "submittedAt"
+        ]
+      },
+      "ProgramProgressDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "programName": {
+            "type": "string"
+          },
+          "streakCount": {
+            "type": "number"
+          },
+          "checkedInToday": {
+            "type": "boolean"
+          },
+          "lessonsCompleted": {
+            "type": "number"
+          },
+          "lessonsTotal": {
+            "type": "number"
+          },
+          "flashcardsReviewed": {
+            "type": "number"
+          },
+          "flashcardsTotal": {
+            "type": "number"
+          },
+          "examsCompleted": {
+            "type": "number"
+          },
+          "averageExamPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "overallReadinessPct": {
+            "type": "number"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectProgressDto"
+            }
+          },
+          "recentExams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExamScoreTrendDto"
+            }
+          }
+        },
+        "required": [
+          "programId",
+          "programCode",
+          "programName",
+          "streakCount",
+          "checkedInToday",
+          "lessonsCompleted",
+          "lessonsTotal",
+          "flashcardsReviewed",
+          "flashcardsTotal",
+          "examsCompleted",
+          "averageExamPct",
+          "overallReadinessPct",
+          "subjects",
+          "recentExams"
+        ]
+      },
+      "LeaderboardEntryDto": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "number",
+            "minimum": 1
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true,
+            "format": "uri"
+          },
+          "value": {
+            "type": "number"
+          },
+          "isCurrentUser": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rank",
+          "displayName",
+          "avatarUrl",
+          "value",
+          "isCurrentUser"
+        ]
+      },
+      "ProgramLeaderboardsDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "programName": {
+            "type": "string"
+          },
+          "currentSeason": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeaderboardSeasonDto"
+              }
+            ]
+          },
+          "averageExamScore": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaderboardEntryDto"
+            }
+          },
+          "readiness": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaderboardEntryDto"
+            }
+          },
+          "examActivity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaderboardEntryDto"
+            }
+          }
+        },
+        "required": [
+          "programId",
+          "programCode",
+          "programName",
+          "currentSeason",
+          "averageExamScore",
+          "readiness",
+          "examActivity"
+        ]
+      },
       "SubjectDto": {
         "type": "object",
         "properties": {
@@ -1844,6 +2386,222 @@
         "required": [
           "programIds",
           "targetExamDate"
+        ]
+      },
+      "LessonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "bodyMarkdown": {
+            "type": "string",
+            "nullable": true
+          },
+          "isFreePreview": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "completed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "subjectCode",
+          "title",
+          "summary",
+          "bodyMarkdown",
+          "isFreePreview",
+          "locked",
+          "completed"
+        ]
+      },
+      "PracticeQuestionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mcq",
+              "numerical"
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "subjectCode",
+          "type",
+          "prompt",
+          "choices"
+        ]
+      },
+      "FlashcardDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "front": {
+            "type": "string"
+          },
+          "back": {
+            "type": "string"
+          },
+          "lastRating": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "subjectCode",
+          "front",
+          "back",
+          "lastRating"
+        ]
+      },
+      "LearningOverviewDto": {
+        "type": "object",
+        "properties": {
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LessonDto"
+            }
+          },
+          "practiceQuestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PracticeQuestionDto"
+            }
+          },
+          "flashcards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlashcardDto"
+            }
+          }
+        },
+        "required": [
+          "lessons",
+          "practiceQuestions",
+          "flashcards"
+        ]
+      },
+      "CheckPracticeDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ]
+      },
+      "PracticeResultDto": {
+        "type": "object",
+        "properties": {
+          "correct": {
+            "type": "boolean"
+          },
+          "correctAnswer": {
+            "type": "string"
+          },
+          "explanation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "correct",
+          "correctAnswer",
+          "explanation"
+        ]
+      },
+      "ReviewFlashcardDto": {
+        "type": "object",
+        "properties": {
+          "rating": {
+            "type": "string",
+            "enum": [
+              "again",
+              "hard",
+              "good",
+              "easy"
+            ]
+          }
+        },
+        "required": [
+          "rating"
+        ]
+      },
+      "FlashcardReviewResultDto": {
+        "type": "object",
+        "properties": {
+          "flashcardId": {
+            "type": "string"
+          },
+          "rating": {
+            "type": "string"
+          },
+          "nextReviewAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flashcardId",
+          "rating",
+          "nextReviewAt"
+        ]
+      },
+      "StreakDto": {
+        "type": "object",
+        "properties": {
+          "streakCount": {
+            "type": "number"
+          },
+          "checkedInToday": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "streakCount",
+          "checkedInToday"
         ]
       },
       "AuthoringSubjectDto": {
@@ -2407,222 +3165,6 @@
           "updatedAt"
         ]
       },
-      "LessonDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "subjectCode": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "bodyMarkdown": {
-            "type": "string",
-            "nullable": true
-          },
-          "isFreePreview": {
-            "type": "boolean"
-          },
-          "locked": {
-            "type": "boolean"
-          },
-          "completed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "subjectCode",
-          "title",
-          "summary",
-          "bodyMarkdown",
-          "isFreePreview",
-          "locked",
-          "completed"
-        ]
-      },
-      "PracticeQuestionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "subjectCode": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "mcq",
-              "numerical"
-            ]
-          },
-          "prompt": {
-            "type": "string"
-          },
-          "choices": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "subjectCode",
-          "type",
-          "prompt",
-          "choices"
-        ]
-      },
-      "FlashcardDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "subjectCode": {
-            "type": "string"
-          },
-          "front": {
-            "type": "string"
-          },
-          "back": {
-            "type": "string"
-          },
-          "lastRating": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "subjectCode",
-          "front",
-          "back",
-          "lastRating"
-        ]
-      },
-      "LearningOverviewDto": {
-        "type": "object",
-        "properties": {
-          "lessons": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LessonDto"
-            }
-          },
-          "practiceQuestions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PracticeQuestionDto"
-            }
-          },
-          "flashcards": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FlashcardDto"
-            }
-          }
-        },
-        "required": [
-          "lessons",
-          "practiceQuestions",
-          "flashcards"
-        ]
-      },
-      "CheckPracticeDto": {
-        "type": "object",
-        "properties": {
-          "questionId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "answer": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "questionId",
-          "answer"
-        ]
-      },
-      "PracticeResultDto": {
-        "type": "object",
-        "properties": {
-          "correct": {
-            "type": "boolean"
-          },
-          "correctAnswer": {
-            "type": "string"
-          },
-          "explanation": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "correct",
-          "correctAnswer",
-          "explanation"
-        ]
-      },
-      "ReviewFlashcardDto": {
-        "type": "object",
-        "properties": {
-          "rating": {
-            "type": "string",
-            "enum": [
-              "again",
-              "hard",
-              "good",
-              "easy"
-            ]
-          }
-        },
-        "required": [
-          "rating"
-        ]
-      },
-      "FlashcardReviewResultDto": {
-        "type": "object",
-        "properties": {
-          "flashcardId": {
-            "type": "string"
-          },
-          "rating": {
-            "type": "string"
-          },
-          "nextReviewAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "flashcardId",
-          "rating",
-          "nextReviewAt"
-        ]
-      },
-      "StreakDto": {
-        "type": "object",
-        "properties": {
-          "streakCount": {
-            "type": "number"
-          },
-          "checkedInToday": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "streakCount",
-          "checkedInToday"
-        ]
-      },
       "ExamSummaryDto": {
         "type": "object",
         "properties": {
@@ -2867,152 +3409,6 @@
         "required": [
           "questionId",
           "answer"
-        ]
-      },
-      "SubjectProgressDto": {
-        "type": "object",
-        "properties": {
-          "subjectCode": {
-            "type": "string"
-          },
-          "subjectName": {
-            "type": "string"
-          },
-          "lessonsCompleted": {
-            "type": "number"
-          },
-          "lessonsTotal": {
-            "type": "number"
-          },
-          "flashcardsReviewed": {
-            "type": "number"
-          },
-          "flashcardsTotal": {
-            "type": "number"
-          },
-          "masteryPct": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "subjectCode",
-          "subjectName",
-          "lessonsCompleted",
-          "lessonsTotal",
-          "flashcardsReviewed",
-          "flashcardsTotal",
-          "masteryPct"
-        ]
-      },
-      "ExamScoreTrendDto": {
-        "type": "object",
-        "properties": {
-          "attemptId": {
-            "type": "string"
-          },
-          "examId": {
-            "type": "string"
-          },
-          "examTitle": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "score": {
-            "type": "number",
-            "nullable": true
-          },
-          "totalItems": {
-            "type": "number"
-          },
-          "accuracyPct": {
-            "type": "number"
-          },
-          "submittedAt": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "attemptId",
-          "examId",
-          "examTitle",
-          "status",
-          "score",
-          "totalItems",
-          "accuracyPct",
-          "submittedAt"
-        ]
-      },
-      "ProgramProgressDto": {
-        "type": "object",
-        "properties": {
-          "programId": {
-            "type": "string"
-          },
-          "programCode": {
-            "type": "string"
-          },
-          "programName": {
-            "type": "string"
-          },
-          "streakCount": {
-            "type": "number"
-          },
-          "checkedInToday": {
-            "type": "boolean"
-          },
-          "lessonsCompleted": {
-            "type": "number"
-          },
-          "lessonsTotal": {
-            "type": "number"
-          },
-          "flashcardsReviewed": {
-            "type": "number"
-          },
-          "flashcardsTotal": {
-            "type": "number"
-          },
-          "examsCompleted": {
-            "type": "number"
-          },
-          "averageExamPct": {
-            "type": "number",
-            "nullable": true
-          },
-          "overallReadinessPct": {
-            "type": "number"
-          },
-          "subjects": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubjectProgressDto"
-            }
-          },
-          "recentExams": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ExamScoreTrendDto"
-            }
-          }
-        },
-        "required": [
-          "programId",
-          "programCode",
-          "programName",
-          "streakCount",
-          "checkedInToday",
-          "lessonsCompleted",
-          "lessonsTotal",
-          "flashcardsReviewed",
-          "flashcardsTotal",
-          "examsCompleted",
-          "averageExamPct",
-          "overallReadinessPct",
-          "subjects",
-          "recentExams"
         ]
       }
     }

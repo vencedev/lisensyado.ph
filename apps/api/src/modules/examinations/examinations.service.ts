@@ -9,11 +9,12 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { examAttemptItems, examAttempts, exams } from '../../db/schema.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
+import { EXAM_TYPES, type ExamType } from './examinations.constants.js';
 import { ContentService } from '../content/content.service.js';
 import { gradeAnswer } from '../content/grading.js';
 import { PaymentsService } from '../payments/payments.service.js';
@@ -24,6 +25,52 @@ import type {
 } from './examinations.dto.js';
 
 export const EXAM_GRACE_MS = 30_000;
+
+export type ProgramSeasonExamStat = {
+  userId: string;
+  completedAttempts: number;
+  averageExamPct: number | null;
+};
+
+export function aggregateProgramSeasonExamStats(
+  attempts: Array<{
+    userId: string;
+    score: number | null;
+    totalItems: number;
+  }>,
+): ProgramSeasonExamStat[] {
+  const stats = new Map<
+    string,
+    {
+      completedAttempts: number;
+      scoredAttempts: number;
+      scorePctTotal: number;
+    }
+  >();
+
+  for (const attempt of attempts) {
+    const current = stats.get(attempt.userId) ?? {
+      completedAttempts: 0,
+      scoredAttempts: 0,
+      scorePctTotal: 0,
+    };
+    current.completedAttempts += 1;
+    if (attempt.score !== null && attempt.totalItems > 0) {
+      current.scoredAttempts += 1;
+      current.scorePctTotal += (attempt.score / attempt.totalItems) * 100;
+    }
+    stats.set(attempt.userId, current);
+  }
+
+  return Array.from(stats, ([userId, value]) => ({
+    userId,
+    completedAttempts: value.completedAttempts,
+    averageExamPct:
+      value.scoredAttempts > 0
+        ? value.scorePctTotal / value.scoredAttempts
+        : null,
+  }));
+}
 
 export function scoreAttemptItems(
   items: Array<{
@@ -146,6 +193,84 @@ export class ExaminationsService implements OnModuleInit {
         submittedAt: a.submittedAt ? a.submittedAt.toISOString() : null,
       })),
     };
+  }
+
+  async listExamClassifications(programId: string): Promise<
+    Array<{
+      id: string;
+      title: string;
+      examType: ExamType;
+      isPublished: boolean;
+    }>
+  > {
+    const rows = await this.requireDb()
+      .select({
+        id: exams.id,
+        title: exams.title,
+        examType: exams.examType,
+        isPublished: exams.isPublished,
+      })
+      .from(exams)
+      .where(eq(exams.programId, programId))
+      .orderBy(asc(exams.createdAt));
+    return rows.map((row) => ({
+      ...row,
+      examType: EXAM_TYPES.find((type) => type === row.examType) ?? 'other',
+    }));
+  }
+
+  async setExamType(
+    examId: string,
+    examType: ExamType,
+  ): Promise<{
+    id: string;
+    title: string;
+    examType: ExamType;
+    isPublished: boolean;
+  }> {
+    const [updated] = await this.requireDb()
+      .update(exams)
+      .set({ examType })
+      .where(eq(exams.id, examId))
+      .returning({
+        id: exams.id,
+        title: exams.title,
+        examType: exams.examType,
+        isPublished: exams.isPublished,
+      });
+    if (!updated) throw new NotFoundException('Exam not found');
+    return {
+      ...updated,
+      examType: EXAM_TYPES.find((type) => type === updated.examType) ?? 'other',
+    };
+  }
+
+  async getProgramSeasonExamStats(
+    programId: string,
+    userIds: string[],
+    startedAt: Date,
+  ): Promise<ProgramSeasonExamStat[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.requireDb()
+      .select({
+        userId: examAttempts.userId,
+        score: examAttempts.score,
+        totalItems: examAttempts.totalItems,
+      })
+      .from(examAttempts)
+      .innerJoin(exams, eq(examAttempts.examId, exams.id))
+      .where(
+        and(
+          eq(exams.programId, programId),
+          inArray(exams.examType, ['mock_board', 'evaluation']),
+          inArray(examAttempts.userId, userIds),
+          eq(examAttempts.status, 'submitted'),
+          gte(examAttempts.submittedAt, startedAt),
+        ),
+      )
+      .orderBy(asc(examAttempts.id));
+
+    return aggregateProgramSeasonExamStats(rows);
   }
 
   async startAttempt(

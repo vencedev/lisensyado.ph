@@ -86,8 +86,7 @@ try {
             title: 'Engineering Economy: Simple & Compound Interest',
             summary:
               'Core cash-flow equivalence formulas used across CELE MSTE problems.',
-            bodyMarkdown:
-              'For compound interest, F = P(1 + i)^n where P is present worth, i is effective interest per period, and n is the number of compounding periods.',
+            bodyMarkdown: String.raw`For compound interest, \(F = P(1+i)^n\), where \(P\) is present worth, \(i\) is effective interest per period, and \(n\) is the number of compounding periods.`,
             isFreePreview: true,
             sortOrder: 1,
           },
@@ -115,18 +114,17 @@ try {
               'PHP 12,000.00',
             ]),
             answerKey: 'PHP 11,664.00',
-            explanation: 'F = 10,000 * (1.08)^2 = 11,664.00.',
+            explanation: String.raw`\(F = 10{,}000 \times (1.08)^2 = 11{,}664.00\).`,
             isFreePreview: true,
             version: 1,
           },
           {
             subjectId: mste.id,
             type: 'numerical',
-            prompt:
-              'A line has a slope of 3/4. What is its angle of inclination in degrees (round to 2 decimal places)?',
+            prompt: String.raw`A line has a slope of \(3/4\). What is its angle of inclination in degrees (round to 2 decimal places)?`,
             choicesJson: null,
             answerKey: '36.87',
-            explanation: 'arctan(3/4) = 36.8699 degrees -> 36.87.',
+            explanation: String.raw`\(\arctan\left(\frac{3}{4}\right) = 36.8699^\circ \approx 36.87^\circ\).`,
             isFreePreview: true,
             version: 1,
           },
@@ -135,15 +133,15 @@ try {
         await db.insert(flashcards).values([
           {
             subjectId: mste.id,
-            front: 'Compound Amount Factor (F/P, i, n)',
-            back: '(1 + i)^n — converts present worth P to future worth F after n periods.',
+            front: String.raw`Compound Amount Factor \((F/P, i, n)\)`,
+            back: String.raw`\((1+i)^n\) — converts present worth \(P\) to future worth \(F\) after \(n\) periods.`,
             isFreePreview: true,
             sortOrder: 1,
           },
           {
             subjectId: mste.id,
-            front: 'Effective Annual Interest Rate from Nominal r',
-            back: 'i_eff = (1 + r/m)^m - 1, where m is compounding periods per year.',
+            front: String.raw`Effective Annual Interest Rate from Nominal \(r\)`,
+            back: String.raw`\(i_{\mathrm{eff}} = \left(1+\frac{r}{m}\right)^m - 1\), where \(m\) is compounding periods per year.`,
             isFreePreview: true,
             sortOrder: 2,
           },

@@ -2,6 +2,7 @@
 
 import gsap from "gsap";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { MathText } from "@/components/content/MathText";
 import type { ThemeTokens } from "@/lib/theme";
 
 export function QuestionOfTheDayCard({
@@ -85,7 +86,7 @@ export function QuestionOfTheDayCard({
           </div>
 
           <h3 className="text-base font-bold leading-snug mt-3">
-            {question.prompt}
+            <MathText text={question.prompt} />
           </h3>
 
           {result && (
@@ -101,9 +102,17 @@ export function QuestionOfTheDayCard({
               <strong className="block mb-0.5" style={{ color: theme.textPrimary }}>
                 {result.correct
                   ? "Board Solution Note (Correct!):"
-                  : `Board Solution Note (Answer: ${result.correctAnswer}):`}
+                  : (
+                    <>
+                      Board Solution Note (Answer:{" "}
+                      <MathText text={result.correctAnswer} />
+                      ):
+                    </>
+                  )}
               </strong>
-              <span>{result.explanation}</span>
+              <span>
+                <MathText text={result.explanation} />
+              </span>
             </div>
           )}
         </div>
@@ -154,7 +163,9 @@ export function QuestionOfTheDayCard({
                     >
                       {letters[idx] ?? idx + 1}
                     </span>
-                    <span>{optText}</span>
+                    <span>
+                      <MathText text={optText} />
+                    </span>
                   </button>
                 );
               })}

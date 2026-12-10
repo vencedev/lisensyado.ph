@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { FlashCardsDeck } from "@/components/learning/FlashCardsDeck";
 import { SubjectsLessonsView } from "@/components/learning/SubjectsLessonsView";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
@@ -177,7 +178,9 @@ function LearnProgramInner() {
                   <div className="text-xs font-semibold text-accent">
                     Q{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
                   </div>
-                  <p className="text-sm font-medium text-ink">{q.prompt}</p>
+                  <p className="text-sm font-medium text-ink">
+                    <MathText text={q.prompt} />
+                  </p>
                   {q.type === "mcq" ? (
                     <div className="grid gap-2 sm:grid-cols-2">
                       {q.choices.map((choice) => (
@@ -193,7 +196,7 @@ function LearnProgramInner() {
                               : "border-[var(--border-subtle)] bg-surface text-ink-secondary"
                           }`}
                         >
-                          {choice}
+                          <MathText text={choice} />
                         </button>
                       ))}
                     </div>
@@ -227,8 +230,14 @@ function LearnProgramInner() {
                         res.correct ? "text-accent" : "text-red-700"
                       }`}
                     >
-                      {res.correct ? "Correct!" : `Answer: ${res.correctAnswer}.`}{" "}
-                      {res.explanation}
+                      {res.correct ? (
+                        "Correct!"
+                      ) : (
+                        <>
+                          Answer: <MathText text={res.correctAnswer} />.
+                        </>
+                      )}{" "}
+                      <MathText text={res.explanation} />
                     </p>
                   )}
                 </div>
@@ -261,10 +270,10 @@ function LearnProgramInner() {
                       {exam.isFreePreview ? " · Free Preview" : " · Subscription"}
                     </span>
                     <h2 className="mt-1 font-display text-base font-bold text-ink">
-                      {exam.title}
+                      <MathText text={exam.title} />
                     </h2>
                     <p className="mt-1 text-xs text-ink-secondary">
-                      {exam.description}
+                      <MathText text={exam.description} />
                     </p>
                   </div>
                   <button
@@ -290,7 +299,7 @@ function LearnProgramInner() {
                     className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs"
                   >
                     <span className="text-ink">
-                      {a.examTitle} · <strong>{a.status}</strong>
+                      <MathText text={a.examTitle} /> · <strong>{a.status}</strong>
                       {a.score !== null ? ` (${a.score}/${a.totalItems})` : ""}
                     </span>
                     <Link

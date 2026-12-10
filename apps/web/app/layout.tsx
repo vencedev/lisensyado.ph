@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+import "katex/dist/katex.min.css";
 import { Providers } from "./providers";
 
 const geistSans = Geist({

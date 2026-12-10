@@ -7,6 +7,7 @@ import {
   LayersIcon,
   RotateCwIcon,
 } from "pulsoicon-react";
+import { MathText } from "@/components/content/MathText";
 import {
   useCallback,
   useEffect,
@@ -383,7 +384,7 @@ export function FlashCardsDeck({
                       className="text-xl sm:text-2xl font-extrabold tracking-tight"
                       style={{ color: theme.textPrimary }}
                     >
-                      {card.front}
+                      <MathText text={card.front} />
                     </h3>
                   </div>
 
@@ -421,7 +422,7 @@ export function FlashCardsDeck({
                       className="text-base sm:text-lg font-bold leading-relaxed"
                       style={{ color: theme.textPrimary }}
                     >
-                      {card.back}
+                      <MathText text={card.back} />
                     </p>
                   </div>
 
