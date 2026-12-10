@@ -1,31 +1,55 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --bg-canvas: #f1f8ee;
   --bg-surface: #ffffff;
   --bg-surface-soft: #e8ffd7;
+  --bg-toggle-button: #ffffff;
+  --bg-leaf: #ffffff;
+  --bg-popout: #1b2e20;
   --text-primary: #1b2e20;
   --text-secondary: #4b6b53;
   --text-muted: #6c8a74;
+  --text-popout: #e8ffd7;
   --accent: #3e5f44;
   --accent-hover: #2f4934;
   --accent-soft: #5e936c;
   --accent-mint: #93da97;
   --border-subtle: rgba(62, 95, 68, 0.14);
+  --canvas-grid-dot: rgba(62, 95, 68, 0.11);
+  --shadow-panel:
+    0 24px 60px -15px rgba(27, 46, 32, 0.1),
+    0 4px 16px -4px rgba(27, 46, 32, 0.04);
+  --shadow-panel-hover:
+    0 22px 44px -12px rgba(27, 46, 32, 0.18),
+    0 4px 16px -4px rgba(62, 95, 68, 0.12);
 }
 
 .dark {
   --bg-canvas: #0d1410;
   --bg-surface: #1d2d23;
   --bg-surface-soft: #283e30;
+  --bg-toggle-button: #283e30;
+  --bg-leaf: #142019;
+  --bg-popout: #283e30;
   --text-primary: #e8ffd7;
   --text-secondary: #93da97;
   --text-muted: #7eb587;
+  --text-popout: #e8ffd7;
   --accent: #5e936c;
   --accent-hover: #4c7b58;
   --accent-soft: #93da97;
   --accent-mint: #93da97;
   --border-subtle: rgba(147, 218, 151, 0.26);
+  --canvas-grid-dot: rgba(147, 218, 151, 0.08);
+  --shadow-panel:
+    0 20px 50px -12px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(147, 218, 151, 0.14);
+  --shadow-panel-hover:
+    0 24px 48px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(147, 218, 151, 0.28);
 }
 
 @theme inline {
@@ -45,8 +69,16 @@
 
 body {
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(rgba(62, 95, 68, 0.11) 1px, transparent 1px);
+  background-image: radial-gradient(var(--canvas-grid-dot) 1px, transparent 1px);
   background-size: 20px 20px;
   color: var(--text-primary);
   font-family: var(--font-sans);
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }

@@ -193,7 +193,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
         {/* Left Botanical Hero */}
         <section className="space-y-6">
-          <div className="auth-hero-item inline-flex items-center gap-2.5 rounded-full bg-white px-4 py-1.5 border border-[var(--border-subtle)] shadow-sm">
+          <div className="auth-hero-item inline-flex items-center gap-2.5 rounded-full bg-surface px-4 py-1.5 border border-[var(--border-subtle)] shadow-sm">
             <span
               className="h-6 w-6 rounded-lg text-white flex items-center justify-center"
               style={{ backgroundColor: theme.accent }}

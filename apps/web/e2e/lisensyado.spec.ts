@@ -9,6 +9,93 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toBeVisible();
   });
 
+  test("dark theme covers dashboard surfaces and sidebar labels transition", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "theme-test-user",
+              email: "theme-test@lisensyado.ph",
+              fullName: "Theme Test",
+              role: "reviewee",
+              targetExamDate: "2027-04-20",
+            }
+          : pathname === "/programs/registrations"
+            ? [
+                {
+                  programId: "theme-test-program",
+                  code: "CE",
+                  name: "Civil Engineering",
+                },
+              ]
+            : pathname === "/learning/streak"
+              ? { streakCount: 0, checkedInToday: false }
+              : pathname === "/learning/programs/theme-test-program/overview"
+                ? { lessons: [], practiceQuestions: [], flashcards: [] }
+                : pathname === "/exams/programs/theme-test-program"
+                  ? { exams: [], recentAttempts: [] }
+                  : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Kunti nalang/i })).toBeVisible();
+
+    await page.getByRole("button", { name: "Toggle dark mode" }).dispatchEvent(
+      "click",
+    );
+    await expect(page.locator("[data-theme]")).toHaveAttribute(
+      "data-theme",
+      "dark",
+    );
+    await expect(page.locator("article").first()).toHaveCSS(
+      "background-color",
+      "rgb(29, 45, 35)",
+    );
+    await expect(page.getByLabel("Target exam date")).toHaveCSS(
+      "background-color",
+      "rgb(40, 62, 48)",
+    );
+
+    await page.getByRole("button", { name: "Expand sidebar" }).dispatchEvent(
+      "click",
+    );
+    const overviewLabel = page
+      .getByRole("link", { name: "Overview" })
+      .locator("span")
+      .last();
+    await page.waitForTimeout(100);
+    const labelOpacity = Number(
+      await overviewLabel.evaluate((el) => getComputedStyle(el).opacity),
+    );
+    expect(labelOpacity).toBeGreaterThan(0);
+    expect(labelOpacity).toBeLessThan(1);
+    await expect(overviewLabel).toHaveCSS("opacity", "1");
+
+    await page.goto("/login");
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(page.locator(".auth-hero-item").first()).toHaveCSS(
+      "background-color",
+      "rgb(29, 45, 35)",
+    );
+
+    await page.goto("/instructor");
+    const roleNotice = page.getByText(
+      "Instructor or Admin role is required to author lessons, questions, and flashcards.",
+    );
+    await expect(roleNotice).toBeVisible();
+    await expect(roleNotice).toHaveCSS(
+      "background-color",
+      "rgb(20, 32, 23)",
+    );
+  });
+
   test("reviewee registration, program, learning, formal exam, billing chat, and admin guard", async ({
     page,
   }) => {

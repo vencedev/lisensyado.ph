@@ -181,7 +181,7 @@ function WorkspaceShellInner({
       return;
     }
     const tl = gsap.timeline({
-      defaults: { duration: 0.42, ease: "expo.inOut", overwrite: "auto" },
+      defaults: { duration: 0.36, ease: "power2.inOut", overwrite: "auto" },
     });
     tl.to(el, { width }, 0);
     if (chevronRef.current) {
@@ -346,13 +346,12 @@ function WorkspaceShellInner({
   return (
     <div
       data-theme={isDark ? "dark" : "light"}
-      className="min-h-screen w-full overflow-x-hidden transition-colors duration-300"
+      className="min-h-screen w-full overflow-x-hidden transition-colors duration-300 motion-reduce:transition-none"
       style={{
         fontFamily:
           "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
         backgroundColor: theme.canvas,
-        backgroundImage:
-          "radial-gradient(rgba(62, 95, 68, 0.11) 1px, transparent 1px)",
+        backgroundImage: "radial-gradient(var(--canvas-grid-dot) 1px, transparent 1px)",
         backgroundSize: "20px 20px",
         color: theme.textPrimary,
       }}
@@ -413,11 +412,18 @@ function WorkspaceShellInner({
                 <path d="M18 4L6 9.5V17.5C6 25.1 11.1 31.8 18 33.5C24.9 31.8 30 25.1 30 17.5V9.5L18 4Z" fill="url(#logoGradPh)" />
                 <path d="M13 18.2L16.4 21.5L23.5 14.2" stroke="#E8FFD7" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              {!isCollapsed && (
-                <span className="text-[17px] font-bold tracking-tight whitespace-nowrap" style={{ color: theme.textPrimary }}>
-                  Lisensyado<span style={{ color: theme.accentSoft }}>PH</span>
-                </span>
-              )}
+              <span
+                aria-hidden={isCollapsed}
+                className="overflow-hidden whitespace-nowrap text-[17px] font-bold tracking-tight transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
+                style={{
+                  maxWidth: isCollapsed ? 0 : 180,
+                  opacity: isCollapsed ? 0 : 1,
+                  transform: isCollapsed ? "translateX(-4px)" : "translateX(0)",
+                  color: theme.textPrimary,
+                }}
+              >
+                Lisensyado<span style={{ color: theme.accentSoft }}>PH</span>
+              </span>
             </Link>
 
             <nav aria-label="Primary" className="w-full flex flex-col items-center gap-2">
@@ -434,12 +440,22 @@ function WorkspaceShellInner({
                       ? "0 10px 22px -6px rgba(62, 95, 68, 0.45)"
                       : "none",
                   }}
-                  className={`relative flex items-center rounded-[14px] h-[44px] text-[13.5px] font-semibold transition-colors whitespace-nowrap ${
+                  className={`relative flex items-center rounded-[14px] h-[44px] text-[13.5px] font-semibold transition-all duration-300 ease-in-out motion-reduce:transition-none whitespace-nowrap ${
                     isCollapsed ? "w-[46px] justify-center" : "w-full px-3.5 gap-3"
                   }`}
                 >
                   <Icon size={19} className="shrink-0" />
-                  {!isCollapsed && <span className="truncate">{label}</span>}
+                  <span
+                    aria-hidden={isCollapsed}
+                    className="truncate overflow-hidden transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
+                    style={{
+                      maxWidth: isCollapsed ? 0 : 180,
+                      opacity: isCollapsed ? 0 : 1,
+                      transform: isCollapsed ? "translateX(-4px)" : "translateX(0)",
+                    }}
+                  >
+                    {label}
+                  </span>
                   {isCollapsed && (
                     <span
                       className="popout-pill pointer-events-none opacity-0 absolute left-[58px] px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shadow-lg z-50"

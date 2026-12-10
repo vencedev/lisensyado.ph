@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter, Plus_Jakarta_Sans } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 import { Providers } from "./providers";
 
@@ -38,6 +39,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
       <head>
+        <Script id="theme-bootstrap" strategy="beforeInteractive">
+          {`if(localStorage.getItem('lisensyado_theme')==='dark')document.documentElement.classList.add('dark');`}
+        </Script>
         <script
           // shortcut: register before Next.js dev overlay so pulsoicon-react controls.start()
           // unmount/hydration rejections are stopped before triggering the Next.js error overlay.

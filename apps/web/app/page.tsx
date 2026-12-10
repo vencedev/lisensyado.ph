@@ -351,7 +351,7 @@ export default function Home() {
                       queryKey: ["auth", "me"],
                     });
                   }}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 py-1 text-xs font-semibold text-ink"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-surface-soft px-2.5 py-1 text-xs font-semibold text-ink"
                 />
               </div>
 
