@@ -4,8 +4,8 @@ import { users } from './schema.js';
 
 if (process.env.NODE_ENV !== 'production') {
   try {
-    process.loadEnvFile('../../.env.development');
-  } catch {}
+    process.loadEnvFile('../../.env');
+  } catch { }
 }
 
 const email = process.argv[2]?.trim().toLowerCase();

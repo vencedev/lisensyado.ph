@@ -2,8 +2,8 @@ import { defineConfig } from 'drizzle-kit';
 
 if (process.env.NODE_ENV !== 'production') {
   try {
-    process.loadEnvFile('../../.env.development');
-  } catch {}
+    process.loadEnvFile('../../.env');
+  } catch { }
 }
 
 export default defineConfig({

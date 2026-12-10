@@ -4,8 +4,8 @@ import { AppModule } from './app.module.js';
 
 if (process.env.NODE_ENV !== 'production') {
   try {
-    process.loadEnvFile('../../.env.development');
-  } catch {}
+    process.loadEnvFile('../../.env');
+  } catch { }
 }
 
 async function bootstrap() {

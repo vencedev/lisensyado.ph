@@ -12,8 +12,8 @@ import {
 
 if (process.env.NODE_ENV !== 'production') {
   try {
-    process.loadEnvFile('../../.env.development');
-  } catch {}
+    process.loadEnvFile('../../.env');
+  } catch { }
 }
 
 const url = process.env.DATABASE_URL;
