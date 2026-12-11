@@ -1,22 +1,146 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
-import { hashPassword } from './auth.crypto.js';
+import {
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { authLoginChallenges, sessions, users } from '../../db/schema.js';
+import { hashPassword, hashSessionToken } from './auth.crypto.js';
 import { AuthService } from './auth.service.js';
 
-function createFakeDb() {
-  const insertedSessions: unknown[] = [];
+type SessionRow = {
+  userId: string;
+  tokenHash: string;
+  expiresAt: Date;
+};
+
+type ChallengeRow = {
+  id: string;
+  userId: string;
+  pendingTokenHash: string;
+  status: string;
+  expiresAt: Date;
+  createdAt: Date;
+  emailCodeHash: string | null;
+  emailCodeAttempts: number;
+  emailCodeSends: number;
+  emailCodeExpiresAt: Date | null;
+  emailCodeSentAt: Date | null;
+};
+
+function createFakeDb(initialSessions: SessionRow[] = []) {
+  const state = {
+    sessions: [...initialSessions],
+    challenges: [] as ChallengeRow[],
+  };
+
+  function selectedRows(table: unknown) {
+    if (table === users) return [{ id: 'u1' }];
+    if (table === sessions) {
+      return state.sessions.filter((session) => session.expiresAt > new Date());
+    }
+    if (table === authLoginChallenges) return state.challenges;
+    return [];
+  }
+
+  function selectBuilder() {
+    let table: unknown;
+    const builder = {
+      from(value: unknown) {
+        table = value;
+        return builder;
+      },
+      where() {
+        return builder;
+      },
+      for() {
+        return builder;
+      },
+      limit() {
+        return Promise.resolve(selectedRows(table).slice(0, 1));
+      },
+    };
+    return builder;
+  }
+
   const db = {
-    insert: () => ({
-      values: (row: unknown) => {
-        insertedSessions.push(row);
-        return Promise.resolve([row]);
+    select: selectBuilder,
+    insert: (table: unknown) => ({
+      values: async (row: SessionRow | ChallengeRow) => {
+        if (table === sessions) state.sessions.push(row as SessionRow);
+        if (table === authLoginChallenges) {
+          const challenge = row as ChallengeRow;
+          state.challenges.push({
+            ...challenge,
+            emailCodeAttempts: challenge.emailCodeAttempts ?? 0,
+            emailCodeSends: challenge.emailCodeSends ?? 0,
+            emailCodeHash: challenge.emailCodeHash ?? null,
+            emailCodeExpiresAt: challenge.emailCodeExpiresAt ?? null,
+            emailCodeSentAt: challenge.emailCodeSentAt ?? null,
+          });
+        }
+        return [row];
       },
     }),
+    delete: (table: unknown) => ({
+      where: async () => {
+        if (table === sessions) state.sessions = [];
+        if (table === authLoginChallenges) state.challenges = [];
+        return [];
+      },
+    }),
+    update: (table: unknown) => ({
+      set: (values: Partial<ChallengeRow>) => ({
+        where: async () => {
+          if (table === authLoginChallenges && state.challenges.length > 0) {
+            Object.assign(state.challenges[0], values);
+          }
+          return [];
+        },
+      }),
+    }),
+    transaction: async <T>(callback: (tx: typeof db) => Promise<T>) =>
+      callback(db),
   };
-  return { db: db as never, insertedSessions };
+
+  return { db: db as never, state };
+}
+
+function createUsersService() {
+  return {
+    findByEmail: vi.fn().mockResolvedValue({
+      id: 'u1',
+      email: 'a@gmail.com',
+      fullName: 'A',
+      role: 'reviewee',
+      passwordHash: hashPassword('correct-pass'),
+    }),
+    getProfileById: vi.fn().mockResolvedValue({
+      id: 'u1',
+      email: 'a@gmail.com',
+      fullName: 'A',
+      nickname: null,
+      role: 'reviewee',
+      targetExamDate: null,
+      avatarUrl: null,
+    }),
+    findById: vi.fn(),
+    createUser: vi.fn(),
+  };
 }
 
 describe('AuthService', () => {
+  const originalOtpSecret = process.env.AUTH_OTP_SECRET;
+
+  afterEach(() => {
+    if (originalOtpSecret === undefined) {
+      delete process.env.AUTH_OTP_SECRET;
+    } else {
+      process.env.AUTH_OTP_SECRET = originalOtpSecret;
+    }
+  });
+
   it('rejects duplicate email registration', async () => {
     const { db } = createFakeDb();
     const usersService = {
@@ -40,7 +164,7 @@ describe('AuthService', () => {
   });
 
   it('registers a new reviewee and creates a session', async () => {
-    const { db, insertedSessions } = createFakeDb();
+    const { db, state } = createFakeDb();
     const usersService = {
       findByEmail: vi.fn().mockResolvedValue(null),
       createUser: vi.fn().mockResolvedValue({
@@ -69,41 +193,293 @@ describe('AuthService', () => {
 
     expect(result.user.email).toBe('new@lisensyado.ph');
     expect(result.sessionToken.length).toBeGreaterThan(20);
-    expect(insertedSessions).toHaveLength(1);
+    expect(state.sessions).toHaveLength(1);
   });
 
-  it('rejects invalid password on login and succeeds with valid password', async () => {
-    const { db } = createFakeDb();
-    const usersService = {
-      findByEmail: vi.fn().mockResolvedValue({
-        id: 'u1',
-        email: 'a@b.com',
-        fullName: 'A',
-        nickname: null,
-        role: 'reviewee',
-        passwordHash: hashPassword('correct-pass'),
-      }),
-      getProfileById: vi.fn().mockResolvedValue({
-        id: 'u1',
-        email: 'a@b.com',
-        fullName: 'A',
-        nickname: null,
-        role: 'reviewee',
-        targetExamDate: null,
-        avatarUrl: null,
-      }),
-    };
-    const service = new AuthService(db, usersService as never);
+  it('waits for approval before replacing the active session', async () => {
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(db, createUsersService() as never);
 
-    await expect(
-      service.login({ email: 'a@b.com', password: 'wrong' }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-
-    const res = await service.login({
-      email: 'a@b.com',
+    const outcome = await service.login({
+      email: 'a@gmail.com',
       password: 'correct-pass',
     });
-    expect(res.user.id).toBe('u1');
-    expect(res.sessionToken.length).toBeGreaterThan(20);
+
+    expect(outcome).toMatchObject({
+      requiresApproval: true,
+    });
+    expect(state.sessions).toHaveLength(1);
+    expect(state.challenges).toHaveLength(1);
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+    expect(
+      state.challenges[0].pendingTokenHash,
+    ).toBe(hashSessionToken(outcome.pendingSessionToken));
+    await expect(
+      service.getLoginApprovalStatus(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).resolves.toMatchObject({ status: 'pending' });
+
+    await service.approveLoginRequest(
+      'u1',
+      'existing-session',
+      outcome.challengeId,
+    );
+    expect(state.sessions).toHaveLength(0);
+
+    await expect(
+      service.getLoginApprovalStatus(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).resolves.toMatchObject({
+      status: 'approved',
+      user: { id: 'u1' },
+    });
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0].tokenHash).toBe(
+      hashSessionToken(outcome.pendingSessionToken),
+    );
+    await expect(
+      service.getLoginApprovalStatus(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).resolves.toMatchObject({ status: 'approved' });
+    expect(state.sessions).toHaveLength(1);
+  });
+
+  it('denies a request without replacing the existing session', async () => {
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(db, createUsersService() as never);
+
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+    await service.denyLoginRequest('u1', 'existing-session', outcome.challengeId);
+
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0].tokenHash).toBe(hashSessionToken('existing-session'));
+    await expect(
+      service.getLoginApprovalStatus(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).resolves.toMatchObject({ status: 'denied' });
+  });
+
+  it('does not approve an expired request', async () => {
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(db, createUsersService() as never);
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+    state.challenges[0].expiresAt = new Date(Date.now() - 1);
+
+    await expect(
+      service.approveLoginRequest('u1', 'existing-session', outcome.challengeId),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(state.sessions).toHaveLength(1);
+  });
+
+  it('does not let another user resolve an approval request', async () => {
+    const { db } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(db, createUsersService() as never);
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+
+    await expect(
+      service.denyLoginRequest('other-user', 'existing-session', outcome.challengeId),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('lets a pending login recover by email code and replaces the old session', async () => {
+    process.env.AUTH_OTP_SECRET = 'test-secret-with-adequate-entropy';
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    let sentCode = '';
+    const notifications = {
+      sendLoginCode: vi.fn(async (_email: string, _challengeId: string, code: string) => {
+        sentCode = code;
+      }),
+    };
+    const service = new AuthService(
+      db,
+      createUsersService() as never,
+      undefined,
+      notifications as never,
+    );
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+
+    await service.sendLoginEmailCode(
+      outcome.challengeId,
+      outcome.pendingSessionToken,
+    );
+    await expect(
+      service.sendLoginEmailCode(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
+    expect(notifications.sendLoginCode).toHaveBeenCalledWith(
+      'a@gmail.com',
+      outcome.challengeId,
+      expect.stringMatching(/^\d{6}$/),
+    );
+    expect(state.sessions).toHaveLength(1);
+
+    const result = await service.verifyLoginEmailCode(
+      outcome.challengeId,
+      outcome.pendingSessionToken,
+      sentCode,
+    );
+    expect(result.user.id).toBe('u1');
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0].tokenHash).toBe(
+      hashSessionToken(outcome.pendingSessionToken),
+    );
+    expect(state.challenges[0].status).toBe('claimed');
+  });
+
+  it('limits incorrect email-code attempts without granting a session', async () => {
+    process.env.AUTH_OTP_SECRET = 'test-secret-with-adequate-entropy';
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('existing-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(
+      db,
+      createUsersService() as never,
+      undefined,
+      { sendLoginCode: vi.fn() } as never,
+    );
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    if (!('requiresApproval' in outcome)) {
+      throw new Error('Expected an approval request');
+    }
+    await service.sendLoginEmailCode(
+      outcome.challengeId,
+      outcome.pendingSessionToken,
+    );
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await expect(
+        service.verifyLoginEmailCode(
+          outcome.challengeId,
+          outcome.pendingSessionToken,
+          '000000',
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    }
+    await expect(
+      service.verifyLoginEmailCode(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+        '000000',
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.TOO_MANY_REQUESTS,
+    } satisfies Partial<HttpException>);
+    await expect(
+      service.sendLoginEmailCode(
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      ),
+    ).rejects.toMatchObject({
+      status: HttpStatus.TOO_MANY_REQUESTS,
+    } satisfies Partial<HttpException>);
+    expect(state.sessions).toHaveLength(1);
+  });
+
+  it('checks PostgreSQL before trusting a cached session user', async () => {
+    const { db } = createFakeDb();
+    const redis = {
+      getSession: vi.fn().mockResolvedValue({
+        id: 'u1',
+        email: 'a@gmail.com',
+        fullName: 'A',
+        role: 'reviewee',
+      }),
+      deleteSession: vi.fn(),
+    };
+    const usersService = createUsersService();
+    const service = new AuthService(db, usersService as never, redis as never);
+
+    await expect(service.getSessionUser('revoked-token')).resolves.toBeNull();
+    expect(redis.getSession).not.toHaveBeenCalled();
+    expect(redis.deleteSession).toHaveBeenCalledOnce();
+  });
+
+  it('rejects invalid passwords and creates a first session for valid credentials', async () => {
+    const { db, state } = createFakeDb();
+    const service = new AuthService(db, createUsersService() as never);
+
+    await expect(
+      service.login({ email: 'a@gmail.com', password: 'wrong' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    const result = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+    expect('sessionToken' in result).toBe(true);
+    expect(state.sessions).toHaveLength(1);
   });
 });

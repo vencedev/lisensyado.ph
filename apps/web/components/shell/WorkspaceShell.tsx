@@ -54,6 +54,7 @@ function WorkspaceShellInner({
   const queryClient = useQueryClient();
 
   const [isCollapsed, setIsCollapsed] = useState(true);
+  const [isMobileNavExpanded, setIsMobileNavExpanded] = useState(false);
   const [isDark, setIsDark] = useState(false);
   const hasMounted = useSyncExternalStore(
     subscribeToNoChanges,
@@ -82,6 +83,67 @@ function WorkspaceShellInner({
       return res.data ?? null;
     },
   });
+
+  const loginRequestsQuery = useQuery({
+    queryKey: ["auth", "login-requests"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/auth/login/requests");
+      if (res.error) throw new Error("Unable to load sign-in requests.");
+      return res.data ?? [];
+    },
+    refetchInterval: 5000,
+    refetchOnReconnect: true,
+    refetchOnWindowFocus: true,
+  });
+  const pendingLoginRequest = loginRequestsQuery.data?.[0] ?? null;
+
+  const resolveLoginRequest = useMutation({
+    mutationFn: async ({
+      challengeId,
+      decision,
+    }: {
+      challengeId: string;
+      decision: "approve" | "deny";
+    }) => {
+      const body = { challengeId };
+      const res =
+        decision === "approve"
+          ? await api.POST("/auth/login/approve", { body })
+          : await api.POST("/auth/login/deny", { body });
+      if (res.error) {
+        throw new Error(
+          decision === "approve"
+            ? "Unable to approve this sign-in request."
+            : "Unable to deny this sign-in request.",
+        );
+      }
+      return decision;
+    },
+    onSuccess: (decision) => {
+      if (decision === "approve") {
+        router.replace("/login?reason=session-approved");
+        return;
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["auth", "login-requests"],
+      });
+    },
+  });
+
+  useEffect(() => {
+    const handleSessionEnded = () => {
+      window.sessionStorage.removeItem("lisensyado-session-ended");
+      queryClient.setQueryData(["auth", "me"], null);
+      router.replace("/login?reason=session-ended");
+    };
+    window.addEventListener("lisensyado:session-ended", handleSessionEnded);
+    if (window.sessionStorage.getItem("lisensyado-session-ended") === "1") {
+      handleSessionEnded();
+    }
+    return () =>
+      window.removeEventListener("lisensyado:session-ended", handleSessionEnded);
+  }, [queryClient, router]);
 
   const { data: registrations = [] } = useQuery({
     queryKey: ["programs", "registrations"],
@@ -346,6 +408,10 @@ function WorkspaceShellInner({
     navItems[3],
     navItems[5],
   ];
+  const mobileMoreItems = navItems.filter(
+    (item) =>
+      !mobileNavItems.some((mobileItem) => mobileItem.href === item.href),
+  );
 
   return (
     <div
@@ -360,6 +426,81 @@ function WorkspaceShellInner({
         color: theme.textPrimary,
       }}
     >
+      {pendingLoginRequest && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="login-approval-title"
+          aria-describedby="login-approval-description"
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border p-6 shadow-2xl"
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+              color: theme.textPrimary,
+            }}
+          >
+            <h2
+              id="login-approval-title"
+              className="text-lg font-extrabold"
+            >
+              New sign-in request
+            </h2>
+            <p
+              id="login-approval-description"
+              className="mt-2 text-sm"
+              style={{ color: theme.textSecondary }}
+            >
+              Another device is requesting access to your account. Approving
+              signs this device out and activates the new sign-in. Denying
+              keeps this device signed in.
+            </p>
+            <p className="mt-3 text-xs" style={{ color: theme.textMuted }}>
+              Requested{" "}
+              {new Date(pendingLoginRequest.createdAt).toLocaleString()}
+            </p>
+            {resolveLoginRequest.error && (
+              <p role="alert" className="mt-3 text-sm text-red-600">
+                {resolveLoginRequest.error.message}
+              </p>
+            )}
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={resolveLoginRequest.isPending}
+                onClick={() =>
+                  resolveLoginRequest.mutate({
+                    challengeId: pendingLoginRequest.challengeId,
+                    decision: "deny",
+                  })
+                }
+                className="rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-60"
+                style={{ borderColor: theme.border, color: theme.textPrimary }}
+              >
+                Deny
+              </button>
+              <button
+                type="button"
+                disabled={resolveLoginRequest.isPending}
+                onClick={() =>
+                  resolveLoginRequest.mutate({
+                    challengeId: pendingLoginRequest.challengeId,
+                    decision: "approve",
+                  })
+                }
+                className="rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                style={{ backgroundColor: theme.accent }}
+              >
+                {resolveLoginRequest.isPending
+                  ? "Processing..."
+                  : "Approve and sign out"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex w-full min-h-screen items-stretch p-3.5 pb-24 md:p-5 md:pb-5 gap-4 sm:gap-6">
         {/* Desktop Sidebar */}
         <aside
@@ -534,30 +675,93 @@ function WorkspaceShellInner({
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav
-        aria-label="Mobile navigation"
-        style={{
-          backgroundColor: theme.sidebar,
-          borderColor: theme.border,
-          boxShadow: theme.shadow,
-        }}
-        className="md:hidden fixed bottom-3 left-3 right-3 z-40 rounded-[22px] border px-2 py-2 flex items-center justify-around"
-      >
-        {mobileNavItems.map(({ href, label, shortLabel, Icon, active }) => (
-          <Link
-            key={label}
-            href={href}
+      <div className="md:hidden fixed bottom-3 left-3 right-3 z-40">
+        {isMobileNavExpanded && (
+          <div
+            id="mobile-more-menu"
+            role="group"
+            aria-label="More app functions"
             style={{
-              color: active ? theme.accent : theme.textMuted,
-              backgroundColor: active ? theme.surfaceSoft : "transparent",
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+              boxShadow: theme.shadow,
             }}
-            className="flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold"
+            className="mb-2 grid grid-cols-2 gap-1.5 rounded-[22px] border p-2"
           >
-            <Icon size={18} />
-            <span>{shortLabel}</span>
-          </Link>
-        ))}
-      </nav>
+            {mobileMoreItems.map(({ href, label, Icon, active }) => (
+              <Link
+                key={label}
+                href={href}
+                onClick={() => setIsMobileNavExpanded(false)}
+                style={{
+                  color: active ? theme.accent : theme.textSecondary,
+                  backgroundColor: active ? theme.surfaceSoft : "transparent",
+                }}
+                className="flex min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold"
+              >
+                <Icon size={16} className="shrink-0" />
+                <span className="truncate">{label}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+        <nav
+          aria-label="Mobile navigation"
+          style={{
+            backgroundColor: theme.sidebar,
+            borderColor: theme.border,
+            boxShadow: theme.shadow,
+          }}
+          className="rounded-[22px] border px-1.5 py-2 flex items-center"
+        >
+          {mobileNavItems.map(({ href, label, shortLabel, Icon, active }) => (
+            <Link
+              key={label}
+              href={href}
+              style={{
+                color: active ? theme.accent : theme.textMuted,
+                backgroundColor: active ? theme.surfaceSoft : "transparent",
+              }}
+              className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold sm:text-[11px]"
+            >
+              <Icon size={18} />
+              <span className="truncate">{shortLabel}</span>
+            </Link>
+          ))}
+          <button
+            type="button"
+            aria-label="More navigation options"
+            aria-expanded={isMobileNavExpanded}
+            aria-controls="mobile-more-menu"
+            onClick={() => setIsMobileNavExpanded((expanded) => !expanded)}
+            style={{
+              color: isMobileNavExpanded ? theme.accent : theme.textMuted,
+              backgroundColor: isMobileNavExpanded
+                ? theme.surfaceSoft
+                : "transparent",
+            }}
+            className="flex w-10 shrink-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold sm:text-[11px]"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`transition-transform duration-200 motion-reduce:transition-none ${
+                isMobileNavExpanded ? "rotate-180" : ""
+              }`}
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+            <span>More</span>
+          </button>
+        </nav>
+      </div>
     </div>
   );
 }

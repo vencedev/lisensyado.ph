@@ -210,10 +210,389 @@ test.describe("Lisensyado E2E journeys", () => {
 
   test("unauthenticated / redirects to /login", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login(?:\?.*)?$/);
     await expect(
       page.getByRole("heading", { name: /Sign in to Lisensyado/i }),
     ).toBeVisible();
+  });
+
+  test("a revoked session sees a sign-out notice on its next request", async ({
+    page,
+  }) => {
+    const authResponses: number[] = [];
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/auth/me") {
+        authResponses.push(401);
+      }
+      await route.fulfill({
+        status: pathname === "/auth/me" ? 401 : 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          pathname === "/auth/me"
+            ? { statusCode: 401, message: "Invalid or expired session" }
+            : [],
+        ),
+      });
+    });
+
+    await page.goto("/modules");
+    await expect.poll(() => authResponses.length).toBeGreaterThan(0);
+    await expect(page).toHaveURL(/\/login\?reason=session-ended$/);
+    await expect(page.locator('p[role="alert"]')).toContainText(
+      "signed out because you signed in on another device",
+    );
+  });
+
+  test("mobile lesson selectors remain inside the lesson panel", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 383, height: 800 });
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "mobile-layout-user",
+              email: "mobile-layout@lisensyado.ph",
+              fullName: "Mobile Layout",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/programs/registrations"
+            ? [
+                {
+                  programId: "mobile-layout-program",
+                  code: "CE",
+                  name: "Civil Engineering",
+                },
+              ]
+            : pathname === "/learning/programs/mobile-layout-program/overview"
+              ? {
+                  lessons: [
+                    {
+                      id: "long-title-lesson",
+                      subjectCode: "MSTE",
+                      title: "Engineering Economy: Simple & Compound Interest",
+                      summary: "Cash-flow equivalence formulas.",
+                      bodyMarkdown: "Lesson content.",
+                      isFreePreview: true,
+                      locked: false,
+                      completed: false,
+                    },
+                  ],
+                  practiceQuestions: [],
+                  flashcards: [],
+                }
+              : [];
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/modules");
+    await page.getByRole("button", { name: /MSTE/ }).first().click();
+    const lesson = page.getByRole("button", {
+      name: /Engineering Economy: Simple & Compound Interest Free Preview/,
+    });
+    const box = await lesson.boundingBox();
+
+    if (!box) throw new Error("Lesson selector is not visible");
+    expect(box.x + box.width).toBeLessThanOrEqual(384);
+  });
+
+  test("mobile navigation expands to show additional app functions", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 383, height: 800 });
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "mobile-nav-user",
+              email: "mobile-nav@lisensyado.ph",
+              fullName: "Mobile Navigation",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/modules");
+    const moreButton = page.getByRole("button", {
+      name: "More navigation options",
+    });
+    await moreButton.click();
+
+    const moreMenu = page.getByRole("group", {
+      name: "More app functions",
+    });
+    await expect(
+      moreMenu.getByRole("link", { name: "Question Bank" }),
+    ).toHaveAttribute("href", "/question-bank");
+    await expect(
+      moreMenu.getByRole("link", { name: "Progress" }),
+    ).toBeVisible();
+    await expect(
+      moreMenu.getByRole("link", { name: "Billing & Chat" }),
+    ).toBeVisible();
+    await moreMenu.getByRole("link", { name: "Question Bank" }).click();
+    await expect(page).toHaveURL(/\/question-bank$/);
+    await expect(moreButton).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("login waits for approval before granting access", async ({
+    page,
+  }) => {
+    const authenticatedUser = {
+      id: "approval-login-user",
+      email: "approval-login@lisensyado.ph",
+      fullName: "Approval Login",
+      nickname: null,
+      role: "reviewee",
+      targetExamDate: "2027-04-20",
+      avatarUrl: null,
+    };
+    let approved = false;
+    let pendingStatusSeen = false;
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/auth/login") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            requiresApproval: true,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          }),
+        });
+        return;
+      }
+      if (pathname === "/programs/registrations") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              programId: "approval-program",
+              code: "CE",
+              name: "Civil Engineering",
+              registeredAt: "2026-12-10T00:00:00.000Z",
+            },
+          ]),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/status") {
+        if (!approved) pendingStatusSeen = true;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            approved
+              ? authenticatedUser
+              : {
+                  status: "pending",
+                  expiresAt: new Date(
+                    Date.now() + 24 * 60 * 60 * 1000,
+                  ).toISOString(),
+                },
+          ),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(pathname === "/auth/me" ? authenticatedUser : []),
+      });
+    });
+
+    await page.goto("/login");
+    await page
+      .getByLabel("Email", { exact: true })
+      .fill("approval-login@gmail.com");
+    await page.getByLabel("Password", { exact: true }).fill("correct-pass");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("Waiting for approval...")).toBeVisible();
+    await expect.poll(() => pendingStatusSeen).toBe(true);
+    await expect(page).toHaveURL(/\/login\?approval=1$/);
+
+    approved = true;
+    await expect(page).toHaveURL("/", { timeout: 10_000 });
+  });
+
+  test("an active device can approve a sign-in and is signed out", async ({
+    page,
+  }) => {
+    const authenticatedUser = {
+      id: "approval-device-user",
+      email: "approval-device@lisensyado.ph",
+      fullName: "Approval Device",
+      nickname: null,
+      role: "reviewee",
+      targetExamDate: "2027-04-20",
+      avatarUrl: null,
+    };
+    let approved = false;
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/auth/me") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(authenticatedUser),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/requests") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            approved
+              ? []
+              : [
+                  {
+                    challengeId: "a7fc60be-cf88-4ed8-b8bb-5aa9a7ceaa7d",
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+          ),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/approve") {
+        approved = true;
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      const data =
+        pathname === "/programs/registrations"
+          ? [
+              {
+                programId: "approval-device-program",
+                code: "CE",
+                name: "Civil Engineering",
+              },
+            ]
+          : pathname === "/learning/streak"
+            ? { streakCount: 0, checkedInToday: false }
+            : pathname ===
+                "/learning/programs/approval-device-program/overview"
+              ? { lessons: [], practiceQuestions: [], flashcards: [] }
+              : pathname === "/exams/programs/approval-device-program"
+                ? { exams: [], recentAttempts: [] }
+                : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/");
+    const dialog = page.getByRole("alertdialog", {
+      name: "New sign-in request",
+    });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Approve and sign out" }).click();
+    await expect(page).toHaveURL(/\/login\?reason=session-approved$/);
+    await expect(
+      page.getByText("You approved a sign-in and were signed out on this device."),
+    ).toBeVisible();
+  });
+
+  test("a user without the old device can verify the pending sign-in by email", async ({
+    page,
+  }) => {
+    const authenticatedAdmin = {
+      id: "email-recovery-admin",
+      email: "email-recovery@lisensyado.ph",
+      fullName: "Email Recovery",
+      nickname: null,
+      role: "admin",
+      targetExamDate: null,
+      avatarUrl: null,
+    };
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/auth/login") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            requiresApproval: true,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          }),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/status") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "pending",
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          }),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/email-code") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            email: "em***@lisensyado.ph",
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+          }),
+        });
+        return;
+      }
+      if (pathname === "/auth/login/email-code/verify") {
+        expect(route.request().postDataJSON()).toEqual({ code: "123456" });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(authenticatedAdmin),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          pathname === "/auth/me" ? authenticatedAdmin : [],
+        ),
+      });
+    });
+
+    await page.goto("/login");
+    await page.getByLabel("Email", { exact: true }).fill("em@lisensyado.ph");
+    await page.getByLabel("Password", { exact: true }).fill("correct-pass");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("Waiting for approval...")).toBeVisible();
+    await page
+      .getByRole("button", { name: /Send an email code/i })
+      .click();
+    await expect(page.getByText(/Code sent to em\*\*\*@lisensyado\.ph/)).toBeVisible();
+    await page.getByLabel("Email code").fill("123456");
+    await page.getByRole("button", { name: "Verify email code" }).click();
+    await expect(page).toHaveURL("/admin/payments");
   });
 
   test("dark theme covers dashboard surfaces and sidebar labels transition", async ({
@@ -254,12 +633,16 @@ test.describe("Lisensyado E2E journeys", () => {
       });
     });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /Kunti nalang/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Kunti nalang/i }),
+    ).toBeVisible();
 
     await page
       .getByRole("button", { name: "Open profile menu for Theme Test" })
       .dispatchEvent("click");
-    await page.getByRole("switch", { name: "Dark mode" }).dispatchEvent("click");
+    await page
+      .getByRole("switch", { name: "Dark mode" })
+      .dispatchEvent("click");
     await expect(page.locator("[data-theme]")).toHaveAttribute(
       "data-theme",
       "dark",
@@ -273,9 +656,9 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("textbox", { name: "Target exam date" }),
     ).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Expand sidebar" }).dispatchEvent(
-      "click",
-    );
+    await page
+      .getByRole("button", { name: "Expand sidebar" })
+      .dispatchEvent("click");
     const overviewLabel = page
       .getByRole("link", { name: "Overview" })
       .locator("span")
@@ -300,10 +683,7 @@ test.describe("Lisensyado E2E journeys", () => {
       "Instructor or Admin role is required to author lessons, questions, and flashcards.",
     );
     await expect(roleNotice).toBeVisible();
-    await expect(roleNotice).toHaveCSS(
-      "background-color",
-      "rgb(20, 32, 23)",
-    );
+    await expect(roleNotice).toHaveCSS("background-color", "rgb(20, 32, 23)");
   });
 
   test("profile menu edits settings and uploads a custom photo", async ({
@@ -340,8 +720,7 @@ test.describe("Lisensyado E2E journeys", () => {
       } else if (pathname === "/learning/streak") {
         data = { streakCount: 0, checkedInToday: false };
       } else if (
-        pathname ===
-        "/learning/programs/profile-test-program/overview"
+        pathname === "/learning/programs/profile-test-program/overview"
       ) {
         data = { lessons: [], practiceQuestions: [], flashcards: [] };
       } else if (pathname === "/exams/programs/profile-test-program") {
@@ -389,7 +768,9 @@ test.describe("Lisensyado E2E journeys", () => {
     await profileTrigger.dispatchEvent("click");
     const menu = page.getByRole("dialog", { name: "Profile menu" });
     await expect(menu.getByText("PT").first()).toBeVisible();
-    await expect(menu.getByText("Profile Test", { exact: true })).toHaveCount(0);
+    await expect(menu.getByText("Profile Test", { exact: true })).toHaveCount(
+      0,
+    );
     await expect(menu.getByText("profile-test@lisensyado.ph")).toBeVisible();
     await expect(menu.getByRole("link", { name: "Billing" })).toHaveAttribute(
       "href",
@@ -405,7 +786,8 @@ test.describe("Lisensyado E2E journeys", () => {
     await page
       .getByRole("button", { name: "Open profile menu for PT" })
       .click();
-    await page.getByRole("dialog", { name: "Profile menu" })
+    await page
+      .getByRole("dialog", { name: "Profile menu" })
       .getByRole("link", { name: "Account settings" })
       .click();
     await expect(page).toHaveURL(/\/settings$/);
@@ -413,13 +795,18 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("textbox", { name: "Target exam date" }),
     ).toHaveAttribute("type", "date");
 
-    await page.getByRole("textbox", { name: /Account name/ }).fill("Updated Name");
+    await page
+      .getByRole("textbox", { name: /Account name/ })
+      .fill("Updated Name");
     await page.getByRole("textbox", { name: "Nickname" }).fill("Ace");
-    await page.getByRole("textbox", { name: "Target exam date" })
+    await page
+      .getByRole("textbox", { name: "Target exam date" })
       .first()
       .fill("2027-05-01");
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status")).toHaveText("Profile settings saved.");
+    await expect(page.getByRole("status")).toHaveText(
+      "Profile settings saved.",
+    );
 
     await page.getByLabel("Choose profile photo").setInputFiles({
       name: "avatar.png",
@@ -473,7 +860,9 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(page.getByText(/Correct!/i)).toBeVisible();
 
     await page.goto("/flash-cards");
-    await page.getByRole("button", { name: /Flip card to reveal answer/i }).click();
+    await page
+      .getByRole("button", { name: /Flip card to reveal answer/i })
+      .click();
     await page.getByRole("button", { name: "good" }).first().click();
 
     await page.goto("/question-bank");
@@ -481,7 +870,10 @@ test.describe("Lisensyado E2E journeys", () => {
 
     // 4. Formal Exam
     await page.goto("/mock-exams");
-    await page.getByRole("button", { name: "Start formal exam" }).first().click();
+    await page
+      .getByRole("button", { name: "Start formal exam" })
+      .first()
+      .click();
     await expect(page).toHaveURL(/\/exams\//);
     await page.getByRole("button", { name: "PHP 11,664.00" }).click();
     await expect(page.getByText("Saved")).toBeVisible();

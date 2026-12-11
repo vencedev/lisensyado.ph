@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import gsap from "gsap";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -17,6 +17,7 @@ import {
 } from "pulsoicon-react";
 import {
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -25,9 +26,35 @@ import {
 } from "react";
 import { OnboardingSelector } from "@/components/courses/OnboardingSelector";
 import { api } from "@/lib/api";
+import type { components } from "@/lib/api.types";
 import { THEMES } from "@/lib/theme";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+type AuthUser = components["schemas"]["AuthUserDto"];
+
+function isLoginApprovalChallenge(
+  value: unknown,
+): value is components["schemas"]["LoginApprovalChallengeDto"] {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "requiresApproval" in value &&
+    value.requiresApproval === true &&
+    "expiresAt" in value &&
+    typeof value.expiresAt === "string"
+  );
+}
+
+function isAuthUser(value: unknown): value is AuthUser {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "role" in value &&
+    typeof value.role === "string"
+  );
+}
 
 const STUDY_STEPS = [
   {
@@ -68,7 +95,21 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
   const [showPassword, setShowPassword] = useState(false);
   const [activeStep, setActiveStep] = useState<string>("learn");
-  const [error, setError] = useState<string | null>(searchParams.get("error"));
+  const [error, setError] = useState<string | null>(
+    searchParams.get("reason") === "session-ended"
+      ? "This device was signed out because you signed in on another device. Please sign in again."
+      : searchParams.get("reason") === "session-approved"
+        ? "You approved a sign-in and were signed out on this device."
+        : searchParams.get("error") === "login-unavailable"
+          ? "Sign-in is temporarily unavailable. Please try again later."
+        : searchParams.get("error"),
+  );
+  const [isWaitingForApproval, setIsWaitingForApproval] = useState(
+    searchParams.get("approval") === "1",
+  );
+  const [isEnteringEmailCode, setIsEnteringEmailCode] = useState(false);
+  const [loginCode, setLoginCode] = useState("");
+  const [codeSentTo, setCodeSentTo] = useState("");
 
   useEffect(() => {
     const scope = pageRef.current;
@@ -130,6 +171,46 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
     });
   }
 
+  const finishAuthentication = useCallback(
+    async (user: AuthUser) => {
+      queryClient.setQueryData(["auth", "me"], user);
+      await queryClient.invalidateQueries({
+        queryKey: ["programs", "registrations"],
+      });
+      router.push(user.role === "admin" ? "/admin/payments" : "/");
+    },
+    [queryClient, router],
+  );
+  const approvalStatusQuery = useQuery({
+    queryKey: ["auth", "login-approval-status"],
+    enabled: isWaitingForApproval,
+    queryFn: async () => {
+      const res = await api.GET("/auth/login/status");
+      if (res.error || !res.data) {
+        throw new Error("Unable to check the sign-in request.");
+      }
+      return res.data;
+    },
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (data && (isAuthUser(data) || data.status !== "pending")) return false;
+      return 3000;
+    },
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const approvalStatus = approvalStatusQuery.data;
+  const approvalOutcome =
+    approvalStatus && !isAuthUser(approvalStatus) ? approvalStatus.status : null;
+  const approvalFinished = Boolean(
+    approvalOutcome && approvalOutcome !== "pending",
+  );
+
+  useEffect(() => {
+    const result = approvalStatusQuery.data;
+    if (result && isAuthUser(result)) void finishAuthentication(result);
+  }, [approvalStatusQuery.data, finishAuthentication]);
+
   const mutation = useMutation({
     mutationFn: async () => {
       if (mode === "register") {
@@ -144,23 +225,118 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           body: { programIds: selectedProgramIds, targetExamDate },
         });
         if (onboard.error) throw new Error("Program setup failed");
-        return { ...res.data, targetExamDate };
+        return {
+          status: "authenticated" as const,
+          user: { ...res.data, targetExamDate },
+        };
       }
       const res = await api.POST("/auth/login", {
         body: { email, password },
       });
-      if (res.error) throw new Error("Invalid email or password");
-      return res.data;
+      if (res.error) {
+        if (res.response.status === 401) {
+          throw new Error("Invalid email or password");
+        }
+        if (res.response.status === 503) {
+          throw new Error(
+            "Sign-in is temporarily unavailable. Please try again later.",
+          );
+        }
+        throw new Error("Unable to sign in. Please try again.");
+      }
+      if (!res.data) throw new Error("Sign-in failed. Please try again.");
+      if (isLoginApprovalChallenge(res.data)) {
+        return { status: "approval" as const };
+      }
+      if (!isAuthUser(res.data)) {
+        throw new Error("Sign-in failed. Please try again.");
+      }
+      return { status: "authenticated" as const, user: res.data };
     },
-    onSuccess: async (user) => {
-      queryClient.setQueryData(["auth", "me"], user);
-      await queryClient.invalidateQueries({
-        queryKey: ["programs", "registrations"],
-      });
-      router.push(user?.role === "admin" ? "/admin/payments" : "/");
+    onSuccess: (result) => {
+      if (result.status === "approval") {
+        setIsWaitingForApproval(true);
+        setIsEnteringEmailCode(false);
+        setLoginCode("");
+        setCodeSentTo("");
+        setPassword("");
+        router.replace("/login?approval=1");
+        return;
+      }
+      finishAuthentication(result.user);
     },
     onError: (err) => {
       setError(err instanceof Error ? err.message : "Authentication failed");
+    },
+  });
+
+  const cancelApprovalMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.POST("/auth/login/cancel");
+      if (res.error) throw new Error("Unable to cancel the sign-in request.");
+    },
+    onSuccess: () => {
+      setIsWaitingForApproval(false);
+      setIsEnteringEmailCode(false);
+      setLoginCode("");
+      setCodeSentTo("");
+      setError(null);
+      queryClient.removeQueries({
+        queryKey: ["auth", "login-approval-status"],
+      });
+      router.replace("/login");
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Unable to cancel request");
+    },
+  });
+
+  const sendEmailCodeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.POST("/auth/login/email-code");
+      if (res.error || !res.data) {
+        if (res.response.status === 503) {
+          throw new Error(
+            "Email recovery is temporarily unavailable. Please try again later.",
+          );
+        }
+        if (res.response.status === 429) {
+          throw new Error(
+            "Please wait before requesting another email code.",
+          );
+        }
+        throw new Error("Unable to send an email recovery code.");
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      setCodeSentTo(result.email);
+      setIsEnteringEmailCode(true);
+      setError(null);
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Unable to send code.");
+    },
+  });
+
+  const verifyEmailCodeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.POST("/auth/login/email-code/verify", {
+        body: { code: loginCode },
+      });
+      if (res.error || !res.data) {
+        if (res.response.status === 429) {
+          throw new Error(
+            "Too many incorrect codes. Request a new code and try again.",
+          );
+        }
+        throw new Error("That email code is incorrect or expired.");
+      }
+      return res.data;
+    },
+    onSuccess: finishAuthentication,
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Unable to verify code.");
     },
   });
 
@@ -174,6 +350,12 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
     e.preventDefault();
     setError(null);
     mutation.mutate();
+  }
+
+  function onVerifyEmailCode(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    verifyEmailCodeMutation.mutate();
   }
 
   return (
@@ -269,14 +451,18 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
             className="auth-card-shell rounded-[28px] border p-7 sm:p-9"
           >
             <h2 className="text-2xl font-extrabold tracking-tight">
-              {mode === "login"
-                ? "Sign in to Lisensyado"
-                : "Create your account"}
+              {isWaitingForApproval
+                ? "Approve sign-in on your other device"
+                : mode === "login"
+                  ? "Sign in to Lisensyado"
+                  : "Create your account"}
             </h2>
             <p className="mt-1 text-sm" style={{ color: theme.textSecondary }}>
-              {mode === "login"
-                ? "Continue your licensure review."
-                : "Start your self-paced licensure review."}
+              {isWaitingForApproval
+                ? "A request is waiting on the device already signed in to your account. It will appear there when that device reconnects. This request expires in 24 hours."
+                : mode === "login"
+                  ? "Continue your licensure review."
+                  : "Start your self-paced licensure review."}
             </p>
 
             {error && (
@@ -288,154 +474,266 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
               </p>
             )}
 
-            <form onSubmit={onSubmit} className="mt-6 space-y-4">
-              {mode === "register" && (
-                <>
-                  <div>
-                    <label
-                      htmlFor="fullName"
-                      className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+            <form
+              onSubmit={
+                isWaitingForApproval && isEnteringEmailCode
+                  ? onVerifyEmailCode
+                  : onSubmit
+              }
+              className="mt-6 space-y-4"
+            >
+              {isWaitingForApproval ? (
+                <div className="space-y-4">
+                  <p aria-live="polite" className="text-sm text-ink-secondary">
+                    {approvalFinished
+                      ? approvalOutcome === "denied"
+                        ? "The sign-in request was declined on your other device."
+                        : "This sign-in request expired. Please sign in again."
+                      : approvalStatusQuery.isError
+                        ? "Reconnecting to check for approval..."
+                        : "Waiting for approval..."}
+                  </p>
+                  {isEnteringEmailCode ? (
+                    <div>
+                      <p className="text-sm text-ink-secondary">
+                        Code sent to {codeSentTo}. It expires in 10 minutes.
+                      </p>
+                      <label
+                        htmlFor="loginCode"
+                        className="mt-4 block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                      >
+                        Email code
+                      </label>
+                      <input
+                        id="loginCode"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        required
+                        disabled={approvalFinished}
+                        value={loginCode}
+                        onChange={(e) =>
+                          setLoginCode(
+                            e.target.value.replace(/\D/g, "").slice(0, 6),
+                          )
+                        }
+                        className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm tracking-[0.3em] text-ink outline-none focus:border-accent"
+                      />
+                      <button
+                        type="submit"
+                        disabled={
+                          approvalFinished ||
+                          verifyEmailCodeMutation.isPending ||
+                          loginCode.length !== 6
+                        }
+                        style={{ backgroundColor: theme.accent }}
+                        className="mt-4 w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                      >
+                        {verifyEmailCodeMutation.isPending
+                          ? "Verifying..."
+                          : "Verify email code"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          approvalFinished || sendEmailCodeMutation.isPending
+                        }
+                        onClick={() => sendEmailCodeMutation.mutate()}
+                        className="mt-3 w-full text-center text-xs font-semibold text-ink-secondary underline disabled:opacity-60"
+                      >
+                        {sendEmailCodeMutation.isPending
+                          ? "Sending..."
+                          : "Send another code"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={
+                        approvalFinished || sendEmailCodeMutation.isPending
+                      }
+                      onClick={() => sendEmailCodeMutation.mutate()}
+                      className="w-full rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-sm font-bold text-ink-secondary disabled:opacity-60"
                     >
-                      Full name
-                    </label>
-                    <input
-                      id="fullName"
-                      type="text"
-                      required
-                      minLength={2}
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
-                    />
-                  </div>
-                  <OnboardingSelector
-                    selectedProgramIds={selectedProgramIds}
-                    onToggleProgram={toggleProgram}
-                    targetExamDate={targetExamDate}
-                    onChangeExamDate={setTargetExamDate}
-                  />
-                </>
-              )}
-
-              <div>
-                <label
-                  htmlFor="email"
-                  className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
-                >
-                  Email
-                </label>
-                <div className="relative mt-1.5">
-                  <MailIcon
-                    size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
-                  />
-                  <input
-                    id="email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas pl-10 pr-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="password"
-                  className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
-                >
-                  Password
-                </label>
-                <div className="relative mt-1.5">
-                  <LockIcon
-                    size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
-                  />
-                  <input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    minLength={mode === "register" ? 8 : 1}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas pl-10 pr-10 py-2.5 text-sm text-ink outline-none focus:border-accent"
-                  />
+                      {sendEmailCodeMutation.isPending
+                        ? "Sending code..."
+                        : "Can’t access your other device? Send an email code"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
+                    disabled={cancelApprovalMutation.isPending}
+                    onClick={() => cancelApprovalMutation.mutate()}
+                    className="w-full text-center text-xs font-semibold text-ink-secondary underline disabled:opacity-60"
                   >
-                    {showPassword ? (
-                      <EyeOffIcon size={16} />
-                    ) : (
-                      <EyeIcon size={16} />
-                    )}
+                    {cancelApprovalMutation.isPending
+                      ? "Cancelling..."
+                      : approvalFinished
+                        ? "Back to sign in"
+                        : "Cancel sign-in request"}
                   </button>
                 </div>
-              </div>
+              ) : (
+                <>
+                  {mode === "register" && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="fullName"
+                          className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                        >
+                          Full name
+                        </label>
+                        <input
+                          id="fullName"
+                          type="text"
+                          required
+                          minLength={2}
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+                        />
+                      </div>
+                      <OnboardingSelector
+                        selectedProgramIds={selectedProgramIds}
+                        onToggleProgram={toggleProgram}
+                        targetExamDate={targetExamDate}
+                        onChangeExamDate={setTargetExamDate}
+                      />
+                    </>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="email"
+                      className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                    >
+                      Email
+                    </label>
+                    <div className="relative mt-1.5">
+                      <MailIcon
+                        size={16}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+                      />
+                      <input
+                        id="email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas pl-10 pr-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="password"
+                      className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                    >
+                      Password
+                    </label>
+                    <div className="relative mt-1.5">
+                      <LockIcon
+                        size={16}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+                      />
+                      <input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        minLength={mode === "register" ? 8 : 1}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas pl-10 pr-10 py-2.5 text-sm text-ink outline-none focus:border-accent"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={
+                          showPassword ? "Hide password" : "Show password"
+                        }
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        {showPassword ? (
+                          <EyeOffIcon size={16} />
+                        ) : (
+                          <EyeIcon size={16} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <button
                 type="submit"
                 disabled={mutation.isPending}
                 style={{ backgroundColor: theme.accent }}
-                className="w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white inline-flex items-center justify-center gap-2 transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                className={`${isWaitingForApproval ? "hidden" : "w-full"} rounded-xl px-4 py-2.5 text-sm font-bold text-white inline-flex items-center justify-center gap-2 transition hover:opacity-95 disabled:opacity-60 cursor-pointer`}
               >
                 <span>
                   {mutation.isPending
                     ? "Please wait..."
                     : mode === "login"
-                      ? "Sign in"
-                      : "Create account"}
+                        ? "Sign in"
+                        : "Create account"}
                 </span>
                 <ArrowRightIcon size={16} />
               </button>
             </form>
 
-            <div className="my-5 flex items-center gap-3 text-xs text-ink-muted">
-              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-              <span>or</span>
-              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-            </div>
+            {!isWaitingForApproval && (
+              <div className="my-5 flex items-center gap-3 text-xs text-ink-muted">
+                <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                <span>or</span>
+                <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+              </div>
+            )}
 
-            <a
-              href={`${API_URL}/auth/google`}
-              style={{
-                backgroundColor: theme.surfaceSoft,
-                color: theme.textPrimary,
-                borderColor: theme.border,
-              }}
-              className="flex w-full items-center justify-center rounded-xl border px-4 py-2.5 text-sm font-bold transition hover:opacity-90"
-            >
-              Continue with Google
-            </a>
+            {!isWaitingForApproval && (
+              <a
+                href={`${API_URL}/auth/google`}
+                style={{
+                  backgroundColor: theme.surfaceSoft,
+                  color: theme.textPrimary,
+                  borderColor: theme.border,
+                }}
+                className="flex w-full items-center justify-center rounded-xl border px-4 py-2.5 text-sm font-bold transition hover:opacity-90"
+              >
+                Continue with Google
+              </a>
+            )}
 
-            <p className="mt-6 text-center text-sm text-ink-secondary">
-              {mode === "login" ? (
-                <>
-                  New here?{" "}
-                  <Link
-                    href="/register"
-                    className="font-bold underline"
-                    style={{ color: theme.accent }}
-                  >
-                    Create an account
-                  </Link>
-                </>
-              ) : (
-                <>
-                  Already have an account?{" "}
-                  <Link
-                    href="/login"
-                    className="font-bold underline"
-                    style={{ color: theme.accent }}
-                  >
-                    Sign in
-                  </Link>
-                </>
-              )}
-            </p>
+            {!isWaitingForApproval && (
+              <p className="mt-6 text-center text-sm text-ink-secondary">
+                {mode === "login" ? (
+                  <>
+                    New here?{" "}
+                    <Link
+                      href="/register"
+                      className="font-bold underline"
+                      style={{ color: theme.accent }}
+                    >
+                      Create an account
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    Already have an account?{" "}
+                    <Link
+                      href="/login"
+                      className="font-bold underline"
+                      style={{ color: theme.accent }}
+                    >
+                      Sign in
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
           </div>
         </div>
       </div>

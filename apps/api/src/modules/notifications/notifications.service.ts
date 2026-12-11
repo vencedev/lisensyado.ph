@@ -1,4 +1,10 @@
-import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   type EmailJobPayload,
   QueuesService,
@@ -59,6 +65,82 @@ export class NotificationsService implements OnModuleInit {
     });
   }
 
+  async sendLoginCode(email: string, challengeId: string, code: string): Promise<void> {
+    const clientId = process.env.GMAIL_OAUTH_CLIENT_ID?.trim();
+    const clientSecret = process.env.GMAIL_OAUTH_CLIENT_SECRET?.trim();
+    const refreshToken = process.env.GMAIL_REFRESH_TOKEN?.trim();
+    const senderEmail = process.env.GMAIL_SENDER_EMAIL?.trim();
+    if (!clientId || !clientSecret || !refreshToken || !senderEmail) {
+      throw new ServiceUnavailableException(
+        'Gmail email delivery is not configured',
+      );
+    }
+    if (
+      !isEmailAddress(email) ||
+      !isEmailAddress(senderEmail) ||
+      /[\r\n]/.test(email) ||
+      /[\r\n]/.test(senderEmail)
+    ) {
+      throw new ServiceUnavailableException(
+        'Gmail sender or recipient configuration is invalid',
+      );
+    }
+
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
+    if (!tokenResponse.ok) {
+      throw new ServiceUnavailableException(
+        `Gmail authorization failed (${tokenResponse.status})`,
+      );
+    }
+    const tokenData = (await tokenResponse.json()) as {
+      access_token?: string;
+    };
+    if (!tokenData.access_token) {
+      throw new ServiceUnavailableException(
+        'Gmail authorization returned no access token',
+      );
+    }
+
+    const message = [
+      `From: LisensyadoPH <${senderEmail}>`,
+      `To: ${email}`,
+      'Subject: Your LisensyadoPH sign-in code',
+      `Message-ID: <${challengeId}@auth.lisensyado.ph>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      `Your sign-in code is ${code}. It expires in 10 minutes.`,
+      'If you did not request this code, you can ignore this email.',
+    ].join('\r\n');
+    const raw = Buffer.from(message, 'utf8').toString('base64url');
+    const sendResponse = await fetch(
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ raw }),
+      },
+    );
+    if (!sendResponse.ok) {
+      throw new ServiceUnavailableException(
+        `Gmail message delivery failed (${sendResponse.status})`,
+      );
+    }
+  }
+
   private async dispatchEmail(payload: EmailJobPayload): Promise<void> {
     const queued = await this.queuesService?.enqueueEmail(payload);
     if (!queued) {
@@ -107,4 +189,8 @@ function escapeHtml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function isEmailAddress(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  generateLoginCode,
   generateSessionToken,
   getCookieValue,
+  hashLoginCode,
   hashPassword,
   hashSessionToken,
+  verifyLoginCode,
   verifyPassword,
 } from './auth.crypto.js';
 
@@ -21,6 +24,34 @@ describe('auth.crypto', () => {
     expect(t1).not.toBe(t2);
     expect(hashSessionToken(t1)).toBe(hashSessionToken(t1));
     expect(hashSessionToken(t1)).not.toBe(t1);
+  });
+
+  it('hashes email codes with the request id and verifies them safely', () => {
+    const challengeId = 'challenge-1';
+    const code = generateLoginCode();
+    const hash = hashLoginCode(
+      challengeId,
+      code,
+      'test-secret-with-adequate-entropy',
+    );
+
+    expect(code).toMatch(/^\d{6}$/);
+    expect(
+      verifyLoginCode(
+        challengeId,
+        code,
+        hash,
+        'test-secret-with-adequate-entropy',
+      ),
+    ).toBe(true);
+    expect(
+      verifyLoginCode(
+        'other-challenge',
+        code,
+        hash,
+        'test-secret-with-adequate-entropy',
+      ),
+    ).toBe(false);
   });
 
   it('extracts named cookie values', () => {

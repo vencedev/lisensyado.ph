@@ -258,7 +258,7 @@ export function SubjectsLessonsView({
         </span>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)] items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] items-start">
         <div className="space-y-2">
           {subjectLessons.map((lesson) => {
             const active = activeLesson?.id === lesson.id;
@@ -274,7 +274,7 @@ export function SubjectsLessonsView({
                 className="w-full rounded-2xl border p-3.5 text-left text-xs space-y-1 cursor-pointer transition"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-ink truncate">
+                  <span className="min-w-0 flex-1 font-bold text-ink truncate">
                     <MathText text={lesson.title} />
                   </span>
                   {lesson.locked ? (

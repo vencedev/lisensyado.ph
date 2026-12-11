@@ -10,6 +10,16 @@ export function buildOpenApiDocument(app: INestApplication) {
     .setTitle('Lisensyado API')
     .setVersion('1.0')
     .addCookieAuth('session')
+    .addCookieAuth(
+      'auth_challenge',
+      { type: 'apiKey', in: 'cookie', name: 'auth_challenge' },
+      'auth_challenge',
+    )
+    .addCookieAuth(
+      'pending_session',
+      { type: 'apiKey', in: 'cookie', name: 'pending_session' },
+      'pending_session',
+    )
     .build();
   return SwaggerModule.createDocument(app, config);
 }

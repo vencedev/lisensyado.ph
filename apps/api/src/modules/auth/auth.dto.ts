@@ -1,5 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsEmail,
+  IsIn,
+  Matches,
+  IsString,
+  IsUUID,
+  MinLength,
+} from 'class-validator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'reviewee@lisensyado.ph' })
@@ -26,6 +33,63 @@ export class LoginDto {
   @IsString()
   @MinLength(1)
   password!: string;
+}
+
+export class LoginApprovalChallengeDto {
+  @ApiProperty({ enum: [true] })
+  requiresApproval!: true;
+
+  @ApiProperty({ format: 'date-time' })
+  expiresAt!: string;
+}
+
+export class LoginApprovalStatusDto {
+  @ApiProperty({ enum: ['pending', 'denied', 'expired'] })
+  @IsIn(['pending', 'denied', 'expired'])
+  status!: 'pending' | 'denied' | 'expired';
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  expiresAt!: string | null;
+}
+
+export class PendingLoginRequestDto {
+  @ApiProperty({ format: 'uuid' })
+  challengeId!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+}
+
+export class ResolveLoginRequestDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  challengeId!: string;
+}
+
+export class VerifyLoginEmailCodeDto {
+  @ApiProperty({ example: '123456', pattern: '^\\d{6}$' })
+  @IsString()
+  @Matches(/^\d{6}$/)
+  code!: string;
+}
+
+export class LoginEmailCodeSentDto {
+  @ApiProperty({ example: 'ju***@gmail.com' })
+  email!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  expiresAt!: string;
+}
+
+export class AuthErrorDto {
+  @ApiProperty()
+  statusCode!: number;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty()
+  error!: string;
 }
 
 export class AuthUserDto {

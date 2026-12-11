@@ -2,26 +2,45 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Post,
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiExtraModels,
   ApiOkResponse,
+  ApiResponse,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { RateLimit, RateLimitGuard } from '../../infra/redis/rate-limit.guard.js';
+import {
+  RateLimit,
+  RateLimitGuard,
+} from '../../infra/redis/rate-limit.guard.js';
 import { getCookieValue } from './auth.crypto.js';
-import { AuthUserDto, LoginDto, RegisterDto } from './auth.dto.js';
-import { AuthService } from './auth.service.js';
+import {
+  AuthUserDto,
+  AuthErrorDto,
+  LoginApprovalChallengeDto,
+  LoginApprovalStatusDto,
+  LoginDto,
+  LoginEmailCodeSentDto,
+  PendingLoginRequestDto,
+  RegisterDto,
+  ResolveLoginRequestDto,
+  VerifyLoginEmailCodeDto,
+} from './auth.dto.js';
+import { AuthService, type AuthLoginOutcome } from './auth.service.js';
 import { type AuthenticatedRequest, SessionGuard } from './session.guard.js';
 import { UsersService } from '../users/users.service.js';
 
@@ -35,6 +54,32 @@ function setSessionCookie(res: Response, token: string) {
     path: '/',
     maxAge: COOKIE_MAX_AGE_MS,
   });
+}
+
+function setPendingLoginCookies(
+  res: Response,
+  challengeId: string,
+  pendingSessionToken: string,
+) {
+  res.cookie('auth_challenge', challengeId, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: COOKIE_MAX_AGE_MS,
+  });
+  res.cookie('pending_session', pendingSessionToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: COOKIE_MAX_AGE_MS,
+  });
+}
+
+function clearPendingLoginCookies(res: Response) {
+  res.clearCookie('auth_challenge', { path: '/' });
+  res.clearCookie('pending_session', { path: '/' });
 }
 
 @ApiTags('auth')
@@ -59,19 +104,229 @@ export class AuthController {
     return user;
   }
 
-  // route: POST /auth/login -> rate limit -> validate DTO -> AuthService.login -> set HttpOnly session cookie -> 200 AuthUserDto
+  // route: POST /auth/login -> validate credentials -> start an approval request or create a session
   @Post('login')
   @UseGuards(RateLimitGuard)
   @RateLimit({ keyPrefix: 'auth:login', limit: 10, windowSeconds: 60 })
   @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: AuthUserDto })
+  @ApiExtraModels(AuthUserDto, LoginApprovalChallengeDto)
+  @ApiOkResponse({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(AuthUserDto) },
+        { $ref: getSchemaPath(LoginApprovalChallengeDto) },
+      ],
+    },
+  })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: AuthErrorDto })
+  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, type: AuthErrorDto })
+  @ApiResponse({
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    type: AuthErrorDto,
+  })
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthUserDto | LoginApprovalChallengeDto> {
+    const outcome = await this.authService.login(dto);
+    if ('requiresApproval' in outcome) {
+      setPendingLoginCookies(
+        res,
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      );
+      return {
+        requiresApproval: true,
+        expiresAt: outcome.expiresAt.toISOString(),
+      };
+    }
+    clearPendingLoginCookies(res);
+    setSessionCookie(res, outcome.sessionToken);
+    return outcome.user;
+  }
+
+  @Get('login/status')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:status', limit: 30, windowSeconds: 60 })
+  @Header('Cache-Control', 'no-store')
+  @ApiCookieAuth('auth_challenge')
+  @ApiCookieAuth('pending_session')
+  @ApiExtraModels(AuthUserDto, LoginApprovalStatusDto)
+  @ApiOkResponse({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(AuthUserDto) },
+        { $ref: getSchemaPath(LoginApprovalStatusDto) },
+      ],
+    },
+  })
+  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, type: AuthErrorDto })
+  async loginStatus(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthUserDto | LoginApprovalStatusDto> {
+    const challengeId = getCookieValue(req.headers.cookie, 'auth_challenge');
+    const pendingSessionToken = getCookieValue(
+      req.headers.cookie,
+      'pending_session',
+    );
+    const status = await this.authService.getLoginApprovalStatus(
+      challengeId,
+      pendingSessionToken,
+    );
+    if (status.status === 'approved') {
+      if (!pendingSessionToken) {
+        throw new UnauthorizedException('Missing pending session');
+      }
+      clearPendingLoginCookies(res);
+      setSessionCookie(res, pendingSessionToken);
+      return status.user;
+    }
+    if (status.status === 'expired') {
+      clearPendingLoginCookies(res);
+    }
+    return {
+      status: status.status,
+      expiresAt: status.expiresAt?.toISOString() ?? null,
+    };
+  }
+
+  @Post('login/cancel')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:cancel', limit: 10, windowSeconds: 60 })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiCookieAuth('auth_challenge')
+  @ApiCookieAuth('pending_session')
+  async cancelLogin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.authService.cancelLoginRequest(
+      getCookieValue(req.headers.cookie, 'auth_challenge'),
+      getCookieValue(req.headers.cookie, 'pending_session'),
+    );
+    clearPendingLoginCookies(res);
+  }
+
+  @Post('login/email-code')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:email-code', limit: 3, windowSeconds: 60 })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiCookieAuth('auth_challenge')
+  @ApiCookieAuth('pending_session')
+  @ApiOkResponse({ type: LoginEmailCodeSentDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: AuthErrorDto })
+  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, type: AuthErrorDto })
+  @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, type: AuthErrorDto })
+  async sendLoginEmailCode(
+    @Req() req: Request,
+  ): Promise<LoginEmailCodeSentDto> {
+    const challengeId = getCookieValue(req.headers.cookie, 'auth_challenge');
+    const pendingSessionToken = getCookieValue(
+      req.headers.cookie,
+      'pending_session',
+    );
+    if (!challengeId || !pendingSessionToken) {
+      throw new UnauthorizedException('Missing pending sign-in request');
+    }
+    const result = await this.authService.sendLoginEmailCode(
+      challengeId,
+      pendingSessionToken,
+    );
+    return {
+      email: result.email,
+      expiresAt: result.expiresAt.toISOString(),
+    };
+  }
+
+  @Post('login/email-code/verify')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    keyPrefix: 'auth:login:email-code:verify',
+    limit: 10,
+    windowSeconds: 60,
+  })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiCookieAuth('auth_challenge')
+  @ApiCookieAuth('pending_session')
+  @ApiOkResponse({ type: AuthUserDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: AuthErrorDto })
+  @ApiResponse({ status: HttpStatus.TOO_MANY_REQUESTS, type: AuthErrorDto })
+  @ApiResponse({ status: HttpStatus.SERVICE_UNAVAILABLE, type: AuthErrorDto })
+  async verifyLoginEmailCode(
+    @Body() dto: VerifyLoginEmailCodeDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<AuthUserDto> {
-    const { user, sessionToken } = await this.authService.login(dto);
-    setSessionCookie(res, sessionToken);
+    const challengeId = getCookieValue(req.headers.cookie, 'auth_challenge');
+    const pendingSessionToken = getCookieValue(
+      req.headers.cookie,
+      'pending_session',
+    );
+    if (!challengeId || !pendingSessionToken) {
+      throw new UnauthorizedException('Missing pending sign-in request');
+    }
+    const { user } = await this.authService.verifyLoginEmailCode(
+      challengeId,
+      pendingSessionToken,
+      dto.code,
+    );
+    clearPendingLoginCookies(res);
+    setSessionCookie(res, pendingSessionToken);
     return user;
+  }
+
+  @Get('login/requests')
+  @UseGuards(SessionGuard, RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:requests', limit: 30, windowSeconds: 60 })
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: PendingLoginRequestDto, isArray: true })
+  async pendingLoginRequests(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ challengeId: string; createdAt: Date }[]> {
+    return this.authService.getPendingLoginRequests(req.user.id);
+  }
+
+  @Post('login/approve')
+  @UseGuards(SessionGuard, RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:resolve', limit: 10, windowSeconds: 60 })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiCookieAuth('session')
+  @ApiResponse({ status: HttpStatus.CONFLICT, type: AuthErrorDto })
+  async approveLogin(
+    @Body() dto: ResolveLoginRequestDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    const sessionToken = getCookieValue(req.headers.cookie, 'session');
+    if (!sessionToken) throw new UnauthorizedException('Missing session cookie');
+    await this.authService.approveLoginRequest(
+      req.user.id,
+      sessionToken,
+      dto.challengeId,
+    );
+    res.clearCookie('session', { path: '/' });
+  }
+
+  @Post('login/deny')
+  @UseGuards(SessionGuard, RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth:login:resolve', limit: 10, windowSeconds: 60 })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiCookieAuth('session')
+  @ApiResponse({ status: HttpStatus.CONFLICT, type: AuthErrorDto })
+  async denyLogin(
+    @Body() dto: ResolveLoginRequestDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<void> {
+    const sessionToken = getCookieValue(req.headers.cookie, 'session');
+    if (!sessionToken) throw new UnauthorizedException('Missing session cookie');
+    await this.authService.denyLoginRequest(
+      req.user.id,
+      sessionToken,
+      dto.challengeId,
+    );
   }
 
   // route: POST /auth/logout -> read session cookie -> delete session -> clear cookie -> 204
@@ -93,6 +348,7 @@ export class AuthController {
   @UseGuards(SessionGuard)
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: AuthUserDto })
+  @ApiResponse({ status: HttpStatus.UNAUTHORIZED, type: AuthErrorDto })
   async me(@Req() req: AuthenticatedRequest): Promise<AuthUserDto> {
     const user = await this.usersService.getProfileById(req.user.id);
     if (!user) {
@@ -118,11 +374,29 @@ export class AuthController {
       res.redirect(`${webOrigin}/login?error=missing_code`);
       return;
     }
-    const { user, sessionToken } =
-      await this.authService.handleGoogleCallback(code);
-    setSessionCookie(res, sessionToken);
+    let outcome: AuthLoginOutcome;
+    try {
+      outcome = await this.authService.handleGoogleCallback(code);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) {
+        res.redirect(`${webOrigin}/login?error=login-unavailable`);
+        return;
+      }
+      throw error;
+    }
+    if ('requiresApproval' in outcome) {
+      setPendingLoginCookies(
+        res,
+        outcome.challengeId,
+        outcome.pendingSessionToken,
+      );
+      res.redirect(`${webOrigin}/login?approval=1`);
+      return;
+    }
+    clearPendingLoginCookies(res);
+    setSessionCookie(res, outcome.sessionToken);
     res.redirect(
-      user.role === 'admin' ? `${webOrigin}/admin/payments` : webOrigin,
+      outcome.user.role === 'admin' ? `${webOrigin}/admin/payments` : webOrigin,
     );
   }
 }

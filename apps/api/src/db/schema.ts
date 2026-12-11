@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   pgTable,
   text,
@@ -35,6 +36,30 @@ export const sessions = pgTable('sessions', {
     .defaultNow()
     .notNull(),
 });
+
+export const authLoginChallenges = pgTable(
+  'auth_login_challenges',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    pendingTokenHash: text('pending_token_hash').notNull(),
+    status: text('status').notNull().default('pending'),
+    emailCodeHash: text('email_code_hash'),
+    emailCodeAttempts: integer('email_code_attempts').notNull().default(0),
+    emailCodeSends: integer('email_code_sends').notNull().default(0),
+    emailCodeExpiresAt: timestamp('email_code_expires_at', {
+      withTimezone: true,
+    }),
+    emailCodeSentAt: timestamp('email_code_sent_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [index('auth_login_challenges_user_idx').on(table.userId)],
+);
 
 export const oauthAccounts = pgTable(
   'oauth_accounts',
