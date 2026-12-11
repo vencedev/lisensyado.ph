@@ -51,7 +51,9 @@ export class StorageService {
         Bucket: bucket,
         Key: key,
         ContentType: contentType,
-        ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
+        ...(contentLength === undefined
+          ? {}
+          : { ContentLength: contentLength }),
       }),
       { expiresIn: expiresInSeconds },
     );
@@ -59,7 +61,10 @@ export class StorageService {
 
   async getObjectMetadata(
     key: string,
-  ): Promise<{ contentType: string | undefined; contentLength: number | undefined }> {
+  ): Promise<{
+    contentType: string | undefined;
+    contentLength: number | undefined;
+  }> {
     const { client, bucket } = this.requireCfg();
     const result = await client.send(
       new HeadObjectCommand({ Bucket: bucket, Key: key }),
@@ -73,11 +78,18 @@ export class StorageService {
   async createPresignedDownloadUrl(
     key: string,
     expiresInSeconds = 300,
+    responseContentDisposition?: 'inline' | 'attachment',
   ): Promise<string> {
     const { client, bucket } = this.requireCfg();
     return getSignedUrl(
       client,
-      new GetObjectCommand({ Bucket: bucket, Key: key }),
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        ...(responseContentDisposition
+          ? { ResponseContentDisposition: responseContentDisposition }
+          : {}),
+      }),
       { expiresIn: expiresInSeconds },
     );
   }

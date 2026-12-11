@@ -114,20 +114,28 @@ export class LearningService {
     const completedSet = new Set(completions.map((c) => c.lessonId));
     const reviewMap = new Map(reviews.map((r) => [r.flashcardId, r.rating]));
 
+    const lessonItems = lessons.map((l) => {
+      const unlocked = l.isFreePreview || entitled;
+      return {
+        id: l.id,
+        subjectCode: l.subjectCode,
+        title: l.title,
+        summary: l.summary,
+        bodyMarkdown: unlocked ? l.bodyMarkdown : null,
+        isFreePreview: l.isFreePreview,
+        locked: !unlocked,
+        completed: completedSet.has(l.id),
+      };
+    });
+    const materialsByLesson = await this.contentService.listLessonMaterials(
+      lessonItems.filter((lesson) => !lesson.locked).map((lesson) => lesson.id),
+    );
+
     return {
-      lessons: lessons.map((l) => {
-        const unlocked = l.isFreePreview || entitled;
-        return {
-          id: l.id,
-          subjectCode: l.subjectCode,
-          title: l.title,
-          summary: l.summary,
-          bodyMarkdown: unlocked ? l.bodyMarkdown : null,
-          isFreePreview: l.isFreePreview,
-          locked: !unlocked,
-          completed: completedSet.has(l.id),
-        };
-      }),
+      lessons: lessonItems.map((lesson) => ({
+        ...lesson,
+        materials: materialsByLesson.get(lesson.id) ?? [],
+      })),
       practiceQuestions: questions
         .filter((q) => q.isFreePreview || entitled)
         .map((q) => ({

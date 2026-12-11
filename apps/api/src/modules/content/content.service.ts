@@ -5,19 +5,83 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
-import { flashcards, lessons, questions, subjects } from '../../db/schema.js';
+import { StorageService } from '../../common/storage.service.js';
+import {
+  flashcards,
+  lessonMaterials,
+  lessons,
+  questions,
+  subjects,
+} from '../../db/schema.js';
 import type {
+  CreateLessonMaterialDto,
+  CreateLessonVideoDto,
   AuthoringFlashcardDto,
   AuthoringLessonDto,
   AuthoringQuestionDto,
   CreateFlashcardDto,
   CreateLessonDto,
   CreateQuestionDto,
+  LessonMaterialDto,
+  LessonMaterialUploadRequestDto,
+  LessonMaterialUploadUrlDto,
   ProgramAuthoringDto,
 } from './content.dto.js';
+
+const MATERIAL_UPLOAD_POLICIES: Record<
+  'pdf' | 'image',
+  { contentTypes: Record<string, string>; maxBytes: number }
+> = {
+  pdf: {
+    contentTypes: { 'application/pdf': 'pdf' },
+    maxBytes: 25 * 1024 * 1024,
+  },
+  image: {
+    contentTypes: {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    },
+    maxBytes: 10 * 1024 * 1024,
+  },
+};
+
+function getUploadPolicy(type: 'pdf' | 'image', contentType: string) {
+  const policy = MATERIAL_UPLOAD_POLICIES[type];
+  const extension = policy.contentTypes[contentType];
+  return extension ? { ...policy, extension } : null;
+}
+
+export function validateLessonMaterialUpload(
+  dto: LessonMaterialUploadRequestDto,
+): string {
+  if (!Number.isSafeInteger(dto.contentLength) || dto.contentLength < 1) {
+    throw new BadRequestException('Lesson material size is invalid');
+  }
+  const policy = getUploadPolicy(dto.type, dto.contentType);
+  if (!policy) throw new BadRequestException('Unsupported material file type');
+  if (dto.contentLength > policy.maxBytes) {
+    throw new BadRequestException('Lesson material exceeds the size limit');
+  }
+  return policy.extension;
+}
+
+export function normalizeLessonVideoUrl(videoUrl: string): string {
+  let url: URL;
+  try {
+    url = new URL(videoUrl);
+  } catch {
+    throw new BadRequestException('Video link must be a valid HTTPS URL');
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    throw new BadRequestException('Video link must be a valid HTTPS URL');
+  }
+  return url.toString();
+}
 
 export type LessonItem = {
   id: string;
@@ -47,7 +111,10 @@ export type FlashcardItem = {
 
 @Injectable()
 export class ContentService {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: Database | null) {}
+  constructor(
+    @Inject(DRIZZLE_DB) private readonly db: Database | null,
+    private readonly storage: StorageService,
+  ) {}
 
   private requireDb(): Database {
     if (!this.db) {
@@ -220,10 +287,16 @@ export class ContentService {
           .where(eq(subjects.programId, programId))
           .orderBy(asc(subjects.sortOrder), asc(flashcards.sortOrder)),
       ]);
+    const materialsByLesson = await this.listLessonMaterials(
+      lessonRows.map((lesson) => lesson.id),
+    );
 
     return {
       subjects: subjectRows,
-      lessons: lessonRows,
+      lessons: lessonRows.map((lesson) => ({
+        ...lesson,
+        materials: materialsByLesson.get(lesson.id) ?? [],
+      })),
       questions: questionRows.map((q) => ({
         id: q.id,
         subjectId: q.subjectId,
@@ -263,10 +336,152 @@ export class ContentService {
       bodyMarkdown: created.bodyMarkdown,
       isFreePreview: created.isFreePreview,
       sortOrder: created.sortOrder,
+      materials: [],
     };
   }
 
+  async listLessonMaterials(
+    lessonIds: string[],
+  ): Promise<Map<string, LessonMaterialDto[]>> {
+    const materialsByLesson = new Map<string, LessonMaterialDto[]>();
+    for (const lessonId of lessonIds) materialsByLesson.set(lessonId, []);
+    if (lessonIds.length === 0) return materialsByLesson;
+
+    const rows = await this.requireDb()
+      .select()
+      .from(lessonMaterials)
+      .where(inArray(lessonMaterials.lessonId, lessonIds))
+      .orderBy(asc(lessonMaterials.createdAt), asc(lessonMaterials.id));
+
+    const presented = await Promise.all(
+      rows.map(async (row) => ({
+        lessonId: row.lessonId,
+        material: await this.presentMaterial(row),
+      })),
+    );
+    for (const item of presented) {
+      materialsByLesson.get(item.lessonId)?.push(item.material);
+    }
+    return materialsByLesson;
+  }
+
+  async createLessonMaterialUploadUrl(
+    lessonId: string,
+    dto: LessonMaterialUploadRequestDto,
+  ): Promise<LessonMaterialUploadUrlDto> {
+    await this.requireLesson(lessonId);
+    const extension = validateLessonMaterialUpload(dto);
+    const objectKey = `lesson-materials/${lessonId}/${randomUUID()}.${extension}`;
+    const uploadUrl = await this.storage.createPresignedUploadUrl(
+      objectKey,
+      dto.contentType,
+      300,
+      dto.contentLength,
+    );
+    return { uploadUrl, objectKey };
+  }
+
+  async addLessonMaterial(
+    lessonId: string,
+    dto: CreateLessonMaterialDto,
+  ): Promise<LessonMaterialDto> {
+    await this.requireLesson(lessonId);
+    const prefix = `lesson-materials/${lessonId}/`;
+    const objectName = dto.objectKey.startsWith(prefix)
+      ? dto.objectKey.slice(prefix.length)
+      : '';
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(pdf|jpg|png|webp)$/i.test(
+        objectName,
+      )
+    ) {
+      throw new BadRequestException('Invalid lesson material object key');
+    }
+
+    const title = dto.title.trim();
+    if (!title) throw new BadRequestException('Material title is required');
+    const metadata = await this.storage.getObjectMetadata(dto.objectKey);
+    const contentType = metadata.contentType;
+    const type =
+      contentType === 'application/pdf'
+        ? 'pdf'
+        : contentType && getUploadPolicy('image', contentType)
+          ? 'image'
+          : null;
+    if (!type || !contentType || !metadata.contentLength) {
+      throw new BadRequestException('Uploaded lesson material is invalid');
+    }
+    const policy = getUploadPolicy(type, contentType);
+    if (!policy || metadata.contentLength > policy.maxBytes) {
+      throw new BadRequestException(
+        'Uploaded lesson material exceeds the size limit',
+      );
+    }
+    if (!dto.objectKey.endsWith(`.${policy.extension}`)) {
+      throw new BadRequestException(
+        'Uploaded lesson material type does not match',
+      );
+    }
+
+    const [created] = await this.requireDb()
+      .insert(lessonMaterials)
+      .values({
+        lessonId,
+        title,
+        type,
+        objectKey: dto.objectKey,
+        contentType,
+        contentLength: metadata.contentLength,
+      })
+      .returning();
+    return this.presentMaterial(created);
+  }
+
+  async addLessonVideoLink(
+    lessonId: string,
+    dto: CreateLessonVideoDto,
+  ): Promise<LessonMaterialDto> {
+    await this.requireLesson(lessonId);
+    const videoUrl = normalizeLessonVideoUrl(dto.videoUrl);
+    const title = dto.title.trim();
+    if (!title) throw new BadRequestException('Video title is required');
+
+    const [created] = await this.requireDb()
+      .insert(lessonMaterials)
+      .values({
+        lessonId,
+        title,
+        type: 'video',
+        videoUrl,
+      })
+      .returning();
+    return this.presentMaterial(created);
+  }
+
+  async deleteLessonMaterial(materialId: string): Promise<void> {
+    const [material] = await this.requireDb()
+      .select()
+      .from(lessonMaterials)
+      .where(eq(lessonMaterials.id, materialId))
+      .limit(1);
+    if (!material) throw new NotFoundException('Lesson material not found');
+    if (material.objectKey) await this.storage.deleteObject(material.objectKey);
+
+    await this.requireDb()
+      .delete(lessonMaterials)
+      .where(eq(lessonMaterials.id, materialId));
+  }
+
   async deleteLesson(lessonId: string): Promise<void> {
+    const materialRows = await this.requireDb()
+      .select({ objectKey: lessonMaterials.objectKey })
+      .from(lessonMaterials)
+      .where(eq(lessonMaterials.lessonId, lessonId));
+    for (const material of materialRows) {
+      if (material.objectKey)
+        await this.storage.deleteObject(material.objectKey);
+    }
+
     const deleted = await this.requireDb()
       .delete(lessons)
       .where(eq(lessons.id, lessonId))
@@ -276,13 +491,49 @@ export class ContentService {
     }
   }
 
+  private async requireLesson(lessonId: string): Promise<void> {
+    const [lesson] = await this.requireDb()
+      .select({ id: lessons.id })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lesson) throw new NotFoundException('Lesson not found');
+  }
+
+  private async presentMaterial(
+    material: typeof lessonMaterials.$inferSelect,
+  ): Promise<LessonMaterialDto> {
+    if (material.type === 'video') {
+      if (!material.videoUrl)
+        throw new Error('Video material is missing its URL');
+      return {
+        id: material.id,
+        title: material.title,
+        type: material.type,
+        url: material.videoUrl,
+        contentType: null,
+      };
+    }
+    if (!material.objectKey)
+      throw new Error('File material is missing its object key');
+    return {
+      id: material.id,
+      title: material.title,
+      type: material.type,
+      url: await this.storage.createPresignedDownloadUrl(
+        material.objectKey,
+        3600,
+        'inline',
+      ),
+      contentType: material.contentType,
+    };
+  }
+
   async createQuestion(dto: CreateQuestionDto): Promise<AuthoringQuestionDto> {
     const cleanChoices =
       dto.choices?.map((c) => c.trim()).filter(Boolean) ?? [];
     if (dto.type === 'mcq' && cleanChoices.length < 2) {
-      throw new BadRequestException(
-        'MCQ questions require at least 2 choices',
-      );
+      throw new BadRequestException('MCQ questions require at least 2 choices');
     }
 
     const subjectCode = await this.requireSubjectCode(dto.subjectId);
@@ -292,8 +543,7 @@ export class ContentService {
         subjectId: dto.subjectId,
         type: dto.type,
         prompt: dto.prompt.trim(),
-        choicesJson:
-          dto.type === 'mcq' ? JSON.stringify(cleanChoices) : null,
+        choicesJson: dto.type === 'mcq' ? JSON.stringify(cleanChoices) : null,
         answerKey: dto.answerKey.trim(),
         explanation: dto.explanation.trim(),
         isFreePreview: dto.isFreePreview ?? false,

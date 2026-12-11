@@ -166,6 +166,31 @@ export const lessons = pgTable('lessons', {
   sortOrder: integer('sort_order').notNull().default(0),
 });
 
+export const lessonMaterials = pgTable(
+  'lesson_materials',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    type: text('type', { enum: ['pdf', 'image', 'video'] }).notNull(),
+    objectKey: text('object_key').unique(),
+    videoUrl: text('video_url'),
+    contentType: text('content_type'),
+    contentLength: integer('content_length'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'lesson_materials_source_check',
+      sql`(${table.type} = 'video' AND ${table.videoUrl} IS NOT NULL AND ${table.objectKey} IS NULL) OR (${table.type} IN ('pdf', 'image') AND ${table.videoUrl} IS NULL AND ${table.objectKey} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const questions = pgTable('questions', {
   id: uuid('id').defaultRandom().primaryKey(),
   subjectId: uuid('subject_id')

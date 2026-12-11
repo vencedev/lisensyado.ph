@@ -7,9 +7,29 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsUrl,
+  Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+
+export class LessonMaterialDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty({ enum: ['pdf', 'image', 'video'] })
+  type!: 'pdf' | 'image' | 'video';
+
+  @ApiProperty()
+  url!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  contentType!: string | null;
+}
 
 export class AuthoringSubjectDto {
   @ApiProperty()
@@ -46,6 +66,58 @@ export class AuthoringLessonDto {
 
   @ApiProperty()
   sortOrder!: number;
+
+  @ApiProperty({ type: [LessonMaterialDto] })
+  materials!: LessonMaterialDto[];
+}
+
+export class LessonMaterialUploadRequestDto {
+  @ApiProperty({ enum: ['pdf', 'image'] })
+  @IsIn(['pdf', 'image'])
+  type!: 'pdf' | 'image';
+
+  @ApiProperty({ example: 'application/pdf' })
+  @IsString()
+  contentType!: string;
+
+  @ApiProperty({ minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(26_214_400)
+  contentLength!: number;
+}
+
+export class LessonMaterialUploadUrlDto {
+  @ApiProperty()
+  uploadUrl!: string;
+
+  @ApiProperty()
+  objectKey!: string;
+}
+
+export class CreateLessonMaterialDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  objectKey!: string;
+}
+
+export class CreateLessonVideoDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiProperty()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  videoUrl!: string;
 }
 
 export class AuthoringQuestionDto {

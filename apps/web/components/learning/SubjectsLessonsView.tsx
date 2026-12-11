@@ -9,6 +9,7 @@ import {
 } from "pulsoicon-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
+import { LessonMaterialPreview } from "@/components/learning/LessonMaterialPreview";
 import { THEMES } from "@/lib/theme";
 
 export type LessonViewItem = {
@@ -20,16 +21,25 @@ export type LessonViewItem = {
   isFreePreview: boolean;
   locked: boolean;
   completed: boolean;
+  materials?: Array<{
+    id: string;
+    title: string;
+    type: "pdf" | "image" | "video";
+    url: string;
+    contentType: string | null;
+  }>;
 };
 
 export function SubjectsLessonsView({
   lessons,
   isPending,
   onComplete,
+  previewMode = false,
 }: {
   lessons: LessonViewItem[];
   isPending: boolean;
   onComplete: (lessonId: string) => void;
+  previewMode?: boolean;
 }) {
   const theme = THEMES.light;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -168,7 +178,8 @@ export function SubjectsLessonsView({
           {subjectCodes.map((code) => {
             const list = lessons.filter((l) => l.subjectCode === code);
             const done = list.filter((l) => l.completed).length;
-            const pct = list.length > 0 ? Math.round((done / list.length) * 100) : 0;
+            const pct =
+              list.length > 0 ? Math.round((done / list.length) * 100) : 0;
             return (
               <button
                 key={code}
@@ -280,7 +291,10 @@ export function SubjectsLessonsView({
                   {lesson.locked ? (
                     <LockIcon size={13} className="shrink-0 text-ink-muted" />
                   ) : lesson.completed ? (
-                    <BadgeCheckIcon size={14} className="shrink-0 text-accent" />
+                    <BadgeCheckIcon
+                      size={14}
+                      className="shrink-0 text-accent"
+                    />
                   ) : null}
                 </div>
                 <div className="text-[11px] text-ink-muted">
@@ -299,13 +313,17 @@ export function SubjectsLessonsView({
               borderColor: theme.border,
               boxShadow: theme.shadow,
             }}
-            className="rounded-[24px] border p-6 space-y-4"
+            className="min-w-0 rounded-[24px] border p-6 space-y-4"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-accent">
                   {activeLesson.subjectCode}
-                  {activeLesson.isFreePreview ? " · Free Preview" : " · Locked"}
+                  {activeLesson.locked
+                    ? " · Locked"
+                    : activeLesson.isFreePreview
+                      ? " · Free Preview"
+                      : " · Subscription"}
                 </span>
                 <h3 className="mt-1 text-xl font-extrabold text-ink">
                   <MathText text={activeLesson.title} />
@@ -314,7 +332,7 @@ export function SubjectsLessonsView({
                   <MathText text={activeLesson.summary} />
                 </p>
               </div>
-              {!activeLesson.locked && (
+              {!previewMode && !activeLesson.locked && (
                 <button
                   type="button"
                   disabled={activeLesson.completed || isPending}
@@ -343,6 +361,64 @@ export function SubjectsLessonsView({
               <p className="text-xs italic text-ink-muted">
                 Active subscription required to unlock full lesson.
               </p>
+            )}
+
+            {(activeLesson.materials ?? []).length > 0 && (
+              <section aria-label="Lesson materials" className="space-y-3">
+                <h4 className="text-sm font-bold text-ink">Lesson materials</h4>
+                <div className="grid grid-cols-1 gap-3">
+                  {(activeLesson.materials ?? []).map((material) => {
+                    const materialType = material.type;
+                    if (materialType === "video") {
+                      return (
+                        <div
+                          key={material.id}
+                          className="min-w-0 overflow-hidden rounded-2xl border p-3"
+                          style={{
+                            borderColor: theme.border,
+                            backgroundColor: theme.surfaceSoft,
+                          }}
+                        >
+                          <a
+                            href={material.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex min-h-14 items-center gap-2 text-sm font-semibold text-accent underline"
+                          >
+                            <span aria-hidden="true">▶</span>
+                            <span className="min-w-0 truncate">
+                              Watch: {material.title}
+                            </span>
+                          </a>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={material.id}
+                        className="min-w-0 overflow-hidden rounded-2xl border p-3"
+                        style={{
+                          borderColor: theme.border,
+                          backgroundColor: theme.surfaceSoft,
+                        }}
+                      >
+                        <LessonMaterialPreview
+                          material={{
+                            title: material.title,
+                            type: materialType,
+                            url: material.url,
+                          }}
+                          className="min-w-0"
+                          triggerClassName="rounded-lg px-2 py-3"
+                        >
+                          {material.title}
+                        </LessonMaterialPreview>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             )}
           </article>
         )}

@@ -16,7 +16,7 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 - content authoring and publishing
 - question/lesson lifecycle
-- media metadata and references
+- lesson attachments for PDF and raster-image files, plus external video links
 - versioning and revision workflow
 
 ## Math formatting
@@ -35,9 +35,17 @@ text remains plain text.
 
 ## Persistence and API
 
-- Database schema: **TBD**. Do not invent migrations or tables without a feature/data specification.
-- Public application interface: **TBD**.
-- HTTP endpoints and OpenAPI schemas: define per feature specification.
+- Lessons store authored Markdown and reference rows in `lesson_materials`.
+- Material files use the configured S3-compatible object storage and are
+  uploaded with short-lived presigned URLs. PDFs are limited to 25 MiB;
+  JPEG/PNG/WebP images are limited to 10 MiB. SVG and other active formats are
+  not accepted. Video materials are HTTPS links and are opened externally.
+- Material metadata is persisted in PostgreSQL. Reviewee learning responses
+  include signed file URLs only for lessons the Reviewee can access; locked
+  lessons do not expose their material URLs.
+- Content authoring and material upload routes are documented in the generated
+  OpenAPI contract. The Admin Review Materials page previews lessons with the
+  same `SubjectsLessonsView` used by Reviewees.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -61,3 +69,6 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 ## Implementation notes
 
 Do not treat this document as a complete PRD or schema. Update it when decisions are approved, and link the relevant ADR and feature specs.
+
+Local and production object-storage CORS policies must permit `PUT` requests
+from the corresponding web-app origin for presigned lesson-material uploads.

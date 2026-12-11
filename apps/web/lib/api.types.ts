@@ -612,6 +612,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/content/lessons/{lessonId}/material-upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_createLessonMaterialUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_addLessonMaterial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/video-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_addLessonVideoLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/materials/{materialId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ContentController_deleteLessonMaterial"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/content/lessons/{lessonId}": {
         parameters: {
             query?: never;
@@ -1168,6 +1232,14 @@ export interface components {
             /** @example 2027-04-20 */
             targetExamDate: string;
         };
+        LessonMaterialDto: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            type: "pdf" | "image" | "video";
+            url: string;
+            contentType: string | null;
+        };
         LessonDto: {
             id: string;
             subjectCode: string;
@@ -1177,6 +1249,7 @@ export interface components {
             isFreePreview: boolean;
             locked: boolean;
             completed: boolean;
+            materials: components["schemas"]["LessonMaterialDto"][];
         };
         PracticeQuestionDto: {
             id: string;
@@ -1235,6 +1308,7 @@ export interface components {
             bodyMarkdown: string;
             isFreePreview: boolean;
             sortOrder: number;
+            materials: components["schemas"]["LessonMaterialDto"][];
         };
         AuthoringQuestionDto: {
             id: string;
@@ -1273,6 +1347,25 @@ export interface components {
             isFreePreview: boolean;
             /** @default 0 */
             sortOrder: number;
+        };
+        LessonMaterialUploadRequestDto: {
+            /** @enum {string} */
+            type: "pdf" | "image";
+            /** @example application/pdf */
+            contentType: string;
+            contentLength: number;
+        };
+        LessonMaterialUploadUrlDto: {
+            uploadUrl: string;
+            objectKey: string;
+        };
+        CreateLessonMaterialDto: {
+            title: string;
+            objectKey: string;
+        };
+        CreateLessonVideoDto: {
+            title: string;
+            videoUrl: string;
         };
         CreateQuestionDto: {
             subjectId: string;
@@ -2336,6 +2429,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuthoringLessonDto"];
                 };
+            };
+        };
+    };
+    ContentController_createLessonMaterialUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonMaterialUploadRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonMaterialUploadUrlDto"];
+                };
+            };
+        };
+    };
+    ContentController_addLessonMaterial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLessonMaterialDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonMaterialDto"];
+                };
+            };
+        };
+    };
+    ContentController_addLessonVideoLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLessonVideoDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonMaterialDto"];
+                };
+            };
+        };
+    };
+    ContentController_deleteLessonMaterial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                materialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

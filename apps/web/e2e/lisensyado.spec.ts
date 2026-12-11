@@ -1,6 +1,329 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Lisensyado E2E journeys", () => {
+  test("admin navigation adapts to mobile and desktop layouts", async ({
+    page,
+  }) => {
+    const instantNavigationErrors: string[] = [];
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        message.text().includes("Could not validate that a segment")
+      ) {
+        instantNavigationErrors.push(message.text());
+      }
+    });
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "admin-navigation-user",
+              email: "admin-navigation@lisensyado.ph",
+              fullName: "Admin Navigation",
+              nickname: null,
+              role: "admin",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/payments");
+    await expect(
+      page.getByRole("heading", { name: "Payment Proof Queue" }),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/messages");
+    const mobileNav = page.getByRole("navigation", {
+      name: "Admin mobile navigation",
+    });
+    await expect(mobileNav).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Payments", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Materials", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/content$/);
+    await expect(
+      page.getByRole("heading", { name: "Review Materials" }),
+    ).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(instantNavigationErrors).toEqual([]);
+    await page.getByRole("button", { name: "More navigation options" }).click();
+    const moreMenu = page.getByRole("group", {
+      name: "More admin functions",
+    });
+    await expect(
+      moreMenu.getByRole("link", { name: "Leaderboards" }),
+    ).toBeVisible();
+    await expect(
+      moreMenu.getByRole("button", { name: "Sign out" }),
+    ).toBeVisible();
+    await moreMenu.getByRole("link", { name: "Leaderboards" }).click();
+    await expect(page).toHaveURL(/\/admin\/leaderboards$/);
+    await expect(moreMenu).toBeHidden();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const sidebar = page.getByRole("complementary");
+    await expect(sidebar).toBeVisible();
+    await expect(mobileNav).toBeHidden();
+    const expandButton = page.getByRole("button", { name: "Expand sidebar" });
+    await expandButton.click();
+    await expect(
+      page.getByRole("link", { name: "Payment Proofs" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Collapse sidebar" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("admins can publish lessons, attach materials, and preview the learner view", async ({
+    page,
+  }) => {
+    type MockMaterial = {
+      id: string;
+      title: string;
+      type: "pdf" | "image" | "video";
+      url: string;
+      contentType: string | null;
+    };
+    type MockLesson = {
+      id: "lesson-1";
+      subjectId: "subject-1";
+      subjectCode: "CE";
+      title: "Concrete Design";
+      summary: "Design a beam using \\(M_u\\).";
+      bodyMarkdown: "Use \\[M_u = \\phi M_n\\] in the design check.";
+      isFreePreview: boolean;
+      sortOrder: number;
+      materials: MockMaterial[];
+    };
+    const materials: MockMaterial[] = [];
+    const lesson: MockLesson = {
+      id: "lesson-1",
+      subjectId: "subject-1",
+      subjectCode: "CE",
+      title: "Concrete Design",
+      summary: "Design a beam using \\(M_u\\).",
+      bodyMarkdown: "Use \\[M_u = \\phi M_n\\] in the design check.",
+      isFreePreview: true,
+      sortOrder: 0,
+      materials: [],
+    };
+    const authoring = {
+      subjects: [{ id: "subject-1", code: "CE", name: "Civil Engineering" }],
+      lessons: [] as MockLesson[],
+      questions: [] as unknown[],
+      flashcards: [] as unknown[],
+    };
+
+    await page.route("https://materials.test/**", (route) =>
+      route.fulfill({ status: 200, body: "mock PDF" }),
+    );
+    await page.route("https://upload.test/**", (route) =>
+      route.fulfill({ status: 200 }),
+    );
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      let data: unknown = [];
+      if (pathname === "/auth/me") {
+        data = {
+          id: "content-admin",
+          email: "content-admin@lisensyado.ph",
+          fullName: "Content Admin",
+          nickname: null,
+          role: "admin",
+          targetExamDate: null,
+          avatarUrl: null,
+        };
+      } else if (pathname === "/programs") {
+        data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
+      } else if (pathname === "/content/programs/program-1/authoring") {
+        data = authoring;
+      } else if (
+        pathname === "/content/lessons" &&
+        route.request().method() === "POST"
+      ) {
+        authoring.lessons = [{ ...lesson }];
+        data = lesson;
+      } else if (
+        pathname === "/content/lessons/lesson-1/material-upload-url" &&
+        route.request().method() === "POST"
+      ) {
+        const { type } = route.request().postDataJSON() as { type: string };
+        const extension = type === "pdf" ? "pdf" : "png";
+        data = {
+          uploadUrl: "https://upload.test/put",
+          objectKey: `lesson-materials/lesson-1/123e4567-e89b-42d3-a456-426614174000.${extension}`,
+        };
+      } else if (
+        pathname === "/content/lessons/lesson-1/materials" &&
+        route.request().method() === "POST"
+      ) {
+        const { objectKey, title } = route.request().postDataJSON() as {
+          objectKey: string;
+          title: string;
+        };
+        const material: MockMaterial = objectKey.endsWith(".pdf")
+          ? {
+              id: "material-pdf",
+              title,
+              type: "pdf",
+              url: "https://materials.test/beam-reference.pdf",
+              contentType: "application/pdf",
+            }
+          : {
+              id: "material-image",
+              title,
+              type: "image",
+              url: "https://materials.test/beam-diagram.png",
+              contentType: "image/png",
+            };
+        materials.push(material);
+        lesson.materials = materials;
+        authoring.lessons = [{ ...lesson }];
+        data = material;
+      } else if (
+        pathname === "/content/lessons/lesson-1/video-links" &&
+        route.request().method() === "POST"
+      ) {
+        const video: MockMaterial = {
+          id: "material-video",
+          title: "Beam design walkthrough",
+          type: "video",
+          url: "https://video.example/beam-design",
+          contentType: null,
+        };
+        materials.push(video);
+        lesson.materials = materials;
+        authoring.lessons = [{ ...lesson }];
+        data = video;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/content");
+    await expect(
+      page.getByRole("heading", { name: "Review Materials" }),
+    ).toBeVisible();
+    await page.getByLabel("Lesson title").fill(lesson.title);
+    await page.getByLabel("Lesson summary").fill(lesson.summary);
+    await page.getByLabel("Lesson content").fill(lesson.bodyMarkdown);
+    await page.getByRole("button", { name: "Publish lesson" }).click();
+    await expect(page.getByRole("status")).toContainText("Lesson published");
+    await expect(
+      page.getByRole("heading", { name: /Materials for Concrete Design/ }),
+    ).toBeVisible();
+
+    await page.getByLabel("PDF or image file").setInputFiles({
+      name: "beam-reference.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("sample PDF data"),
+    });
+    await page.getByRole("button", { name: "Upload material" }).click();
+    await expect(page.getByRole("status")).toContainText("Material added");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByLabel("PDF or image file").setInputFiles({
+      name: "beam-diagram.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("sample PNG data"),
+    });
+    await page.getByRole("button", { name: "Upload material" }).click();
+    await expect(page.getByRole("status")).toContainText("Material added");
+
+    await page.getByLabel("Video title").fill("Beam design walkthrough");
+    await page
+      .getByLabel("Video URL")
+      .fill("https://video.example/beam-design");
+    await page.getByRole("button", { name: "Add video link" }).click();
+    await expect(page.getByRole("status")).toContainText("Video link added");
+
+    const adminPdfButton = page
+      .getByRole("button", {
+        name: /beam-reference/,
+      })
+      .first();
+    await expect(adminPdfButton).toContainText("beam-reference");
+    await expect(adminPdfButton).toContainText("View module");
+    await expect(adminPdfButton).not.toContainText("PDF");
+    await adminPdfButton.click();
+    const adminPdfPreview = page
+      .getByRole("region", { name: "PDF preview for beam-reference" })
+      .first();
+    await expect(adminPdfPreview).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await adminPdfButton.click();
+    await expect(adminPdfPreview).toBeHidden();
+
+    const preview = page.getByRole("region", {
+      name: "Reviewee lesson preview",
+    });
+    await preview.getByRole("button", { name: /Concrete Design/ }).click();
+    await expect(
+      preview.locator("article").getByText("Use", { exact: false }),
+    ).toBeVisible();
+    const pdfPreviewButton = preview.getByRole("button", {
+      name: /beam-reference/,
+    });
+    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "false");
+    await expect(pdfPreviewButton).toContainText("View module");
+    await pdfPreviewButton.click();
+    const pdfPreview = preview.getByRole("region", {
+      name: "PDF preview for beam-reference",
+    });
+    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "true");
+    await expect(pdfPreview).toBeVisible();
+    await expect(pdfPreviewButton).toContainText("beam-reference");
+    await expect(pdfPreviewButton).toContainText("Hide module");
+    await expect(
+      pdfPreview.getByTitle("beam-reference PDF preview"),
+    ).toBeVisible();
+    await expect(pdfPreview.getByRole("link")).toHaveCount(0);
+    await expect(pdfPreview.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/content$/);
+    const materialBox = await preview
+      .getByRole("region", { name: "Lesson materials" })
+      .boundingBox();
+    const pdfPreviewBox = await pdfPreview.boundingBox();
+    expect(materialBox).not.toBeNull();
+    expect(pdfPreviewBox).not.toBeNull();
+    if (!materialBox || !pdfPreviewBox) {
+      throw new Error("Lesson material preview should have a visible layout.");
+    }
+    expect(pdfPreviewBox.width).toBeGreaterThan(materialBox.width * 0.8);
+    await pdfPreviewButton.click();
+    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "false");
+    await expect(pdfPreview).toBeHidden();
+
+    await preview.getByRole("button", { name: /beam-diagram/ }).click();
+    const imagePreview = preview.getByRole("region", {
+      name: "IMAGE preview for beam-diagram",
+    });
+    await expect(imagePreview).toBeVisible();
+    await expect(
+      imagePreview.getByRole("img", { name: "beam-diagram" }),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      preview.getByRole("link", { name: /Beam design walkthrough/ }),
+    ).toBeVisible();
+    await expect(
+      preview.getByRole("button", { name: "Mark complete" }),
+    ).toHaveCount(0);
+  });
+
   test("leaderboards use the primary registered Program without a picker", async ({
     page,
   }) => {
@@ -124,8 +447,7 @@ test.describe("Lisensyado E2E journeys", () => {
                   name: "Civil Engineering",
                 },
               ]
-            : pathname ===
-                "/learning/programs/latex-test-program/overview"
+            : pathname === "/learning/programs/latex-test-program/overview"
               ? {
                   lessons: [
                     {
@@ -169,7 +491,7 @@ test.describe("Lisensyado E2E journeys", () => {
                     correctAnswer: String.raw`\(36.87^\circ\)`,
                     explanation: practiceExplanation,
                   }
-              : [];
+                : [];
 
       await route.fulfill({
         status: 200,
@@ -354,9 +676,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(moreButton).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("login waits for approval before granting access", async ({
-    page,
-  }) => {
+  test("login waits for approval before granting access", async ({ page }) => {
     const authenticatedUser = {
       id: "approval-login-user",
       email: "approval-login@lisensyado.ph",
@@ -491,8 +811,7 @@ test.describe("Lisensyado E2E journeys", () => {
             ]
           : pathname === "/learning/streak"
             ? { streakCount: 0, checkedInToday: false }
-            : pathname ===
-                "/learning/programs/approval-device-program/overview"
+            : pathname === "/learning/programs/approval-device-program/overview"
               ? { lessons: [], practiceQuestions: [], flashcards: [] }
               : pathname === "/exams/programs/approval-device-program"
                 ? { exams: [], recentAttempts: [] }
@@ -512,7 +831,9 @@ test.describe("Lisensyado E2E journeys", () => {
     await dialog.getByRole("button", { name: "Approve and sign out" }).click();
     await expect(page).toHaveURL(/\/login\?reason=session-approved$/);
     await expect(
-      page.getByText("You approved a sign-in and were signed out on this device."),
+      page.getByText(
+        "You approved a sign-in and were signed out on this device.",
+      ),
     ).toBeVisible();
   });
 
@@ -575,9 +896,7 @@ test.describe("Lisensyado E2E journeys", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          pathname === "/auth/me" ? authenticatedAdmin : [],
-        ),
+        body: JSON.stringify(pathname === "/auth/me" ? authenticatedAdmin : []),
       });
     });
 
@@ -586,10 +905,10 @@ test.describe("Lisensyado E2E journeys", () => {
     await page.getByLabel("Password", { exact: true }).fill("correct-pass");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByText("Waiting for approval...")).toBeVisible();
-    await page
-      .getByRole("button", { name: /Send an email code/i })
-      .click();
-    await expect(page.getByText(/Code sent to em\*\*\*@lisensyado\.ph/)).toBeVisible();
+    await page.getByRole("button", { name: /Send an email code/i }).click();
+    await expect(
+      page.getByText(/Code sent to em\*\*\*@lisensyado\.ph/),
+    ).toBeVisible();
     await page.getByLabel("Email code").fill("123456");
     await page.getByRole("button", { name: "Verify email code" }).click();
     await expect(page).toHaveURL("/admin/payments");

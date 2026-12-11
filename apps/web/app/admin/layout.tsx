@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import gsap from "gsap";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -8,8 +9,9 @@ import {
   BadgeCheckIcon,
   BankCard2Icon,
   MailIcon,
+  BookOpenIcon,
 } from "pulsoicon-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { THEMES } from "@/lib/theme";
 
@@ -17,6 +19,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [isCollapsed, setIsCollapsed] = useState(true);
+  const [isMobileNavExpanded, setIsMobileNavExpanded] = useState(false);
+  const railRef = useRef<HTMLElement>(null);
+  const chevronRef = useRef<SVGSVGElement>(null);
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["auth", "me"],
@@ -36,6 +42,27 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       router.replace("/login");
     },
   });
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const width = isCollapsed ? 86 : 272;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rail.style.width = `${width}px`;
+      return;
+    }
+
+    const timeline = gsap.timeline({
+      defaults: { duration: 0.36, ease: "power2.inOut", overwrite: "auto" },
+    });
+    timeline.to(rail, { width });
+    if (chevronRef.current) {
+      timeline.to(chevronRef.current, { rotation: isCollapsed ? 0 : 180 }, 0);
+    }
+    return () => {
+      timeline.kill();
+    };
+  }, [isCollapsed]);
 
   if (isLoading) {
     return (
@@ -67,13 +94,46 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }
 
   const navItems = [
-    { href: "/admin/payments", label: "Payment Proofs", Icon: BankCard2Icon },
-    { href: "/admin/messages", label: "Messages", Icon: MailIcon },
-    { href: "/admin/users", label: "Users & Roles", Icon: BadgeCheckIcon },
-    { href: "/admin/leaderboards", label: "Leaderboards", Icon: AwardIcon },
+    {
+      href: "/admin/payments",
+      label: "Payment Proofs",
+      shortLabel: "Payments",
+      Icon: BankCard2Icon,
+    },
+    {
+      href: "/admin/messages",
+      label: "Messages",
+      shortLabel: "Messages",
+      Icon: MailIcon,
+    },
+    {
+      href: "/admin/content",
+      label: "Review Materials",
+      shortLabel: "Materials",
+      Icon: BookOpenIcon,
+    },
+    {
+      href: "/admin/users",
+      label: "Users & Roles",
+      shortLabel: "Users",
+      Icon: BadgeCheckIcon,
+    },
+    {
+      href: "/admin/leaderboards",
+      label: "Leaderboards",
+      shortLabel: "Boards",
+      Icon: AwardIcon,
+    },
   ];
 
   const theme = THEMES.light;
+  const mobileNavItems = navItems.slice(0, 3);
+  const mobileMoreItems = navItems.slice(3);
+
+  function signOut() {
+    logout.mutate();
+    setIsMobileNavExpanded(false);
+  }
 
   return (
     <div
@@ -86,44 +146,114 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         backgroundSize: "20px 20px",
         color: theme.textPrimary,
       }}
-      className="min-h-screen flex flex-col md:flex-row gap-4 sm:gap-6 p-3.5 sm:p-5"
+      className="min-h-screen flex flex-col md:flex-row gap-4 sm:gap-6 p-3.5 pb-24 md:p-5"
     >
       <aside
+        ref={railRef}
         style={{
+          width: 86,
           backgroundColor: theme.sidebar,
           borderColor: theme.border,
           boxShadow: theme.shadow,
         }}
-        className="w-full md:w-60 shrink-0 rounded-[26px] border p-4 flex flex-col justify-between gap-4"
+        className="hidden md:flex relative shrink-0 min-h-[calc(100vh-40px)] rounded-[26px] border pt-[26px] px-[13px] pb-[22px] flex-col items-center justify-between gap-4 select-none z-30"
       >
-        <div className="space-y-6">
-          <div className="flex items-center gap-2.5 px-2">
-            <span className="h-9 w-9 rounded-xl bg-accent text-white flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => setIsCollapsed((collapsed) => !collapsed)}
+          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!isCollapsed}
+          style={{
+            backgroundColor: theme.toggleBtn,
+            borderColor: theme.border,
+            color: theme.textSecondary,
+            boxShadow: "0 4px 12px rgba(24, 28, 50, 0.14)",
+          }}
+          className="absolute top-[44px] -right-[13px] z-40 flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-full border transition-transform active:scale-90"
+        >
+          <svg
+            ref={chevronRef}
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+
+        <div className="flex w-full flex-col items-center gap-6">
+          <Link
+            href="/admin/payments"
+            title={isCollapsed ? "Lisensyado Admin" : undefined}
+            className={`flex h-9 w-full items-center overflow-hidden ${
+              isCollapsed ? "justify-center" : "justify-start gap-2.5 px-2"
+            }`}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white">
               <AwardIcon size={18} />
             </span>
-            <div>
-              <div className="font-display text-sm font-bold text-ink">
+            <span
+              aria-hidden={isCollapsed}
+              className="overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
+              style={{
+                maxWidth: isCollapsed ? 0 : 180,
+                opacity: isCollapsed ? 0 : 1,
+                transform: isCollapsed ? "translateX(-4px)" : "translateX(0)",
+              }}
+            >
+              <span className="block text-xs font-bold text-ink">
                 Lisensyado Admin
-              </div>
-              <div className="text-[11px] text-ink-muted">{user.email}</div>
-            </div>
-          </div>
+              </span>
+              <span className="block max-w-[190px] truncate text-[10px] text-ink-muted">
+                {user.email}
+              </span>
+            </span>
+          </Link>
 
-          <nav aria-label="Admin" className="space-y-1.5">
+          <nav
+            aria-label="Admin"
+            className="flex w-full flex-col items-center gap-2"
+          >
             {navItems.map(({ href, label, Icon }) => {
               const active = pathname.startsWith(href);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                    active
-                      ? "bg-accent text-white"
-                      : "text-ink-secondary hover:bg-surface-soft hover:text-ink"
+                  title={isCollapsed ? label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  style={{
+                    backgroundColor: active ? theme.accent : "transparent",
+                    color: active ? "#E8FFD7" : theme.textSecondary,
+                    boxShadow: active
+                      ? "0 10px 22px -6px rgba(62, 95, 68, 0.45)"
+                      : "none",
+                  }}
+                  className={`relative flex h-[44px] items-center whitespace-nowrap rounded-[14px] text-[13px] font-semibold transition-all duration-300 ease-in-out motion-reduce:transition-none ${
+                    isCollapsed
+                      ? "w-[46px] justify-center"
+                      : "w-full gap-3 px-3.5"
                   }`}
                 >
-                  <Icon size={16} />
-                  <span>{label}</span>
+                  <Icon size={19} className="shrink-0" />
+                  <span
+                    aria-hidden={isCollapsed}
+                    className="overflow-hidden truncate transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
+                    style={{
+                      maxWidth: isCollapsed ? 0 : 180,
+                      opacity: isCollapsed ? 0 : 1,
+                      transform: isCollapsed
+                        ? "translateX(-4px)"
+                        : "translateX(0)",
+                    }}
+                  >
+                    {label}
+                  </span>
                 </Link>
               );
             })}
@@ -132,15 +262,142 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
         <button
           type="button"
-          onClick={() => logout.mutate()}
+          onClick={signOut}
           disabled={logout.isPending}
-          className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-center text-xs font-semibold text-ink hover:bg-surface-soft cursor-pointer"
+          title={isCollapsed ? "Sign out" : undefined}
+          className={`flex h-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-canvas text-xs font-semibold text-ink hover:bg-surface-soft disabled:opacity-60 ${
+            isCollapsed ? "w-10" : "w-full"
+          }`}
         >
-          {logout.isPending ? "Signing out..." : "Sign out"}
+          {isCollapsed ? (
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10 17l5-5-5-5" />
+              <path d="M15 12H3" />
+              <path d="M12 3h6a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-6" />
+            </svg>
+          ) : logout.isPending ? (
+            "Signing out..."
+          ) : (
+            "Sign out"
+          )}
         </button>
       </aside>
 
       <main className="flex-1 min-w-0">{children}</main>
+
+      <div className="md:hidden fixed bottom-3 left-3 right-3 z-40">
+        {isMobileNavExpanded && (
+          <div
+            id="admin-mobile-more-menu"
+            role="group"
+            aria-label="More admin functions"
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+              boxShadow: theme.shadow,
+            }}
+            className="mb-2 grid grid-cols-2 gap-1.5 rounded-[22px] border p-2"
+          >
+            {mobileMoreItems.map(({ href, label, Icon }) => {
+              const active = pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setIsMobileNavExpanded(false)}
+                  aria-current={active ? "page" : undefined}
+                  style={{
+                    color: active ? theme.accent : theme.textSecondary,
+                    backgroundColor: active ? theme.surfaceSoft : "transparent",
+                  }}
+                  className="flex min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold"
+                >
+                  <Icon size={16} className="shrink-0" />
+                  <span className="truncate">{label}</span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={signOut}
+              disabled={logout.isPending}
+              className="col-span-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-60"
+            >
+              {logout.isPending ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
+        )}
+        <nav
+          aria-label="Admin mobile navigation"
+          style={{
+            backgroundColor: theme.sidebar,
+            borderColor: theme.border,
+            boxShadow: theme.shadow,
+          }}
+          className="flex items-center rounded-[22px] border px-1.5 py-2"
+        >
+          {mobileNavItems.map(({ href, shortLabel, Icon }) => {
+            const active = pathname.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                style={{
+                  color: active ? theme.accent : theme.textMuted,
+                  backgroundColor: active ? theme.surfaceSoft : "transparent",
+                }}
+                className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold sm:text-[11px]"
+              >
+                <Icon size={18} />
+                <span className="truncate">{shortLabel}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            aria-label="More navigation options"
+            aria-expanded={isMobileNavExpanded}
+            aria-controls="admin-mobile-more-menu"
+            onClick={() => setIsMobileNavExpanded((expanded) => !expanded)}
+            style={{
+              color: isMobileNavExpanded ? theme.accent : theme.textMuted,
+              backgroundColor: isMobileNavExpanded
+                ? theme.surfaceSoft
+                : "transparent",
+            }}
+            className="flex w-10 shrink-0 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold sm:text-[11px]"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className={`transition-transform duration-200 motion-reduce:transition-none ${
+                isMobileNavExpanded ? "rotate-180" : ""
+              }`}
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+            <span>More</span>
+          </button>
+        </nav>
+      </div>
     </div>
   );
 }

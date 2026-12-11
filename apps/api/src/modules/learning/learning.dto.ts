@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsString, IsUUID, MinLength } from 'class-validator';
+import { LessonMaterialDto } from '../content/content.dto.js';
 
 export class LessonDto {
   @ApiProperty()
@@ -25,6 +26,9 @@ export class LessonDto {
 
   @ApiProperty()
   completed!: boolean;
+
+  @ApiProperty({ type: [LessonMaterialDto] })
+  materials!: LessonMaterialDto[];
 }
 
 export class PracticeQuestionDto {

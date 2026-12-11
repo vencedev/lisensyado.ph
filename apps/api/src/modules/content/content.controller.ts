@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -21,9 +22,14 @@ import {
   AuthoringFlashcardDto,
   AuthoringLessonDto,
   AuthoringQuestionDto,
+  CreateLessonMaterialDto,
+  CreateLessonVideoDto,
   CreateFlashcardDto,
   CreateLessonDto,
   CreateQuestionDto,
+  LessonMaterialDto,
+  LessonMaterialUploadRequestDto,
+  LessonMaterialUploadUrlDto,
   ProgramAuthoringDto,
 } from './content.dto.js';
 import { ContentService } from './content.service.js';
@@ -50,6 +56,41 @@ export class ContentController {
   @ApiCreatedResponse({ type: AuthoringLessonDto })
   createLesson(@Body() dto: CreateLessonDto): Promise<AuthoringLessonDto> {
     return this.contentService.createLesson(dto);
+  }
+
+  @Post('lessons/:lessonId/material-upload-url')
+  @ApiCreatedResponse({ type: LessonMaterialUploadUrlDto })
+  createLessonMaterialUploadUrl(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: LessonMaterialUploadRequestDto,
+  ): Promise<LessonMaterialUploadUrlDto> {
+    return this.contentService.createLessonMaterialUploadUrl(lessonId, dto);
+  }
+
+  @Post('lessons/:lessonId/materials')
+  @ApiCreatedResponse({ type: LessonMaterialDto })
+  addLessonMaterial(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: CreateLessonMaterialDto,
+  ): Promise<LessonMaterialDto> {
+    return this.contentService.addLessonMaterial(lessonId, dto);
+  }
+
+  @Post('lessons/:lessonId/video-links')
+  @ApiCreatedResponse({ type: LessonMaterialDto })
+  addLessonVideoLink(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: CreateLessonVideoDto,
+  ): Promise<LessonMaterialDto> {
+    return this.contentService.addLessonVideoLink(lessonId, dto);
+  }
+
+  @Delete('materials/:materialId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteLessonMaterial(
+    @Param('materialId', ParseUUIDPipe) materialId: string,
+  ): Promise<void> {
+    return this.contentService.deleteLessonMaterial(materialId);
   }
 
   // route: DELETE /content/lessons/:lessonId -> SessionGuard + RolesGuard -> delete lesson -> 204

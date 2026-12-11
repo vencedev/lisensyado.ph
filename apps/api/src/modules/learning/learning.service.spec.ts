@@ -14,6 +14,66 @@ describe('gradeAnswer', () => {
 });
 
 describe('LearningService', () => {
+  it('only includes lesson materials when the lesson is unlocked', async () => {
+    const material = {
+      id: 'm1',
+      title: 'Free reference',
+      type: 'pdf' as const,
+      url: 'https://storage.test/free.pdf',
+      contentType: 'application/pdf',
+    };
+    const contentService = {
+      listProgramLessons: vi.fn().mockResolvedValue([
+        {
+          id: 'free-lesson',
+          subjectCode: 'CE',
+          title: 'Free lesson',
+          summary: 'Preview',
+          bodyMarkdown: 'Free content',
+          isFreePreview: true,
+        },
+        {
+          id: 'paid-lesson',
+          subjectCode: 'CE',
+          title: 'Paid lesson',
+          summary: 'Subscription',
+          bodyMarkdown: 'Paid content',
+          isFreePreview: false,
+        },
+      ]),
+      listProgramQuestions: vi.fn().mockResolvedValue([]),
+      listProgramFlashcards: vi.fn().mockResolvedValue([]),
+      listLessonMaterials: vi
+        .fn()
+        .mockResolvedValue(new Map([['free-lesson', [material]]])),
+    };
+    const db = {
+      select: () => ({
+        from: () => ({ where: async () => [] }),
+      }),
+    };
+    const paymentsService = {
+      hasActiveEntitlement: vi.fn().mockResolvedValue(false),
+    };
+    const service = new LearningService(
+      db as never,
+      contentService as never,
+      paymentsService as never,
+    );
+
+    const overview = await service.getProgramOverview('u1', 'p1');
+
+    expect(contentService.listLessonMaterials).toHaveBeenCalledWith([
+      'free-lesson',
+    ]);
+    expect(overview.lessons[0]?.materials).toEqual([material]);
+    expect(overview.lessons[1]).toMatchObject({
+      bodyMarkdown: null,
+      locked: true,
+      materials: [],
+    });
+  });
+
   it('rejects missing or locked practice questions', async () => {
     const contentService = {
       findQuestionAnswerKey: vi
@@ -49,15 +109,20 @@ describe('LearningService', () => {
 describe('computeStreak', () => {
   it('counts consecutive days from today or yesterday', () => {
     expect(
-      computeStreak(['2026-12-08', '2026-12-07', '2026-12-05'], '2026-12-08', '2026-12-07'),
+      computeStreak(
+        ['2026-12-08', '2026-12-07', '2026-12-05'],
+        '2026-12-08',
+        '2026-12-07',
+      ),
     ).toEqual({ streakCount: 2, checkedInToday: true });
 
     expect(
       computeStreak(['2026-12-07', '2026-12-06'], '2026-12-08', '2026-12-07'),
     ).toEqual({ streakCount: 2, checkedInToday: false });
 
-    expect(
-      computeStreak(['2026-12-05'], '2026-12-08', '2026-12-07'),
-    ).toEqual({ streakCount: 0, checkedInToday: false });
+    expect(computeStreak(['2026-12-05'], '2026-12-08', '2026-12-07')).toEqual({
+      streakCount: 0,
+      checkedInToday: false,
+    });
   });
 });
