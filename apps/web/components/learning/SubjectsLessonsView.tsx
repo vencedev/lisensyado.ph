@@ -443,14 +443,10 @@ export function SubjectsLessonsView({
         <div className="grid grid-cols-1 items-start gap-5">
           <article
             ref={lessonCardRef}
-            style={{
-              backgroundColor: theme.sidebar,
-              borderColor: theme.border,
-              boxShadow: theme.shadow,
-            }}
-            className="min-w-0 rounded-[24px] border p-6 space-y-4"
+            style={{ borderColor: theme.border }}
+            className="min-w-0 space-y-3 rounded-none border-0 bg-transparent p-0 shadow-none sm:space-y-4 sm:rounded-[24px] sm:border sm:bg-[var(--bg-surface)] sm:p-6 sm:shadow-[var(--shadow-panel)]"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
               <div>
                 <span className="text-xs font-bold text-accent">
                   {activeLesson.subjectCode}
@@ -460,7 +456,7 @@ export function SubjectsLessonsView({
                       ? " · Free Preview"
                       : " · Subscription"}
                 </span>
-                <h3 className="mt-1 text-xl font-extrabold text-ink">
+                <h3 className="mt-1 text-lg font-extrabold text-ink sm:text-xl">
                   <MathText text={activeLesson.title} />
                 </h3>
                 <p className="mt-1 text-xs text-ink-secondary">
@@ -484,7 +480,7 @@ export function SubjectsLessonsView({
 
             {activeLesson.bodyMarkdown ? (
               <div
-                className="rounded-2xl p-4 text-sm leading-relaxed text-ink"
+                className="rounded-2xl p-3 text-sm leading-relaxed text-ink sm:p-4"
                 style={{
                   backgroundColor: theme.surfaceSoft,
                   border: `1px solid ${theme.border}`,

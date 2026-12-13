@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -18,6 +19,24 @@ type LessonBlock = Record<string, unknown> & {
   type: string;
 };
 
+type ViewerPoint = { x: number; y: number };
+type ViewerPointer = [number, ViewerPoint];
+type ViewerGesture =
+  | {
+      kind: "pan";
+      pointerId: number;
+      startX: number;
+      startY: number;
+      startPan: ViewerPoint;
+    }
+  | {
+      kind: "pinch";
+      pointerIds: [number, number];
+      startDistance: number;
+      startScale: number;
+      anchor: ViewerPoint;
+    };
+
 function ZoomableImageViewer({
   image,
   onClose,
@@ -27,9 +46,8 @@ function ZoomableImageViewer({
 }) {
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragRef = useRef<{ pointerId: number; x: number; y: number } | null>(
-    null,
-  );
+  const pointerPositionsRef = useRef(new Map<number, ViewerPoint>());
+  const gestureRef = useRef<ViewerGesture | null>(null);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -39,13 +57,143 @@ function ZoomableImageViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  function clampScale(nextScale: number) {
+    return Math.min(8, Math.max(0.5, nextScale));
+  }
+
   function changeScale(nextScale: number) {
-    setScale(Math.min(8, Math.max(0.5, nextScale)));
+    setScale(clampScale(nextScale));
   }
 
   function resetView() {
     setScale(1);
     setPan({ x: 0, y: 0 });
+    pointerPositionsRef.current.clear();
+    gestureRef.current = null;
+  }
+
+  function beginPan(pointerId: number, point: ViewerPoint) {
+    gestureRef.current = {
+      kind: "pan",
+      pointerId,
+      startX: point.x,
+      startY: point.y,
+      startPan: pan,
+    };
+  }
+
+  function beginPinch(
+    first: ViewerPointer,
+    second: ViewerPointer,
+    element: HTMLDivElement,
+  ) {
+    const bounds = element.getBoundingClientRect();
+    const midpoint = {
+      x: (first[1].x + second[1].x) / 2,
+      y: (first[1].y + second[1].y) / 2,
+    };
+    const distance = Math.hypot(
+      first[1].x - second[1].x,
+      first[1].y - second[1].y,
+    );
+
+    gestureRef.current = {
+      kind: "pinch",
+      pointerIds: [first[0], second[0]],
+      startDistance: Math.max(distance, 1),
+      startScale: scale,
+      anchor: {
+        x: (midpoint.x - bounds.left - bounds.width / 2 - pan.x) / scale,
+        y: (midpoint.y - bounds.top - bounds.height / 2 - pan.y) / scale,
+      },
+    };
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+
+    const point = { x: event.clientX, y: event.clientY };
+    const pointers = pointerPositionsRef.current;
+    pointers.set(event.pointerId, point);
+
+    if (pointers.size === 1) {
+      beginPan(event.pointerId, point);
+      return;
+    }
+
+    const [first, second] = Array.from(pointers.entries()).slice(0, 2);
+    if (first && second) beginPinch(first, second, event.currentTarget);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const pointers = pointerPositionsRef.current;
+    if (!pointers.has(event.pointerId)) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+
+    if (gesture.kind === "pan") {
+      if (gesture.pointerId !== event.pointerId) return;
+      setPan({
+        x: gesture.startPan.x + event.clientX - gesture.startX,
+        y: gesture.startPan.y + event.clientY - gesture.startY,
+      });
+      return;
+    }
+
+    if (!gesture.pointerIds.includes(event.pointerId)) return;
+    const first = pointers.get(gesture.pointerIds[0]);
+    const second = pointers.get(gesture.pointerIds[1]);
+    if (!first || !second) return;
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const midpoint = {
+      x: (first.x + second.x) / 2,
+      y: (first.y + second.y) / 2,
+    };
+    const distance = Math.hypot(first.x - second.x, first.y - second.y);
+    const nextScale = clampScale(
+      gesture.startScale * (distance / gesture.startDistance),
+    );
+
+    setScale(nextScale);
+    setPan({
+      x:
+        midpoint.x -
+        bounds.left -
+        bounds.width / 2 -
+        gesture.anchor.x * nextScale,
+      y:
+        midpoint.y -
+        bounds.top -
+        bounds.height / 2 -
+        gesture.anchor.y * nextScale,
+    });
+  }
+
+  function handlePointerEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    const pointers = pointerPositionsRef.current;
+    const gesture = gestureRef.current;
+    pointers.delete(event.pointerId);
+
+    if (
+      !gesture ||
+      (gesture.kind === "pan" && gesture.pointerId !== event.pointerId) ||
+      (gesture.kind === "pinch" && !gesture.pointerIds.includes(event.pointerId))
+    ) {
+      return;
+    }
+
+    const remaining = Array.from(pointers.entries()).slice(0, 2);
+    if (remaining.length >= 2) {
+      beginPinch(remaining[0]!, remaining[1]!, event.currentTarget);
+    } else if (remaining.length === 1) {
+      beginPan(remaining[0]![0], remaining[0]![1]);
+    } else {
+      gestureRef.current = null;
+    }
   }
 
   return (
@@ -98,38 +246,18 @@ function ZoomableImageViewer({
           event.preventDefault();
           changeScale(scale * (event.deltaY > 0 ? 0.9 : 1.1));
         }}
-        onPointerDown={(event) => {
-          dragRef.current = {
-            pointerId: event.pointerId,
-            x: event.clientX - pan.x,
-            y: event.clientY - pan.y,
-          };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) {
-            return;
-          }
-          setPan({
-            x: event.clientX - dragRef.current.x,
-            y: event.clientY - dragRef.current.y,
-          });
-        }}
-        onPointerUp={(event) => {
-          if (dragRef.current?.pointerId === event.pointerId) {
-            dragRef.current = null;
-          }
-        }}
-        onPointerCancel={() => {
-          dragRef.current = null;
-        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
       >
         {image.srcDoc ? (
           <iframe
             title={image.alt}
             sandbox=""
             srcDoc={image.srcDoc}
-            className="h-[calc(100vh-6rem)] w-[calc(100vw-2rem)] border-0 bg-white"
+            className="pointer-events-none h-[calc(100vh-6rem)] w-[calc(100vw-2rem)] border-0 bg-white"
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
               transformOrigin: "center",
@@ -477,7 +605,7 @@ export function EmbeddedLessonReader({
           <h2
             {...common}
             key={id || index}
-            className={`${common.className} scroll-mt-28 mt-8 border-b border-[var(--border-subtle)] pb-3 text-2xl font-extrabold tracking-tight text-ink first:mt-0`}
+            className={`${common.className} scroll-mt-28 mt-6 border-b border-[var(--border-subtle)] pb-2 text-lg leading-6 font-extrabold tracking-tight text-ink first:mt-0 sm:mt-8 sm:pb-3 sm:text-2xl sm:leading-7`}
           >
             {typeof block.text === "string" ? (
               <MathText
@@ -495,7 +623,7 @@ export function EmbeddedLessonReader({
           <p
             {...common}
             key={id || index}
-            className={`${common.className} mt-4 leading-7 text-ink-secondary`}
+            className={`${common.className} mt-4 text-sm leading-5 text-ink-secondary sm:text-base sm:leading-7`}
           >
             {typeof block.text === "string" ? (
               <MathText
@@ -513,7 +641,7 @@ export function EmbeddedLessonReader({
           <div
             {...common}
             key={id || index}
-            className={`${common.className} my-4 rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 px-5 py-4`}
+            className={`${common.className} my-3 rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 px-4 py-3 text-sm leading-5 sm:my-4 sm:px-5 sm:py-4 sm:text-base sm:leading-7`}
           >
             {typeof block.ordered === "boolean" && block.ordered ? (
               <ol className="ml-5 list-decimal space-y-2">
@@ -547,7 +675,7 @@ export function EmbeddedLessonReader({
           <div
             {...common}
             key={id || index}
-            className={`${common.className} my-5 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-5 text-center`}
+            className={`${common.className} my-4 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-4 text-center text-sm sm:my-5 sm:px-4 sm:py-5 sm:text-base`}
           >
             {typeof block.latex === "string" ? (
               <MathText
@@ -572,7 +700,7 @@ export function EmbeddedLessonReader({
           <aside
             {...common}
             key={id || index}
-            className={`${common.className} my-5 rounded-r-xl border-l-4 border-accent bg-surface-soft px-5 py-4 text-ink-secondary`}
+            className={`${common.className} my-4 rounded-r-xl border-l-4 border-accent bg-surface-soft px-4 py-3 text-sm leading-5 text-ink-secondary sm:my-5 sm:px-5 sm:py-4 sm:text-base sm:leading-7`}
           >
             {typeof block.text === "string" ? (
               <MathText
@@ -771,7 +899,7 @@ export function EmbeddedLessonReader({
         return (
           <div {...common} key={id || index} className="my-5 grid grid-cols-1 gap-3 md:grid-cols-2">
             {(Array.isArray(block.columns) ? block.columns : []).map((column, columnIndex) => (
-              <div key={`${typeof block.id === "string" ? block.id : "columns"}-${columnIndex}`} className="rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 p-4 text-ink-secondary">
+              <div key={`${typeof block.id === "string" ? block.id : "columns"}-${columnIndex}`} className="rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 p-4 text-sm leading-5 text-ink-secondary sm:text-base sm:leading-7">
                 {typeof column === "string" ? (
                   <MathText text={column} />
                 ) : (
@@ -1180,7 +1308,7 @@ export function EmbeddedLessonReader({
           onContextMenu={preventLessonContextMenu}
           onDragStart={preventLessonCopy}
           onKeyDown={preventLessonKeyboardCopy}
-          className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-white p-4 sm:p-5"
         >
           {visibleBlocks.map((block, index) => (
             <Fragment
