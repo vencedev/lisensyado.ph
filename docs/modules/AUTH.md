@@ -34,12 +34,18 @@ Dependencies are through public module interfaces, not private repositories/enti
   including its time-limited avatar URL.
 - Registration responses use `AuthUserDto`. Password and Google sign-in return
   either the authenticated profile or a persisted in-app approval request.
-- Only one active session is retained per User. A sign-in while another session
-  is active creates a pending request and does not grant the new device access.
+- By default, new sign-ins are limited to one active session per User. An
+  Admin can enable multi-device login for selected Users. When enabled, future
+  sign-ins create independent sessions without replacing existing sessions.
+  Disabling it only
+  affects future sign-ins and does not revoke sessions that are already active.
+  `PATCH /admin/users/multi-device-login` updates the setting for selected
+  Users. With the setting disabled, a sign-in while one or more sessions are
+  active creates a pending request and does not grant the new device access.
   The existing authenticated device polls for requests, including after
-  reconnecting. Approving revokes the active session; the requesting device
-  receives its session when it claims the approval. Denying preserves the
-  active session.
+  reconnecting. Approving revokes all current sessions; the requesting device
+  receives its session when it claims the approval. Denying preserves current
+  sessions.
   Unanswered requests expire after 24 hours. An approved request remains
   claimable when the requesting device reconnects, and the requester receives a
   session only when it confirms the approval. If the existing device is lost or

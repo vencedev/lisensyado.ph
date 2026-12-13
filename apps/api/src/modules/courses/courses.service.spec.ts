@@ -1,8 +1,294 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
-import { CoursesService } from './courses.service.js';
+import { ROLES_KEY, RolesGuard } from '../auth/roles.guard.js';
+import { CoursesController } from './courses.controller.js';
+import { buildSubjectTree, CoursesService } from './courses.service.js';
+
+function createSubjectDb(selectResults: unknown[][]) {
+  let selectCall = 0;
+  const db = {
+    transaction: (callback: (tx: typeof db) => Promise<unknown>) =>
+      callback(db),
+    select: () => {
+      const result = selectResults[selectCall++] ?? [];
+      const builder = {
+        from: () => builder,
+        where: () => builder,
+        for: () => builder,
+        limit: () => Promise.resolve(result),
+        orderBy: () => Promise.resolve(result),
+      };
+      return builder;
+    },
+    insert: () => ({
+      values: (values: Record<string, unknown>) => ({
+        onConflictDoNothing: () => ({
+          returning: () =>
+            Promise.resolve(
+              selectResults[selectCall++] ?? [{ id: 's1', ...values }],
+            ),
+        }),
+      }),
+    }),
+  };
+  return db;
+}
+
+function createUpdateSubjectDb(selectResults: unknown[][]) {
+  let selectCall = 0;
+  const db = {
+    transaction: (callback: (tx: typeof db) => Promise<unknown>) =>
+      callback(db),
+    select: () => {
+      const result = selectResults[selectCall++] ?? [];
+      const builder = {
+        from: () => builder,
+        where: () => builder,
+        for: () => builder,
+        limit: () => Promise.resolve(result),
+      };
+      return builder;
+    },
+    update: () => ({
+      set: (values: Record<string, unknown>) => ({
+        where: () => ({
+          returning: () =>
+            Promise.resolve([
+              {
+                id: 's1',
+                programId: 'p1',
+                parentId: null,
+                sortOrder: 0,
+                ...values,
+              },
+            ]),
+        }),
+      }),
+    }),
+  };
+  return db;
+}
 
 describe('CoursesService', () => {
+  it('creates a Subject with normalized code and appended sort order', async () => {
+    const fakeDb = createSubjectDb([
+      [{ id: 'p1' }],
+      [{ sortOrder: 0 }, { sortOrder: 2 }],
+    ]);
+    const service = new CoursesService(fakeDb as never, {} as never);
+
+    await expect(
+      service.createSubject('p1', {
+        code: ' sec2 ',
+        name: ' Advanced Structures ',
+        description: ' Structural engineering topics. ',
+      }),
+    ).resolves.toMatchObject({
+      id: 's1',
+      programId: 'p1',
+      code: 'SEC2',
+      name: 'Advanced Structures',
+      description: 'Structural engineering topics.',
+      sortOrder: 3,
+    });
+  });
+
+  it('rejects duplicate Subject codes and unknown Programs', async () => {
+    const fakeDb = createSubjectDb([
+      [{ id: 'p1' }],
+      [{ sortOrder: 0 }],
+      [],
+      [],
+    ]);
+    const service = new CoursesService(fakeDb as never, {} as never);
+
+    await expect(
+      service.createSubject('p1', {
+        code: 'SEC',
+        name: 'Structures',
+        description: 'Structural topics.',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.createSubject('missing-program', {
+        code: 'SEC',
+        name: 'Structures',
+        description: 'Structural topics.',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('creates a child Topic only under a parent in the same Program', async () => {
+    const fakeDb = createSubjectDb([
+      [{ id: 'p1' }],
+      [{ id: 'parent-1' }],
+      [{ sortOrder: 0 }],
+    ]);
+    const service = new CoursesService(fakeDb as never, {} as never);
+
+    await expect(
+      service.createSubject('p1', {
+        parentId: 'parent-1',
+        code: 'SEC-1',
+        name: 'Beam Design',
+        description: 'Child Topic',
+      }),
+    ).resolves.toMatchObject({
+      parentId: 'parent-1',
+      code: 'SEC-1',
+    });
+
+    const invalidParentDb = createSubjectDb([[{ id: 'p1' }], []]);
+    const invalidParentService = new CoursesService(
+      invalidParentDb as never,
+      {} as never,
+    );
+    await expect(
+      invalidParentService.createSubject('p1', {
+        parentId: 'other-program-topic',
+        code: 'SEC-2',
+        name: 'Other',
+        description: 'Invalid parent',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('updates Topic details and rejects duplicate codes', async () => {
+    const fakeDb = createUpdateSubjectDb([
+      [{ id: 'p1' }],
+      [{ id: 's1' }],
+      [],
+    ]);
+    const service = new CoursesService(fakeDb as never, {} as never);
+
+    await expect(
+      service.updateSubject('p1', 's1', {
+        code: ' sec2 ',
+        name: ' Advanced Structures ',
+        description: ' Structural engineering topics. ',
+      }),
+    ).resolves.toMatchObject({
+      id: 's1',
+      programId: 'p1',
+      code: 'SEC2',
+      name: 'Advanced Structures',
+      description: 'Structural engineering topics.',
+    });
+
+    const duplicateCodeDb = createUpdateSubjectDb([
+      [{ id: 'p1' }],
+      [{ id: 's1' }],
+      [{ id: 's2' }],
+    ]);
+    const duplicateCodeService = new CoursesService(
+      duplicateCodeDb as never,
+      {} as never,
+    );
+    await expect(
+      duplicateCodeService.updateSubject('p1', 's1', {
+        code: 'SEC2',
+        name: 'Advanced Structures',
+        description: 'Structural engineering topics.',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('builds a tree from nested Subject parent IDs', () => {
+    const tree = buildSubjectTree([
+      {
+        id: 'root',
+        parentId: null,
+        code: 'CE',
+        name: 'Civil Engineering',
+        description: '',
+        sortOrder: 0,
+      },
+      {
+        id: 'child',
+        parentId: 'root',
+        code: 'STR',
+        name: 'Structures',
+        description: '',
+        sortOrder: 1,
+      },
+      {
+        id: 'leaf',
+        parentId: 'child',
+        code: 'BEAM',
+        name: 'Beam Design',
+        description: '',
+        sortOrder: 2,
+      },
+    ]);
+
+    expect(tree).toMatchObject([
+      {
+        id: 'root',
+        children: [{ id: 'child', children: [{ id: 'leaf', children: [] }] }],
+      },
+    ]);
+  });
+
+  it('prevents deletion when a Subject still has child Topics', async () => {
+    const makeTransaction = (hasChild: boolean) => {
+      const builder = {
+        from: () => builder,
+        where: () => builder,
+        limit: () =>
+          Promise.resolve(hasChild ? [{ id: 'child-topic' }] : []),
+      };
+      return { select: () => builder };
+    };
+    const service = new CoursesService(null, {} as never);
+
+    await expect(
+      service.assertSubjectHasNoChildren(
+        makeTransaction(false) as never,
+        'program-1',
+        'subject-1',
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertSubjectHasNoChildren(
+        makeTransaction(true) as never,
+        'program-1',
+        'subject-1',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('restricts Subject creation and updates to Admins', () => {
+    const guard = new RolesGuard(new Reflector());
+    const createContext = {
+      getHandler: () => CoursesController.prototype.createSubject,
+      getClass: () => CoursesController,
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { role: 'instructor' } }),
+      }),
+    } as never;
+    const updateContext = {
+      getHandler: () => CoursesController.prototype.updateSubject,
+      getClass: () => CoursesController,
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { role: 'instructor' } }),
+      }),
+    } as never;
+
+    expect(
+      new Reflector().get<string[]>(ROLES_KEY, CoursesController.prototype.createSubject),
+    ).toEqual(['admin']);
+    expect(
+      new Reflector().get<string[]>(ROLES_KEY, CoursesController.prototype.updateSubject),
+    ).toEqual(['admin']);
+    expect(() => guard.canActivate(createContext)).toThrow(ForbiddenException);
+    expect(() => guard.canActivate(updateContext)).toThrow(ForbiddenException);
+  });
+
   it('throws NotFoundException when registering for an unknown program', async () => {
     const fakeDb = {
       select: () => ({

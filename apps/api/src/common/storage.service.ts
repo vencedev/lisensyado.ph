@@ -98,4 +98,34 @@ export class StorageService {
     const { client, bucket } = this.requireCfg();
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }
+
+  async putTextObject(
+    key: string,
+    text: string,
+    contentType = 'application/json',
+  ): Promise<void> {
+    const { client, bucket } = this.requireCfg();
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: text,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async getTextObject(key: string): Promise<string> {
+    const { client, bucket } = this.requireCfg();
+    const result = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+    );
+    if (!result.Body) {
+      throw new ServiceUnavailableException('Object storage returned no content');
+    }
+    if ('transformToString' in result.Body) {
+      return result.Body.transformToString();
+    }
+    throw new ServiceUnavailableException('Object storage returned unreadable content');
+  }
 }

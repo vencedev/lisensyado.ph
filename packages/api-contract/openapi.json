@@ -640,6 +640,193 @@
         ]
       }
     },
+    "/admin/program-change-requests": {
+      "get": {
+        "operationId": "AdminController_listProgramChangeRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramChangeRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/program-change-requests/{requestId}/approve": {
+      "post": {
+        "operationId": "AdminController_approveProgramChangeRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramChangeRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/program-change-requests/{requestId}/reject": {
+      "post": {
+        "operationId": "AdminController_rejectProgramChangeRequest",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectProgramChangeRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramChangeRequestDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/multi-device-login": {
+      "patch": {
+        "operationId": "AdminController_updateMultipleSessionLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMultipleSessionLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUserDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/programs/{programId}/subjects/{subjectId}": {
+      "delete": {
+        "operationId": "AdminController_deleteTopic",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subjectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "Topic contains content or child Topics and cannot be deleted"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/users/{userId}/role": {
       "patch": {
         "operationId": "AdminController_updateUserRole",
@@ -947,6 +1134,138 @@
         "tags": [
           "programs"
         ]
+      },
+      "post": {
+        "operationId": "CoursesController_createProgram",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProgramDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ]
+      }
+    },
+    "/programs/{programId}/subjects": {
+      "post": {
+        "operationId": "CoursesController_createSubject",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSubjectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ]
+      }
+    },
+    "/programs/{programId}/subjects/{subjectId}": {
+      "patch": {
+        "operationId": "CoursesController_updateSubject",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subjectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSubjectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ]
       }
     },
     "/programs/registrations": {
@@ -997,6 +1316,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProgramRegistrationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ]
+      }
+    },
+    "/programs/change-requests/me": {
+      "get": {
+        "operationId": "CoursesController_listMyProgramChangeRequests",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramChangeRequestDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ]
+      }
+    },
+    "/programs/change-requests": {
+      "post": {
+        "operationId": "CoursesController_requestProgramChange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestProgramChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramChangeRequestDto"
                 }
               }
             }
@@ -1099,6 +1483,196 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/lessons/{lessonId}/document": {
+      "get": {
+        "operationId": "LearningController_getLessonDocument",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/lessons/{lessonId}/annotations": {
+      "get": {
+        "operationId": "LearningController_listAnnotations",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      },
+      "post": {
+        "operationId": "LearningController_createAnnotation",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLessonAnnotationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/annotations/{annotationId}": {
+      "delete": {
+        "operationId": "LearningController_deleteAnnotation",
+        "parameters": [
+          {
+            "name": "annotationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/programs/{programId}/search": {
+      "get": {
+        "operationId": "LearningController_searchProgramDocuments",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
                 }
               }
             }
@@ -1346,6 +1920,148 @@
         ]
       }
     },
+    "/content/lessons/{lessonId}": {
+      "patch": {
+        "operationId": "ContentController_updateLesson",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLessonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ]
+      },
+      "delete": {
+        "operationId": "ContentController_deleteLesson",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/embedded-document": {
+      "get": {
+        "operationId": "ContentController_getEmbeddedLessonDocument",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ]
+      },
+      "post": {
+        "operationId": "ContentController_importEmbeddedLessonDocument",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEmbeddedLessonDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddedLessonDocumentImportDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ]
+      }
+    },
     "/content/lessons/{lessonId}/material-upload-url": {
       "post": {
         "operationId": "ContentController_createLessonMaterialUploadUrl",
@@ -1487,34 +2203,6 @@
         "parameters": [
           {
             "name": "materialId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "content"
-        ]
-      }
-    },
-    "/content/lessons/{lessonId}": {
-      "delete": {
-        "operationId": "ContentController_deleteLesson",
-        "parameters": [
-          {
-            "name": "lessonId",
             "required": true,
             "in": "path",
             "schema": {
@@ -2548,6 +3236,9 @@
           "role": {
             "type": "string"
           },
+          "allowMultipleSessions": {
+            "type": "boolean"
+          },
           "targetExamDate": {
             "type": "string",
             "nullable": true
@@ -2559,7 +3250,106 @@
           "fullName",
           "nickname",
           "role",
+          "allowMultipleSessions",
           "targetExamDate"
+        ]
+      },
+      "ProgramChangeRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userFullName": {
+            "type": "string"
+          },
+          "userEmail": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currentProgramId": {
+            "type": "string"
+          },
+          "currentProgramCode": {
+            "type": "string"
+          },
+          "currentProgramName": {
+            "type": "string"
+          },
+          "requestedProgramId": {
+            "type": "string"
+          },
+          "requestedProgramCode": {
+            "type": "string"
+          },
+          "requestedProgramName": {
+            "type": "string"
+          },
+          "targetExamDate": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "rejectionReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "userFullName",
+          "userEmail",
+          "status",
+          "currentProgramId",
+          "currentProgramCode",
+          "currentProgramName",
+          "requestedProgramId",
+          "requestedProgramCode",
+          "requestedProgramName",
+          "targetExamDate",
+          "requestedAt",
+          "decidedAt",
+          "rejectionReason"
+        ]
+      },
+      "RejectProgramChangeRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "UpdateMultipleSessionLoginDto": {
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "allowMultipleSessions": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "userIds",
+          "allowMultipleSessions"
         ]
       },
       "UpdateUserRoleDto": {
@@ -2921,10 +3711,17 @@
           "id": {
             "type": "string"
           },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
           "code": {
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "description": {
             "type": "string"
           },
           "sortOrder": {
@@ -2933,8 +3730,10 @@
         },
         "required": [
           "id",
+          "parentId",
           "code",
           "name",
+          "description",
           "sortOrder"
         ]
       },
@@ -2968,6 +3767,77 @@
           "subjects"
         ]
       },
+      "CreateProgramDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "description"
+        ]
+      },
+      "CreateSubjectDto": {
+        "type": "object",
+        "properties": {
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "description"
+        ]
+      },
+      "UpdateSubjectDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "description"
+        ]
+      },
       "ProgramRegistrationDto": {
         "type": "object",
         "properties": {
@@ -2989,6 +3859,24 @@
           "code",
           "name",
           "registeredAt"
+        ]
+      },
+      "RequestProgramChangeDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetExamDate": {
+            "type": "string",
+            "example": "2027-04-20",
+            "format": "date"
+          }
+        },
+        "required": [
+          "programId",
+          "targetExamDate"
         ]
       },
       "RegisterProgramDto": {
@@ -3021,6 +3909,45 @@
         "required": [
           "programIds",
           "targetExamDate"
+        ]
+      },
+      "SubjectTreeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectTreeDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "parentId",
+          "code",
+          "name",
+          "description",
+          "sortOrder",
+          "children"
         ]
       },
       "LessonMaterialDto": {
@@ -3062,6 +3989,10 @@
           "id": {
             "type": "string"
           },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "subjectCode": {
             "type": "string"
           },
@@ -3093,6 +4024,7 @@
         },
         "required": [
           "id",
+          "subjectId",
           "subjectCode",
           "title",
           "summary",
@@ -3168,6 +4100,12 @@
       "LearningOverviewDto": {
         "type": "object",
         "properties": {
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectTreeDto"
+            }
+          },
           "lessons": {
             "type": "array",
             "items": {
@@ -3188,9 +4126,45 @@
           }
         },
         "required": [
+          "topics",
           "lessons",
           "practiceQuestions",
           "flashcards"
+        ]
+      },
+      "CreateLessonAnnotationDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "highlight",
+              "marker",
+              "bookmark",
+              "markdown-note"
+            ]
+          },
+          "blockId": {
+            "type": "string"
+          },
+          "startOffset": {
+            "type": "number"
+          },
+          "endOffset": {
+            "type": "number"
+          },
+          "selectedText": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ]
       },
       "CheckPracticeDto": {
@@ -3285,17 +4259,30 @@
           "id": {
             "type": "string"
           },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
           "code": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "number"
           }
         },
         "required": [
           "id",
+          "parentId",
           "code",
-          "name"
+          "name",
+          "description",
+          "sortOrder"
         ]
       },
       "AuthoringLessonDto": {
@@ -3497,6 +4484,54 @@
           "title",
           "summary",
           "bodyMarkdown"
+        ]
+      },
+      "UpdateLessonDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "bodyMarkdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "bodyMarkdown"
+        ]
+      },
+      "ImportEmbeddedLessonDocumentDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document"
+        ]
+      },
+      "EmbeddedLessonDocumentImportDto": {
+        "type": "object",
+        "properties": {
+          "objectKey": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "objectKey",
+          "warnings"
         ]
       },
       "LessonMaterialUploadRequestDto": {

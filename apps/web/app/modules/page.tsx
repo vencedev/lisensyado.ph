@@ -43,8 +43,10 @@ export default function ModulesPage() {
         {overview && (
           <SubjectsLessonsView
             lessons={overview.lessons}
+            topics={overview.topics}
             isPending={completeLesson.isPending}
             onComplete={(id) => completeLesson.mutate(id)}
+            programId={programId}
           />
         )}
       </div>

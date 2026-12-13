@@ -12,15 +12,19 @@ import {
   flashcardReviews,
   flashcards,
   lessonCompletions,
+  lessonAnnotations,
   lessons,
   subjects,
   studyCheckins,
 } from '../../db/schema.js';
 import { ContentService } from '../content/content.service.js';
 import { gradeAnswer } from '../content/grading.js';
+import { CoursesService } from '../courses/courses.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import type {
+  CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
+  LessonAnnotationDto,
   LearningOverviewDto,
   PracticeResultDto,
   StreakDto,
@@ -77,6 +81,7 @@ export class LearningService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly contentService: ContentService,
+    private readonly coursesService: CoursesService,
     private readonly paymentsService: PaymentsService,
   ) {}
 
@@ -92,9 +97,10 @@ export class LearningService {
     programId: string,
   ): Promise<LearningOverviewDto> {
     const db = this.requireDb();
-    const [entitled, lessons, questions, cards, completions, reviews] =
+    const [entitled, topics, lessons, questions, cards, completions, reviews] =
       await Promise.all([
         this.paymentsService.hasActiveEntitlement(userId, programId),
+        this.coursesService.listProgramTopicTree(programId),
         this.contentService.listProgramLessons(programId),
         this.contentService.listProgramQuestions(programId),
         this.contentService.listProgramFlashcards(programId),
@@ -118,6 +124,7 @@ export class LearningService {
       const unlocked = l.isFreePreview || entitled;
       return {
         id: l.id,
+        subjectId: l.subjectId,
         subjectCode: l.subjectCode,
         title: l.title,
         summary: l.summary,
@@ -132,6 +139,7 @@ export class LearningService {
     );
 
     return {
+      topics,
       lessons: lessonItems.map((lesson) => ({
         ...lesson,
         materials: materialsByLesson.get(lesson.id) ?? [],
@@ -227,6 +235,156 @@ export class LearningService {
         flashcardsReviewed: reviewedByUser.get(userId) ?? 0,
       })),
     };
+  }
+
+  async createAnnotation(
+    userId: string,
+    lessonId: string,
+    dto: CreateLessonAnnotationDto,
+  ): Promise<LessonAnnotationDto> {
+    const lesson = await this.contentService.findAccessibleLesson?.(
+      lessonId,
+      userId,
+    );
+    if (!lesson) {
+      throw new NotFoundException('Lesson not found');
+    }
+    if (
+      lesson.unlocked === false ||
+      (!lesson.isFreePreview &&
+        lesson.unlocked !== true &&
+        lesson.programId &&
+        !(await this.paymentsService.hasActiveEntitlement(
+          userId,
+          lesson.programId,
+        )))
+    ) {
+      throw new ForbiddenException('Active subscription required');
+    }
+    const [created] = await this.requireDb()
+      .insert(lessonAnnotations)
+      .values({
+        userId,
+        lessonId,
+        kind: dto.kind,
+        blockId: dto.blockId ?? null,
+        startOffset: dto.startOffset ?? null,
+        endOffset: dto.endOffset ?? null,
+        selectedText: dto.selectedText?.trim() || null,
+        markdown: dto.markdown ?? null,
+        color: dto.color ?? null,
+      })
+      .returning();
+    return {
+      id: created.id,
+      lessonId: created.lessonId,
+      kind: created.kind,
+      blockId: created.blockId,
+      startOffset: created.startOffset,
+      endOffset: created.endOffset,
+      selectedText: created.selectedText,
+      markdown: created.markdown,
+      color: created.color,
+      unavailable: created.unavailable,
+    };
+  }
+
+  async listAnnotations(
+    userId: string,
+    lessonId: string,
+  ): Promise<LessonAnnotationDto[]> {
+    const rows = await this.requireDb()
+      .select()
+      .from(lessonAnnotations)
+      .where(
+        and(
+          eq(lessonAnnotations.userId, userId),
+          eq(lessonAnnotations.lessonId, lessonId),
+        ),
+      );
+    return rows.map((row) => ({
+      id: row.id,
+      lessonId: row.lessonId,
+      kind: row.kind,
+      blockId: row.blockId,
+      startOffset: row.startOffset,
+      endOffset: row.endOffset,
+      selectedText: row.selectedText,
+      markdown: row.markdown,
+      color: row.color,
+      unavailable: row.unavailable,
+    }));
+  }
+
+  async deleteAnnotation(userId: string, annotationId: string): Promise<void> {
+    await this.requireDb()
+      .delete(lessonAnnotations)
+      .where(
+        and(
+          eq(lessonAnnotations.id, annotationId),
+          eq(lessonAnnotations.userId, userId),
+        ),
+      );
+  }
+
+  async getLessonDocument(
+    userId: string,
+    lessonId: string,
+  ): Promise<Record<string, unknown>> {
+    const lesson = await this.contentService.findAccessibleLesson(
+      lessonId,
+      userId,
+    );
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    if (
+      !lesson.isFreePreview &&
+      !(await this.paymentsService.hasActiveEntitlement(
+        userId,
+        lesson.programId,
+      ))
+    ) {
+      throw new ForbiddenException('Active subscription required');
+    }
+    return this.contentService.getEmbeddedLessonDocument(lessonId);
+  }
+
+  async searchProgramDocuments(
+    userId: string,
+    programId: string,
+    query: string,
+  ): Promise<Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }>> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const entitled = await this.paymentsService.hasActiveEntitlement(
+      userId,
+      programId,
+    );
+    const lessons = await this.contentService.listProgramLessons(programId);
+    const results: Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }> = [];
+    for (const lesson of lessons) {
+      if (!lesson.isFreePreview && !entitled) continue;
+      const document = await this.contentService.getEmbeddedLessonDocument(
+        lesson.id,
+      );
+      const blocks = Array.isArray(document.blocks) ? document.blocks : [];
+      for (const block of blocks) {
+        if (!block || typeof block !== 'object') continue;
+        const record = block as Record<string, unknown>;
+        const text = Object.values(record)
+          .filter((value) => typeof value === 'string')
+          .join(' ');
+        if (!text.toLowerCase().includes(trimmed.toLowerCase())) continue;
+        const index = text.toLowerCase().indexOf(trimmed.toLowerCase());
+        results.push({
+          lessonId: lesson.id,
+          title: lesson.title,
+          subjectCode: lesson.subjectCode,
+          blockId: typeof record.id === 'string' ? record.id : '',
+          excerpt: text.slice(Math.max(0, index - 50), index + trimmed.length + 80),
+        });
+      }
+    }
+    return results;
   }
 
   async completeLesson(userId: string, lessonId: string): Promise<void> {

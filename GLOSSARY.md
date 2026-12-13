@@ -17,8 +17,16 @@ A licensure discipline or board exam track that a **Reviewee** registers for and
 _Avoid_: Track, major, discipline
 
 **Subject**:
-A topic area within a **Program** (such as MSTE, HGE, or SEC in Civil Engineering) used to organize **Courses**, **Practice**, and **Formal Exam** breakdowns.
-_Avoid_: Category, module, topic
+A taxonomy node within a **Program** (such as MSTE, HGE, or SEC in Civil
+Engineering) used to organize learning and assessment content. A Subject may
+have a parent Subject and child Subjects; the user-facing name for a Subject
+node is **Topic**.
+_Avoid_: Category, module
+
+**Topic**:
+The user-facing name for a **Subject** in the Program hierarchy. A Topic may
+contain child Topics and lessons.
+_Avoid_: Category, module
 
 **Instructor**:
 A **User** who authors or teaches review content and courses.
@@ -56,3 +64,27 @@ _Avoid_: Screenshot, slip, attachment
 **Support Chat**:
 The in-app 1-on-1 message thread between a **Reviewee** and an **Admin** used for **Payment Proof** submission and billing or platform support.
 _Avoid_: Ticket, inbox, DM
+
+**Embedded Lesson Document**:
+A structured JSON document stored as a **Lesson** material and rendered in the Lisensyado reader.
+_Avoid_: PDF, document, lesson source
+
+**Lesson Annotation**:
+A private **Reviewee** highlight, marker, bookmark, or Markdown note attached to an **Embedded Lesson Document**.
+_Avoid_: Comment, feedback
+
+**Highlight**:
+A **Lesson Annotation** that selects a range of text in an **Embedded Lesson Document**.
+_Avoid_: Selection
+
+**Marker**:
+A **Lesson Annotation** that visually marks text or a block as significant.
+_Avoid_: Underline, callout
+
+**Bookmark**:
+A **Lesson Annotation** that identifies a block, heading, or selected passage for later navigation.
+_Avoid_: Saved page
+
+**Markdown Note**:
+A private Markdown-formatted **Lesson Annotation** attached to a block in an **Embedded Lesson Document**.
+_Avoid_: Comment, note file

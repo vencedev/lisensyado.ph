@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   UseGuards,
@@ -27,10 +28,13 @@ import {
   CreateFlashcardDto,
   CreateLessonDto,
   CreateQuestionDto,
+  EmbeddedLessonDocumentImportDto,
+  ImportEmbeddedLessonDocumentDto,
   LessonMaterialDto,
   LessonMaterialUploadRequestDto,
   LessonMaterialUploadUrlDto,
   ProgramAuthoringDto,
+  UpdateLessonDto,
 } from './content.dto.js';
 import { ContentService } from './content.service.js';
 
@@ -56,6 +60,33 @@ export class ContentController {
   @ApiCreatedResponse({ type: AuthoringLessonDto })
   createLesson(@Body() dto: CreateLessonDto): Promise<AuthoringLessonDto> {
     return this.contentService.createLesson(dto);
+  }
+
+  // route: PATCH /content/lessons/:lessonId -> SessionGuard + RolesGuard -> update lesson title, summary, and body -> 204
+  @Patch('lessons/:lessonId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  updateLesson(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: UpdateLessonDto,
+  ): Promise<void> {
+    return this.contentService.updateLesson(lessonId, dto);
+  }
+
+  @Get('lessons/:lessonId/embedded-document')
+  @ApiOkResponse({ type: Object })
+  getEmbeddedLessonDocument(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.contentService.getEmbeddedLessonDocument(lessonId);
+  }
+
+  @Post('lessons/:lessonId/embedded-document')
+  @ApiCreatedResponse({ type: EmbeddedLessonDocumentImportDto })
+  importEmbeddedLessonDocument(
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: ImportEmbeddedLessonDocumentDto,
+  ): Promise<EmbeddedLessonDocumentImportDto> {
+    return this.contentService.importEmbeddedLessonDocument(lessonId, dto);
   }
 
   @Post('lessons/:lessonId/material-upload-url')

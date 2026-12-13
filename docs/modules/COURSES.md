@@ -4,7 +4,8 @@
 
 ## Purpose and ownership
 
-**Program** (`Program → Subject → Course`) taxonomy, **Reviewee** program registrations, course publishing lifecycle, and enrollment rules.
+**Program** taxonomy (`Program → Subject hierarchy`), **Reviewee** program
+registrations, course publishing lifecycle, and enrollment rules.
 
 ## Proposed dependencies
 
@@ -14,6 +15,10 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Initial capabilities
 
+- Program-scoped root and child Subject creation for Admins, with unique
+  Subject codes and persisted descriptions.
+- Admin editing of Subject code, name, and description without changing its
+  Program, parent, or sort order.
 - course create/update/publish/archive
 - course listing and detail
 - enrollment lifecycle
@@ -26,9 +31,27 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Persistence and API
 
-- Database schema: **TBD**. Do not invent migrations or tables without a feature/data specification.
-- Public application interface: **TBD**.
-- HTTP endpoints and OpenAPI schemas: define per feature specification.
+- Subjects are scoped to a Program and uniquely identified by code within that
+  Program; their name, description, and optional same-Program parent are stored
+  durably. Existing Subjects remain roots.
+- `POST /programs/{programId}/subjects` creates a root Subject when `parentId`
+  is omitted, or a child Subject when `parentId` names a Subject in the same
+  Program. The operation is restricted to Admins.
+- `PATCH /programs/{programId}/subjects/{subjectId}` updates a Subject's code,
+  name, and description. The operation is restricted to Admins and preserves
+  its parent and sort order.
+- `GET /learning/programs/{programId}/overview` includes a recursive Topic
+  tree for Reviewee lesson navigation. Lessons remain attached to their
+  existing Subject.
+- Admins can delete a Topic only after its lessons, questions, and flashcards
+  have been removed and it has no child Topics; the delete checks and Subject
+  removal run in one transaction. Parent references do not cascade on delete.
+- The Admin content page presents Subjects as Topics and creates them from a
+  details dialog that collects the Subject code, title, and description. An
+  Add new card tile is available at the root and within each selected Topic;
+  root Topics are created from the root tile, and child Topics or lessons from
+  a selected Topic's tile.
+- HTTP endpoints and OpenAPI schemas are defined per feature specification.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy

@@ -5,15 +5,15 @@ import {
   ArrowLeftIcon,
   BadgeCheckIcon,
   BookOpenIcon,
-  LockIcon,
 } from "pulsoicon-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
-import { LessonMaterialPreview } from "@/components/learning/LessonMaterialPreview";
+import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import { THEMES } from "@/lib/theme";
 
 export type LessonViewItem = {
   id: string;
+  subjectId: string;
   subjectCode: string;
   title: string;
   summary: string;
@@ -30,35 +30,126 @@ export type LessonViewItem = {
   }>;
 };
 
+export type LessonTopicViewItem = {
+  id: string;
+  parentId: string | null;
+  code: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  children: LessonTopicViewItem[];
+};
+
+function findTopic(
+  topics: LessonTopicViewItem[],
+  topicId: string | null,
+): LessonTopicViewItem | null {
+  if (!topicId) return null;
+  const pending = [...topics];
+  while (pending.length > 0) {
+    const topic = pending.pop();
+    if (!topic) continue;
+    if (topic.id === topicId) return topic;
+    pending.push(...topic.children);
+  }
+  return null;
+}
+
+function findTopicPath(
+  topics: LessonTopicViewItem[],
+  topicId: string,
+): LessonTopicViewItem[] {
+  const pending = topics.map((topic) => ({ topic, path: [topic] }));
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+    if (current.topic.id === topicId) return current.path;
+    pending.push(
+      ...current.topic.children.map((topic) => ({
+        topic,
+        path: [...current.path, topic],
+      })),
+    );
+  }
+  return [];
+}
+
+function topicLessonIds(topic: LessonTopicViewItem): Set<string> {
+  const ids = new Set<string>();
+  const pending = [topic];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+    ids.add(current.id);
+    pending.push(...current.children);
+  }
+  return ids;
+}
+
+function buildFallbackTopics(lessons: LessonViewItem[]): LessonTopicViewItem[] {
+  const bySubject = new Map<string, LessonTopicViewItem>();
+  for (const lesson of lessons) {
+    const id = lesson.subjectId || lesson.subjectCode;
+    if (!bySubject.has(id)) {
+      bySubject.set(id, {
+        id,
+        parentId: null,
+        code: lesson.subjectCode,
+        name: lesson.subjectCode,
+        description: "",
+        sortOrder: bySubject.size,
+        children: [],
+      });
+    }
+  }
+  return Array.from(bySubject.values());
+}
+
 export function SubjectsLessonsView({
   lessons,
+  topics,
   isPending,
   onComplete,
   previewMode = false,
+  programId,
 }: {
   lessons: LessonViewItem[];
+  topics?: LessonTopicViewItem[];
   isPending: boolean;
   onComplete: (lessonId: string) => void;
   previewMode?: boolean;
+  programId?: string;
 }) {
   const theme = THEMES.light;
   const containerRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const lessonCardRef = useRef<HTMLDivElement>(null);
 
-  const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
 
-  const subjectCodes = Array.from(new Set(lessons.map((l) => l.subjectCode)));
-  const subjectLessons = selectedSubject
-    ? lessons.filter((l) => l.subjectCode === selectedSubject)
+  const topicRoots =
+    topics && topics.length > 0 ? topics : buildFallbackTopics(lessons);
+  const selectedTopic = findTopic(topicRoots, selectedTopicId);
+  const selectedPath = selectedTopic
+    ? findTopicPath(topicRoots, selectedTopic.id)
+    : [];
+  const visibleTopics = selectedTopic
+    ? selectedTopic.children
+    : topicRoots;
+  const topicLessons = selectedTopic
+    ? lessons.filter(
+        (lesson) =>
+          (lesson.subjectId || lesson.subjectCode) === selectedTopic.id,
+      )
     : [];
   const activeLesson =
-    subjectLessons.find((l) => l.id === selectedLessonId) ?? subjectLessons[0];
+    topicLessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+  const activeLessonId = activeLesson?.id;
 
   // Stage 1: Coverage cards entrance + animated progress bar fills.
   useEffect(() => {
-    if (selectedSubject !== null || subjectCodes.length === 0) return;
+    if (selectedTopicId !== null || visibleTopics.length === 0) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const ctx = gsap.context(() => {
       gsap.fromTo(
@@ -83,11 +174,11 @@ export function SubjectsLessonsView({
       });
     }, containerRef);
     return () => ctx.revert();
-  }, [selectedSubject, subjectCodes.length]);
+  }, [selectedTopicId, visibleTopics.length]);
 
   // Stage 2: Focused subject workspace transition.
   useEffect(() => {
-    if (selectedSubject === null || !workspaceRef.current) return;
+    if (selectedTopicId === null || !workspaceRef.current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     gsap.fromTo(
       workspaceRef.current,
@@ -101,11 +192,11 @@ export function SubjectsLessonsView({
         clearProps: "transform",
       },
     );
-  }, [selectedSubject]);
+  }, [selectedTopicId]);
 
   // Active lesson card settle.
   useEffect(() => {
-    if (!activeLesson || !lessonCardRef.current) return;
+    if (!activeLessonId || !lessonCardRef.current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     gsap.fromTo(
       lessonCardRef.current,
@@ -119,7 +210,7 @@ export function SubjectsLessonsView({
         clearProps: "transform",
       },
     );
-  }, [activeLesson?.id]);
+  }, [activeLessonId]);
 
   function onCardMove(e: MouseEvent<HTMLButtonElement>) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -148,15 +239,123 @@ export function SubjectsLessonsView({
     });
   }
 
-  if (lessons.length === 0) {
+  if (topicRoots.length === 0) {
     return (
       <p className="mt-6 text-sm text-ink-secondary">
-        No lessons published for this program yet.
+        No Topics or lessons have been published for this Program yet.
       </p>
     );
   }
 
-  if (selectedSubject === null) {
+  const topicCards = visibleTopics.map((topic) => {
+    const subtreeIds = topicLessonIds(topic);
+    const topicLessonsInTree = lessons.filter((lesson) =>
+      subtreeIds.has(lesson.subjectId || lesson.subjectCode),
+    );
+    const done = topicLessonsInTree.filter((lesson) => lesson.completed).length;
+    const pct =
+      topicLessonsInTree.length > 0
+        ? Math.round((done / topicLessonsInTree.length) * 100)
+        : 0;
+    return (
+      <button
+        key={topic.id}
+        type="button"
+        onClick={() => {
+          setSelectedTopicId(topic.id);
+          setSelectedLessonId(null);
+        }}
+        onMouseMove={onCardMove}
+        onMouseLeave={onCardLeave}
+        style={{
+          backgroundColor: theme.sidebar,
+          borderColor: theme.border,
+          boxShadow: theme.shadow,
+        }}
+        className="coverage-card rounded-[26px] border p-6 text-left flex flex-col justify-between gap-4 cursor-pointer will-change-transform"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="rounded-full px-3 py-1 text-xs font-extrabold"
+            style={{
+              backgroundColor: theme.surfaceSoft,
+              color: theme.accent,
+            }}
+          >
+            {topic.code}
+          </span>
+          <span className="text-xs font-bold text-ink-muted">
+            {topic.children.length} subtopics
+          </span>
+        </div>
+
+        <div>
+          <h3 className="text-base font-bold text-ink">{topic.name}</h3>
+          {topic.description && (
+            <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
+              <MathText text={topic.description} />
+            </p>
+          )}
+          <p className="mt-1 text-[11px] text-ink-muted">
+            {topicLessonsInTree.length} lesson
+            {topicLessonsInTree.length === 1 ? "" : "s"} in this branch
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex justify-between text-[11px] font-bold">
+            <span className="text-ink-muted">Completion</span>
+            <span className="text-accent">{pct}%</span>
+          </div>
+          <div
+            className="h-2 w-full rounded-full overflow-hidden"
+            style={{ backgroundColor: theme.surfaceSoft }}
+          >
+            <div
+              className="coverage-bar-fill h-full rounded-full"
+              style={{
+                width: `${pct}%`,
+                background:
+                  "linear-gradient(90deg, #3E5F44 0%, #5E936C 100%)",
+              }}
+            />
+          </div>
+        </div>
+      </button>
+    );
+  });
+
+  const lessonCards = topicLessons.map((lesson) => {
+    const isSelected = selectedLessonId === lesson.id;
+    return (
+      <button
+        key={lesson.id}
+        type="button"
+        aria-pressed={isSelected}
+        onClick={() => setSelectedLessonId(lesson.id)}
+        onMouseMove={onCardMove}
+        onMouseLeave={onCardLeave}
+        style={{
+          backgroundColor: isSelected ? theme.surfaceSoft : theme.sidebar,
+          borderColor: isSelected ? theme.accent : theme.border,
+          boxShadow: theme.shadow,
+        }}
+        className="coverage-card flex min-h-36 flex-col items-center justify-center gap-1 rounded-2xl border p-4 pt-8 text-center cursor-pointer will-change-transform"
+      >
+        <span className="text-[11px] font-bold text-accent">
+          {lesson.subjectCode}
+          {lesson.locked
+            ? " · LOCKED"
+            : lesson.isFreePreview
+              ? " · FREE PREVIEW"
+              : " · SUBSCRIPTION"}
+        </span>
+        <h3 className="text-base font-bold text-ink">{lesson.title}</h3>
+      </button>
+    );
+  });
+
+  if (selectedTopic === null) {
     return (
       <div ref={containerRef} className="mt-6 space-y-5">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -166,7 +365,7 @@ export function SubjectsLessonsView({
               style={{ color: theme.accentSoft }}
             >
               <BookOpenIcon size={14} />
-              <span>Subject Coverage • Guided Study</span>
+              <span>Topic Coverage • Guided Study</span>
             </p>
             <h2 className="mt-1 text-2xl font-bold tracking-tight">
               Subjects &amp; Lessons
@@ -175,74 +374,7 @@ export function SubjectsLessonsView({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {subjectCodes.map((code) => {
-            const list = lessons.filter((l) => l.subjectCode === code);
-            const done = list.filter((l) => l.completed).length;
-            const pct =
-              list.length > 0 ? Math.round((done / list.length) * 100) : 0;
-            return (
-              <button
-                key={code}
-                type="button"
-                onClick={() => {
-                  setSelectedSubject(code);
-                  setSelectedLessonId(list[0]?.id ?? null);
-                }}
-                onMouseMove={onCardMove}
-                onMouseLeave={onCardLeave}
-                style={{
-                  backgroundColor: theme.sidebar,
-                  borderColor: theme.border,
-                  boxShadow: theme.shadow,
-                }}
-                className="coverage-card rounded-[26px] border p-6 text-left flex flex-col justify-between gap-4 cursor-pointer will-change-transform"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="rounded-full px-3 py-1 text-xs font-extrabold"
-                    style={{
-                      backgroundColor: theme.surfaceSoft,
-                      color: theme.accent,
-                    }}
-                  >
-                    {code}
-                  </span>
-                  <span className="text-xs font-bold text-ink-muted">
-                    {done}/{list.length} lessons
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="text-base font-bold text-ink">
-                    {list[0]?.title ?? code}
-                  </h3>
-                  <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
-                    <MathText text={list[0]?.summary ?? ""} />
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-bold">
-                    <span className="text-ink-muted">Completion</span>
-                    <span className="text-accent">{pct}%</span>
-                  </div>
-                  <div
-                    className="h-2 w-full rounded-full overflow-hidden"
-                    style={{ backgroundColor: theme.surfaceSoft }}
-                  >
-                    <div
-                      className="coverage-bar-fill h-full rounded-full"
-                      style={{
-                        width: `${pct}%`,
-                        background:
-                          "linear-gradient(90deg, #3E5F44 0%, #5E936C 100%)",
-                      }}
-                    />
-                  </div>
-                </div>
-              </button>
-            );
-          })}
+          {topicCards}
         </div>
       </div>
     );
@@ -251,61 +383,64 @@ export function SubjectsLessonsView({
   return (
     <div ref={workspaceRef} className="mt-6 space-y-5">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <button
-          type="button"
-          onClick={() => setSelectedSubject(null)}
-          className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer"
-          style={{ borderColor: theme.border, color: theme.textSecondary }}
-        >
-          <ArrowLeftIcon size={14} />
-          <span>Back to Subjects</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeLesson) {
+                setSelectedLessonId(null);
+                return;
+              }
+              const parentId = selectedTopic.parentId;
+              setSelectedTopicId(parentId);
+              setSelectedLessonId(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+            style={{ borderColor: theme.border, color: theme.textSecondary }}
+          >
+            <ArrowLeftIcon size={14} />
+            <span>
+              {activeLesson
+                ? `Back to ${selectedTopic.name}`
+                : selectedTopic.parentId
+                  ? `Back to ${findTopic(topicRoots, selectedTopic.parentId)?.name ?? "parent Topic"}`
+                  : "Back to Topics"}
+            </span>
+          </button>
+          <nav aria-label="Topic breadcrumb" className="flex items-center gap-1">
+            {selectedPath.map((topic, index) => (
+              <span key={topic.id} className="flex items-center gap-1">
+                {index > 0 && (
+                  <span aria-hidden="true" className="text-ink-muted">
+                    /
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-current={index === selectedPath.length - 1 ? "page" : undefined}
+                  onClick={() => {
+                    setSelectedTopicId(topic.id);
+                    setSelectedLessonId(null);
+                  }}
+                  className="text-xs font-semibold text-ink-secondary hover:text-accent"
+                >
+                  {topic.name}
+                </button>
+              </span>
+            ))}
+          </nav>
+        </div>
         <span
           className="rounded-full px-3 py-1 text-xs font-extrabold"
           style={{ backgroundColor: theme.surfaceSoft, color: theme.accent }}
         >
-          {selectedSubject} • {subjectLessons.length} Lesson
-          {subjectLessons.length === 1 ? "" : "s"}
+          {selectedTopic.code} • {topicLessons.length} Lesson
+          {topicLessons.length === 1 ? "" : "s"}
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] items-start">
-        <div className="space-y-2">
-          {subjectLessons.map((lesson) => {
-            const active = activeLesson?.id === lesson.id;
-            return (
-              <button
-                key={lesson.id}
-                type="button"
-                onClick={() => setSelectedLessonId(lesson.id)}
-                style={{
-                  backgroundColor: active ? theme.surfaceSoft : theme.sidebar,
-                  borderColor: active ? theme.accent : theme.border,
-                }}
-                className="w-full rounded-2xl border p-3.5 text-left text-xs space-y-1 cursor-pointer transition"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 flex-1 font-bold text-ink truncate">
-                    <MathText text={lesson.title} />
-                  </span>
-                  {lesson.locked ? (
-                    <LockIcon size={13} className="shrink-0 text-ink-muted" />
-                  ) : lesson.completed ? (
-                    <BadgeCheckIcon
-                      size={14}
-                      className="shrink-0 text-accent"
-                    />
-                  ) : null}
-                </div>
-                <div className="text-[11px] text-ink-muted">
-                  {lesson.isFreePreview ? "Free Preview" : "Subscription"}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {activeLesson && (
+      {activeLesson ? (
+        <div className="grid grid-cols-1 items-start gap-5">
           <article
             ref={lessonCardRef}
             style={{
@@ -363,66 +498,28 @@ export function SubjectsLessonsView({
               </p>
             )}
 
-            {(activeLesson.materials ?? []).length > 0 && (
-              <section aria-label="Lesson materials" className="space-y-3">
-                <h4 className="text-sm font-bold text-ink">Lesson materials</h4>
-                <div className="grid grid-cols-1 gap-3">
-                  {(activeLesson.materials ?? []).map((material) => {
-                    const materialType = material.type;
-                    if (materialType === "video") {
-                      return (
-                        <div
-                          key={material.id}
-                          className="min-w-0 overflow-hidden rounded-2xl border p-3"
-                          style={{
-                            borderColor: theme.border,
-                            backgroundColor: theme.surfaceSoft,
-                          }}
-                        >
-                          <a
-                            href={material.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex min-h-14 items-center gap-2 text-sm font-semibold text-accent underline"
-                          >
-                            <span aria-hidden="true">▶</span>
-                            <span className="min-w-0 truncate">
-                              Watch: {material.title}
-                            </span>
-                          </a>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div
-                        key={material.id}
-                        className="min-w-0 overflow-hidden rounded-2xl border p-3"
-                        style={{
-                          borderColor: theme.border,
-                          backgroundColor: theme.surfaceSoft,
-                        }}
-                      >
-                        <LessonMaterialPreview
-                          material={{
-                            title: material.title,
-                            type: materialType,
-                            url: material.url,
-                          }}
-                          className="min-w-0"
-                          triggerClassName="rounded-lg px-2 py-3"
-                        >
-                          {material.title}
-                        </LessonMaterialPreview>
-                      </div>
-                    );
-                  })}
-                </div>
+            {!activeLesson.locked && programId && (
+              <section aria-label="Embedded lesson document" className="space-y-3">
+                <h4 className="text-sm font-bold text-ink">Lesson reader</h4>
+                <EmbeddedLessonReader
+                  lessonId={activeLesson.id}
+                  programId={programId}
+                  authoringPreview={previewMode}
+                />
               </section>
             )}
           </article>
-        )}
-      </div>
+        </div>
+      ) : topicCards.length + lessonCards.length > 0 ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {topicCards}
+          {lessonCards}
+        </div>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-4 text-sm text-ink-secondary">
+          No lessons or child Topics in this Topic yet.
+        </p>
+      )}
     </div>
   );
 }

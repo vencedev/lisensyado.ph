@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -8,7 +9,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
-import type { Database } from '../../db/index.js';
+import type { Database, DatabaseTransaction } from '../../db/index.js';
 import { StorageService } from '../../common/storage.service.js';
 import {
   flashcards,
@@ -26,10 +27,13 @@ import type {
   CreateFlashcardDto,
   CreateLessonDto,
   CreateQuestionDto,
+  EmbeddedLessonDocumentImportDto,
+  ImportEmbeddedLessonDocumentDto,
   LessonMaterialDto,
   LessonMaterialUploadRequestDto,
   LessonMaterialUploadUrlDto,
   ProgramAuthoringDto,
+  UpdateLessonDto,
 } from './content.dto.js';
 
 const MATERIAL_UPLOAD_POLICIES: Record<
@@ -83,13 +87,146 @@ export function normalizeLessonVideoUrl(videoUrl: string): string {
   return url.toString();
 }
 
+const SUPPORTED_EMBEDDED_BLOCK_TYPES = new Set([
+  'heading',
+  'paragraph',
+  'list',
+  'table',
+  'math',
+  'image',
+  'callout',
+  'code',
+  'video',
+  'columns',
+  'diagram',
+]);
+
+export function normalizeEmbeddedLessonDocument(input: unknown): {
+  document: Record<string, unknown>;
+  warnings: string[];
+} {
+  const serializedInput = JSON.stringify(input);
+  if (
+    serializedInput &&
+    Buffer.byteLength(serializedInput, 'utf8') > 5 * 1024 * 1024
+  ) {
+    throw new BadRequestException('Embedded lesson document exceeds the 5 MB limit');
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new BadRequestException('Embedded lesson document must be a JSON object');
+  }
+  const source = input as Record<string, unknown>;
+  const warnings: string[] = [];
+  const rawBlocks = Array.isArray(source.blocks) ? source.blocks : [];
+  if (!Array.isArray(source.blocks)) {
+    warnings.push('Missing blocks array; an empty document was created.');
+  }
+
+  const blocks = rawBlocks.flatMap((rawBlock, index) => {
+    if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) {
+      warnings.push(`Block ${index + 1} was ignored because it is not an object.`);
+      return [];
+    }
+    const block = rawBlock as Record<string, unknown>;
+    const type = typeof block.type === 'string' ? block.type : '';
+    if (!SUPPORTED_EMBEDDED_BLOCK_TYPES.has(type)) {
+      warnings.push(
+        `Block ${index + 1} type "${type || 'missing'}" is unsupported and was skipped.`,
+      );
+      return [];
+    }
+    if (type === 'diagram') {
+      const svg = typeof block.svg === 'string' ? block.svg.trim() : '';
+      if (!svg) {
+        const diagramId =
+          typeof block.diagramId === 'string' ? block.diagramId.trim() : '';
+        warnings.push(
+          diagramId
+            ? `Block ${index + 1} references diagramId "${diagramId}" but has no portable SVG; the diagram was skipped.`
+            : `Block ${index + 1} is a diagram without an SVG string and was skipped.`,
+        );
+        return [];
+      }
+      const unsafeSvg =
+        !/^<svg\b/i.test(svg) ||
+        /<\s*(script|iframe|object|embed|foreignObject)\b/i.test(svg) ||
+        /\s(on[a-z]+)\s*=|javascript\s*:|(?:href|src)\s*=\s*[\"']https?:/i.test(
+          svg,
+        );
+      if (unsafeSvg) {
+        warnings.push(
+          `Block ${index + 1} contains unsafe SVG and was skipped.`,
+        );
+        return [];
+      }
+    }
+    const allowedKeys: Record<string, Set<string>> = {
+      heading: new Set(['level', 'text']),
+      paragraph: new Set(['text']),
+      list: new Set(['ordered', 'items']),
+      table: new Set(['headers', 'rows']),
+      math: new Set(['latex', 'display']),
+      image: new Set([
+        'url',
+        'src',
+        'imageUrl',
+        'dataUrl',
+        'base64',
+        'alt',
+        'caption',
+      ]),
+      callout: new Set(['tone', 'text']),
+      code: new Set(['language', 'text']),
+      video: new Set(['url', 'title']),
+      columns: new Set(['columns']),
+      diagram: new Set(['svg', 'alt', 'caption']),
+    };
+    const normalized: Record<string, unknown> = {
+      id:
+        typeof block.id === 'string' && block.id.trim()
+          ? block.id.trim()
+          : randomUUID(),
+      type,
+    };
+    for (const [key, value] of Object.entries(block)) {
+      if (key === 'id' || key === 'type') continue;
+      if (!allowedKeys[type]?.has(key)) {
+        warnings.push(`Block ${index + 1} field "${key}" was ignored.`);
+        continue;
+      }
+      if (type === 'image' && ['src', 'imageUrl', 'dataUrl', 'base64'].includes(key)) {
+        if (typeof value !== 'string') continue;
+        if (key === 'base64') {
+          normalized.url = `data:image/png;base64,${value}`;
+        } else {
+          normalized.url = value;
+        }
+        continue;
+      }
+      normalized[key] = value;
+    }
+    return [normalized];
+  });
+
+  return {
+    document: {
+      version: 1,
+      title: typeof source.title === 'string' ? source.title : '',
+      blocks,
+    },
+    warnings,
+  };
+}
+
 export type LessonItem = {
   id: string;
+  subjectId: string;
   subjectCode: string;
   title: string;
   summary: string;
   bodyMarkdown: string;
   isFreePreview: boolean;
+  documentObjectKey: string | null;
 };
 
 export type PracticeQuestionItem = {
@@ -123,14 +260,42 @@ export class ContentService {
     return this.db;
   }
 
+  async assertSubjectHasNoContent(
+    tx: DatabaseTransaction,
+    subjectId: string,
+  ): Promise<void> {
+    const [lesson] = await tx
+      .select({ id: lessons.id })
+      .from(lessons)
+      .where(eq(lessons.subjectId, subjectId))
+      .limit(1);
+    const [question] = await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(eq(questions.subjectId, subjectId))
+      .limit(1);
+    const [flashcard] = await tx
+      .select({ id: flashcards.id })
+      .from(flashcards)
+      .where(eq(flashcards.subjectId, subjectId))
+      .limit(1);
+    if (lesson || question || flashcard) {
+      throw new ConflictException(
+        'Remove all lessons, questions, and flashcards before deleting this Topic',
+      );
+    }
+  }
+
   async listProgramLessons(programId: string): Promise<LessonItem[]> {
     return this.requireDb()
       .select({
         id: lessons.id,
+        subjectId: lessons.subjectId,
         subjectCode: subjects.code,
         title: lessons.title,
         summary: lessons.summary,
         bodyMarkdown: lessons.bodyMarkdown,
+        documentObjectKey: lessons.documentObjectKey,
         isFreePreview: lessons.isFreePreview,
       })
       .from(lessons)
@@ -234,8 +399,11 @@ export class ContentService {
         db
           .select({
             id: subjects.id,
+            parentId: subjects.parentId,
             code: subjects.code,
             name: subjects.name,
+            description: subjects.description,
+            sortOrder: subjects.sortOrder,
           })
           .from(subjects)
           .where(eq(subjects.programId, programId))
@@ -338,6 +506,92 @@ export class ContentService {
       sortOrder: created.sortOrder,
       materials: [],
     };
+  }
+
+  async updateLesson(lessonId: string, dto: UpdateLessonDto): Promise<void> {
+    const updated = await this.requireDb()
+      .update(lessons)
+      .set({
+        title: dto.title.trim(),
+        summary: dto.summary.trim(),
+        bodyMarkdown: dto.bodyMarkdown.trim(),
+      })
+      .where(eq(lessons.id, lessonId))
+      .returning({ id: lessons.id });
+
+    if (updated.length === 0) {
+      throw new NotFoundException('Lesson not found');
+    }
+  }
+
+  async importEmbeddedLessonDocument(
+    lessonId: string,
+    dto: ImportEmbeddedLessonDocumentDto,
+  ): Promise<EmbeddedLessonDocumentImportDto> {
+    const lesson = await this.requireDb()
+      .select({ id: lessons.id, documentObjectKey: lessons.documentObjectKey })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lesson[0]) throw new NotFoundException('Lesson not found');
+
+    const normalized = normalizeEmbeddedLessonDocument(dto.document);
+    const objectKey =
+      lesson[0].documentObjectKey ?? `lesson-documents/${lessonId}/${randomUUID()}.json`;
+    try {
+      await this.storage.putTextObject(
+        objectKey,
+        JSON.stringify(normalized.document),
+        'application/json',
+      );
+    } catch (error) {
+      throw new ServiceUnavailableException(
+        'Unable to store the embedded lesson document in object storage',
+      );
+    }
+    await this.requireDb()
+      .update(lessons)
+      .set({ documentObjectKey: objectKey })
+      .where(eq(lessons.id, lessonId));
+
+    return { objectKey, warnings: normalized.warnings };
+  }
+
+  async getEmbeddedLessonDocument(
+    lessonId: string,
+  ): Promise<Record<string, unknown>> {
+    const rows = await this.requireDb()
+      .select({ documentObjectKey: lessons.documentObjectKey })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!rows[0]?.documentObjectKey) {
+      throw new NotFoundException('Embedded lesson document not found');
+    }
+    const text = await this.storage.getTextObject(rows[0].documentObjectKey);
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new ServiceUnavailableException('Embedded lesson document is unreadable');
+    }
+  }
+
+  async findAccessibleLesson(
+    lessonId: string,
+    _userId?: string,
+  ): Promise<{ id: string; isFreePreview: boolean; programId: string; unlocked?: boolean } | null> {
+    const rows = await this.requireDb()
+      .select({
+        id: lessons.id,
+        isFreePreview: lessons.isFreePreview,
+        programId: subjects.programId,
+      })
+      .from(lessons)
+      .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!rows[0]) return null;
+    return rows[0];
   }
 
   async listLessonMaterials(

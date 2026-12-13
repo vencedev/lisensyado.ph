@@ -36,6 +36,9 @@ text remains plain text.
 ## Persistence and API
 
 - Lessons store authored Markdown and reference rows in `lesson_materials`.
+- Approved direction: Lessons use an **Embedded Lesson Document** imported as
+  structured JSON and stored in object storage. PDF, image, and video lesson
+  materials are not retained in the replacement reader.
 - Material files use the configured S3-compatible object storage and are
   uploaded with short-lived presigned URLs. PDFs are limited to 25 MiB;
   JPEG/PNG/WebP images are limited to 10 MiB. SVG and other active formats are
@@ -46,6 +49,15 @@ text remains plain text.
 - Content authoring and material upload routes are documented in the generated
   OpenAPI contract. The Admin Review Materials page previews lessons with the
   same `SubjectsLessonsView` used by Reviewees.
+- `PATCH /content/lessons/{lessonId}` updates only a lesson's title, summary,
+  and Markdown body in place. It preserves the Subject, free-preview setting,
+  attachments, and Embedded Lesson Document.
+- The authoring Subject list includes each Subject's `parentId` so Admin
+  navigation can show its child Topics and direct lessons. Content remains
+  attached to the Subject ID; Courses owns the hierarchy.
+- Admin/Instructor previews fetch Embedded Lesson Documents through the
+  role-protected Content API; Reviewee reads remain entitlement-checked through
+  the Learning API.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -62,7 +74,10 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 ## Open decisions
 
 - [x] Content schema and supported question types: Single-Choice MCQ and Numerical (with tolerance)
-- [x] Versioning and edit-after-publish policy: Immutable published versions (edits create a new version so **Formal Exam** snapshots remain intact)
+- [x] Lesson edit-after-publish policy: Admin edits update the existing lesson
+  title, summary, and Markdown body in place; this operation does not create a
+  lesson revision or change its Subject, free-preview setting, attachments, or
+  Embedded Lesson Document.
 - [x] Media storage/provider: S3-compatible object storage (Cloudflare R2 / local dev adapter) via presigned URLs
 - [ ] Review/approval workflow
 

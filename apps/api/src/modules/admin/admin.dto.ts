@@ -1,5 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsIn, Matches } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsUUID,
+  Matches,
+} from 'class-validator';
 import {
   EXAM_TYPES,
   type ExamType,
@@ -13,6 +23,20 @@ export class UpdateUserRoleDto {
   @ApiProperty({ enum: ASSIGNABLE_ROLES })
   @IsIn(ASSIGNABLE_ROLES)
   role!: AssignableRole;
+}
+
+export class UpdateMultipleSessionLoginDto {
+  @ApiProperty({ type: [String], format: 'uuid', maxItems: 100 })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  userIds!: string[];
+
+  @ApiProperty()
+  @IsBoolean()
+  allowMultipleSessions!: boolean;
 }
 
 export class AdminUserDto {
@@ -30,6 +54,9 @@ export class AdminUserDto {
 
   @ApiProperty()
   role!: string;
+
+  @ApiProperty()
+  allowMultipleSessions!: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   targetExamDate!: string | null;

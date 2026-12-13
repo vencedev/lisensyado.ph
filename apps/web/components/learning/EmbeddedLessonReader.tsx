@@ -1,0 +1,1243 @@
+"use client";
+
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  MathText,
+  type MathTextHighlight,
+} from "@/components/content/MathText";
+import { api } from "@/lib/api";
+
+type LessonBlock = Record<string, unknown> & {
+  id: string;
+  type: string;
+};
+
+function ZoomableImageViewer({
+  image,
+  onClose,
+}: {
+  image: { url: string; alt: string; srcDoc?: string };
+  onClose: () => void;
+}) {
+  const [scale, setScale] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{ pointerId: number; x: number; y: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  function changeScale(nextScale: number) {
+    setScale(Math.min(8, Math.max(0.5, nextScale)));
+  }
+
+  function resetView() {
+    setScale(1);
+    setPan({ x: 0, y: 0 });
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Maximized lesson image"
+      className="fixed inset-0 z-[100] overflow-hidden bg-slate-950"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/20 bg-slate-900/95 p-1.5 shadow-xl">
+        <button
+          type="button"
+          aria-label="Zoom out"
+          onClick={() => changeScale(scale / 1.25)}
+          className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-xl font-bold text-slate-950"
+        >
+          -
+        </button>
+        <button
+          type="button"
+          onClick={resetView}
+          className="h-9 min-w-16 rounded-lg border border-white/20 px-2 text-xs font-bold text-white"
+        >
+          {Math.round(scale * 100)}%
+        </button>
+        <button
+          type="button"
+          aria-label="Zoom in"
+          onClick={() => changeScale(scale * 1.25)}
+          className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-xl font-bold text-slate-950"
+        >
+          +
+        </button>
+      </div>
+      <button
+        type="button"
+        aria-label="Close maximized image"
+        onClick={onClose}
+        className="absolute right-4 top-4 z-20 rounded-lg bg-white px-3 py-2 text-sm font-bold text-slate-950 shadow"
+      >
+        Close
+      </button>
+
+      <div
+        className="flex h-full w-full touch-none items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing"
+        onWheel={(event) => {
+          event.preventDefault();
+          changeScale(scale * (event.deltaY > 0 ? 0.9 : 1.1));
+        }}
+        onPointerDown={(event) => {
+          dragRef.current = {
+            pointerId: event.pointerId,
+            x: event.clientX - pan.x,
+            y: event.clientY - pan.y,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) {
+            return;
+          }
+          setPan({
+            x: event.clientX - dragRef.current.x,
+            y: event.clientY - dragRef.current.y,
+          });
+        }}
+        onPointerUp={(event) => {
+          if (dragRef.current?.pointerId === event.pointerId) {
+            dragRef.current = null;
+          }
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+      >
+        {image.srcDoc ? (
+          <iframe
+            title={image.alt}
+            sandbox=""
+            srcDoc={image.srcDoc}
+            className="h-[calc(100vh-6rem)] w-[calc(100vw-2rem)] border-0 bg-white"
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+              transformOrigin: "center",
+            }}
+          />
+        ) : (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={image.url}
+            alt={image.alt}
+            draggable={false}
+            className="block max-h-[calc(100vh-6rem)] max-w-[calc(100vw-2rem)] select-none object-contain"
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+              transformOrigin: "center",
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+type LessonAnnotation = {
+  id: string;
+  kind: string;
+  blockId: string | null;
+  startOffset: number | null;
+  endOffset: number | null;
+  selectedText: string | null;
+  markdown: string | null;
+  color: string | null;
+  unavailable: boolean;
+};
+
+type TextSelectionAnchor = {
+  blockId: string;
+  startOffset: number;
+  endOffset: number;
+  selectedText: string;
+  top: number;
+  left: number;
+};
+
+function BlockText({ value }: { value: unknown }) {
+  return <>{typeof value === "string" ? value : ""}</>;
+}
+
+export function EmbeddedLessonReader({
+  lessonId,
+  programId,
+  initialDocument,
+  previewMode = false,
+  authoringPreview = false,
+}: {
+  lessonId: string;
+  programId: string;
+  initialDocument?: { title?: unknown; blocks?: unknown[] } | null;
+  previewMode?: boolean;
+  authoringPreview?: boolean;
+}) {
+  const [document, setDocument] = useState<{
+    title?: unknown;
+    blocks?: unknown[];
+  } | null>(
+    initialDocument ?? null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<
+    Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }>
+  >([]);
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [annotations, setAnnotations] = useState<LessonAnnotation[]>([]);
+  const [selectionAnchor, setSelectionAnchor] =
+    useState<TextSelectionAnchor | null>(null);
+  const [noteAnchor, setNoteAnchor] = useState<TextSelectionAnchor | null>(
+    null,
+  );
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [previewView, setPreviewView] = useState<"preview" | "json">("preview");
+  const [expandedImage, setExpandedImage] = useState<{
+    url: string;
+    alt: string;
+    srcDoc?: string;
+  } | null>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement>(null);
+  const contentsMenuRef = useRef<HTMLDetailsElement>(null);
+  const notesMenuRef = useRef<HTMLDetailsElement>(null);
+  const [previousLessonId, setPreviousLessonId] = useState(lessonId);
+  const protectStudyContent = !authoringPreview;
+
+  function preventLessonCopy(event: {
+    preventDefault: () => void;
+  }) {
+    if (!protectStudyContent) return;
+    event.preventDefault();
+    setSavedMessage("Copying lesson content is disabled.");
+  }
+
+  function preventLessonContextMenu(event: {
+    preventDefault: () => void;
+  }) {
+    if (!protectStudyContent) return;
+    event.preventDefault();
+  }
+
+  function preventLessonKeyboardCopy(event: {
+    ctrlKey: boolean;
+    metaKey: boolean;
+    key: string;
+    preventDefault: () => void;
+  }) {
+    if (!protectStudyContent) return;
+    const key = event.key.toLowerCase();
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      (key === "c" || key === "x" || key === "p" || key === "s")
+    ) {
+      event.preventDefault();
+      if (key === "c" || key === "x") {
+        setSavedMessage("Copying lesson content is disabled.");
+      }
+    }
+  }
+
+  if (previousLessonId !== lessonId) {
+    setPreviousLessonId(lessonId);
+    setSelectionAnchor(null);
+    setNoteAnchor(null);
+    setSelectedTopicId(null);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    if (initialDocument) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const params = { params: { path: { lessonId } } };
+    const documentRequest = authoringPreview
+      ? api.GET("/content/lessons/{lessonId}/embedded-document", params)
+      : api.GET("/learning/lessons/{lessonId}/document", params);
+    documentRequest
+      .then((result) => {
+        if (cancelled) return;
+        if (result.error) {
+          setError("Unable to load the embedded lesson document.");
+          return;
+        }
+        setDocument(result.data as { blocks?: unknown[] });
+      });
+    api
+      .GET("/learning/lessons/{lessonId}/annotations", {
+        params: { path: { lessonId } },
+      })
+      .then((result) => {
+        if (!cancelled && !result.error) {
+          setAnnotations((result.data ?? []) as typeof annotations);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lessonId, initialDocument, authoringPreview]);
+
+  function getTextSourceSegment(node: Node): HTMLElement | null {
+    const element =
+      node instanceof Element ? node : node.parentElement;
+    return element?.closest<HTMLElement>("[data-source-text]") ?? null;
+  }
+
+  function getOffsetWithinSegment(
+    segment: HTMLElement,
+    node: Node,
+    offset: number,
+  ) {
+    const range = window.document.createRange();
+    range.selectNodeContents(segment);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  }
+
+  function captureTextSelection() {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    const startSegment = getTextSourceSegment(range.startContainer);
+    const endSegment = getTextSourceSegment(range.endContainer);
+    const startBlock = startSegment?.closest<HTMLElement>("[data-block-id]");
+    const endBlock = endSegment?.closest<HTMLElement>("[data-block-id]");
+    if (
+      !startSegment ||
+      !endSegment ||
+      !startBlock ||
+      startBlock !== endBlock
+    ) {
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const sourceText = startBlock.dataset.blockText ?? "";
+    const sourceStart =
+      Number(startSegment.dataset.sourceStart) +
+      getOffsetWithinSegment(
+        startSegment,
+        range.startContainer,
+        range.startOffset,
+      );
+    const sourceEnd =
+      Number(endSegment.dataset.sourceStart) +
+      getOffsetWithinSegment(endSegment, range.endContainer, range.endOffset);
+    const selectedSource = sourceText.slice(sourceStart, sourceEnd);
+    const selectedText = selectedSource.trim();
+    if (!selectedText) {
+      setSelectionAnchor(null);
+      return;
+    }
+
+    const leadingWhitespace =
+      selectedSource.length - selectedSource.trimStart().length;
+    const startOffset = sourceStart + leadingWhitespace;
+    const rect = range.getBoundingClientRect();
+    setSelectedBlockId(startBlock.dataset.blockId ?? null);
+    setNoteAnchor(null);
+    setSelectionAnchor({
+      blockId: startBlock.dataset.blockId ?? "",
+      startOffset,
+      endOffset: startOffset + selectedText.length,
+      selectedText,
+      top: Math.max(8, rect.top - 52),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 250)),
+    });
+  }
+
+  async function saveAnnotation(
+    kind: "highlight" | "marker" | "bookmark" | "markdown-note",
+    anchor?: TextSelectionAnchor | null,
+  ) {
+    const textAnchor =
+      anchor ?? (kind === "markdown-note" ? noteAnchor : selectionAnchor);
+    const selectedText = textAnchor?.selectedText ?? "";
+    const blockId = textAnchor?.blockId ?? selectedBlockId;
+    if (!blockId) {
+      setSavedMessage("Select a lesson block first.");
+      return;
+    }
+    if ((kind === "highlight" || kind === "marker") && !textAnchor) {
+      setSavedMessage("Select text to highlight or mark.");
+      return;
+    }
+    if (kind === "markdown-note" && !note.trim()) {
+      setSavedMessage("Write a note first.");
+      return;
+    }
+    const result = await api.POST("/learning/lessons/{lessonId}/annotations", {
+      params: { path: { lessonId } },
+      body: {
+        kind,
+        blockId,
+        startOffset: textAnchor?.startOffset,
+        endOffset: textAnchor?.endOffset,
+        selectedText: selectedText || undefined,
+        markdown: kind === "markdown-note" ? note : undefined,
+        color:
+          kind === "highlight" || kind === "marker" ? "yellow" : undefined,
+      },
+    });
+    setSavedMessage(result.error ? "Unable to save annotation." : "Annotation saved.");
+    if (!result.error) {
+      const listed = await api.GET("/learning/lessons/{lessonId}/annotations", {
+        params: { path: { lessonId } },
+      });
+      if (!listed.error) {
+        setAnnotations((listed.data ?? []) as LessonAnnotation[]);
+      }
+      if (kind === "highlight" || kind === "marker") {
+        setSelectionAnchor(null);
+        window.getSelection()?.removeAllRanges();
+      }
+      if (kind === "markdown-note") {
+        setNote("");
+        setNoteAnchor(null);
+      }
+    }
+  }
+
+  function openNoteEditor(anchor: TextSelectionAnchor) {
+    setNoteAnchor(anchor);
+    setSelectedBlockId(anchor.blockId);
+    setSelectionAnchor(null);
+    requestAnimationFrame(() => {
+      if (notesMenuRef.current) {
+        notesMenuRef.current.open = true;
+      }
+      noteInputRef.current?.focus();
+    });
+  }
+
+  async function searchProgram() {
+    const result = await api.GET("/learning/programs/{programId}/search", {
+      params: { path: { programId }, query: { q: searchQuery } },
+    });
+    if (!result.error) {
+      setSearchResults((result.data ?? []) as typeof searchResults);
+    }
+  }
+
+  function highlightsForBlock(blockId: string): MathTextHighlight[] {
+    return annotations
+      .filter(
+        (annotation) =>
+          !annotation.unavailable &&
+          (annotation.kind === "highlight" || annotation.kind === "marker") &&
+          annotation.blockId === blockId &&
+          annotation.startOffset !== null &&
+          annotation.endOffset !== null,
+      )
+      .map((annotation) => ({
+        startOffset: annotation.startOffset!,
+        endOffset: annotation.endOffset!,
+      }));
+  }
+
+  function renderBlock(block: LessonBlock, index: number): ReactNode {
+    const id = block.id;
+    const common = {
+      id,
+      "data-block-id": id,
+      "data-block-text":
+        typeof block.text === "string" ? block.text : undefined,
+      onClick: () => setSelectedBlockId(id),
+      className: "scroll-mt-24 rounded-lg outline-offset-4",
+    };
+    switch (block.type) {
+      case "heading":
+        return (
+          <h2
+            {...common}
+            key={id || index}
+            className={`${common.className} scroll-mt-28 mt-8 border-b border-[var(--border-subtle)] pb-3 text-2xl font-extrabold tracking-tight text-ink first:mt-0`}
+          >
+            {typeof block.text === "string" ? (
+              <MathText
+                text={block.text}
+                highlights={highlightsForBlock(id)}
+                trackSourceOffsets
+              />
+            ) : (
+              <BlockText value={block.text} />
+            )}
+          </h2>
+        );
+      case "paragraph":
+        return (
+          <p
+            {...common}
+            key={id || index}
+            className={`${common.className} mt-4 leading-7 text-ink-secondary`}
+          >
+            {typeof block.text === "string" ? (
+              <MathText
+                text={block.text}
+                highlights={highlightsForBlock(id)}
+                trackSourceOffsets
+              />
+            ) : (
+              <BlockText value={block.text} />
+            )}
+          </p>
+        );
+      case "list":
+        return (
+          <div
+            {...common}
+            key={id || index}
+            className={`${common.className} my-4 rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 px-5 py-4`}
+          >
+            {typeof block.ordered === "boolean" && block.ordered ? (
+              <ol className="ml-5 list-decimal space-y-2">
+                {(Array.isArray(block.items) ? block.items : []).map((item, itemIndex) => (
+                  <li key={`${typeof block.id === "string" ? block.id : "ordered"}-${itemIndex}`} className="pl-1 text-ink-secondary">
+                    {typeof item === "string" ? (
+                      <MathText text={item} />
+                    ) : (
+                      <BlockText value={item} />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <ul className="ml-5 list-disc space-y-2">
+                {(Array.isArray(block.items) ? block.items : []).map((item, itemIndex) => (
+                  <li key={`${typeof block.id === "string" ? block.id : "unordered"}-${itemIndex}`} className="pl-1 text-ink-secondary">
+                    {typeof item === "string" ? (
+                      <MathText text={item} />
+                    ) : (
+                      <BlockText value={item} />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      case "math":
+        return (
+          <div
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-5 text-center`}
+          >
+            {typeof block.latex === "string" ? (
+              <MathText
+                text={
+                  block.latex.startsWith("\\[") ||
+                  block.latex.startsWith("\\(") ||
+                  block.latex.startsWith("$$") ||
+                  block.latex.startsWith("$")
+                    ? block.latex
+                    : block.display === false
+                      ? `\\(${block.latex}\\)`
+                      : `\\[${block.latex}\\]`
+                }
+              />
+            ) : (
+              <BlockText value={block.latex} />
+            )}
+          </div>
+        );
+      case "callout":
+        return (
+          <aside
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 rounded-r-xl border-l-4 border-accent bg-surface-soft px-5 py-4 text-ink-secondary`}
+          >
+            {typeof block.text === "string" ? (
+              <MathText
+                text={block.text}
+                highlights={highlightsForBlock(id)}
+                trackSourceOffsets
+              />
+            ) : (
+              <BlockText value={block.text} />
+            )}
+          </aside>
+        );
+      case "code":
+        return (
+          <div
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 overflow-hidden rounded-xl border border-slate-800 bg-slate-950`}
+          >
+            {typeof block.language === "string" && block.language && (
+              <div className="border-b border-slate-800 px-4 py-2 text-xs font-semibold text-slate-400">
+                {block.language}
+              </div>
+            )}
+            <pre className="overflow-x-auto p-4 text-sm text-slate-100">
+              <code><BlockText value={block.text} /></code>
+            </pre>
+          </div>
+        );
+      case "image":
+        {
+          const imageUrl =
+            typeof block.url === "string"
+              ? block.url
+              : typeof block.src === "string"
+                ? block.src
+                : typeof block.imageUrl === "string"
+                  ? block.imageUrl
+                  : typeof block.dataUrl === "string"
+                    ? block.dataUrl
+                    : typeof block.base64 === "string"
+                      ? `data:image/png;base64,${block.base64}`
+                      : null;
+          return imageUrl ? (
+          <figure
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-white`}
+          >
+            <button
+              type="button"
+              aria-label={`Maximize image: ${typeof block.alt === "string" ? block.alt : "lesson image"}`}
+              onClick={() =>
+                setExpandedImage({
+                  url: imageUrl,
+                  alt: typeof block.alt === "string" ? block.alt : "Lesson image",
+                })
+              }
+              className="relative block w-full cursor-zoom-in overflow-hidden bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageUrl}
+                alt={typeof block.alt === "string" ? block.alt : ""}
+                className="block h-auto w-full"
+              />
+              <span className="absolute bottom-3 right-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm">
+                Click image to view figure
+              </span>
+            </button>
+            {typeof block.caption === "string" && block.caption && (
+              <figcaption
+                key={id ? `${id}-image-caption` : `image-caption-${index}`}
+                className="border-t border-[var(--border-subtle)] px-4 py-3 text-center text-sm font-semibold text-slate-900"
+              >
+                {block.caption}
+              </figcaption>
+            )}
+          </figure>
+          ) : null;
+        }
+      case "table":
+        return (
+          <div
+            {...common}
+            key={id || index}
+            className="my-5 overflow-x-auto rounded-xl border border-[var(--border-subtle)]"
+          >
+            <table className="w-full border-collapse text-sm">
+              {Array.isArray(block.headers) && block.headers.length > 0 && (
+                <thead className="bg-surface-soft">
+                  <tr>
+                    {block.headers.map((header, headerIndex) => (
+                      <th key={`${typeof block.id === "string" ? block.id : "table"}-header-${headerIndex}`} className="border-b border-[var(--border-subtle)] px-3 py-2 text-left font-bold text-ink">
+                        {typeof header === "string" ? (
+                          <MathText text={header} />
+                        ) : (
+                          <BlockText value={header} />
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+              )}
+              <tbody>
+                {(Array.isArray(block.rows) ? block.rows : []).map((row, rowIndex) => (
+                  <tr key={`${typeof block.id === "string" ? block.id : "table"}-row-${rowIndex}`} className="even:bg-canvas/40">
+                    {(Array.isArray(row) ? row : []).map((cell, cellIndex) => (
+                      <td key={`${typeof block.id === "string" ? block.id : "table"}-${rowIndex}-${cellIndex}`} className="border-b border-[var(--border-subtle)] px-3 py-2 text-ink-secondary last:border-r-0">
+                        {typeof cell === "string" ? (
+                          <MathText text={cell} />
+                        ) : (
+                          <BlockText value={cell} />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      case "video":
+        return typeof block.url === "string" ? (
+          <div
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)]`}
+          >
+            <iframe
+              key={id || `video-${index}`}
+              title={typeof block.title === "string" ? block.title : "Lesson video"}
+              src={block.url}
+              className="aspect-video w-full"
+            />
+          </div>
+        ) : null;
+      case "diagram":
+        if (typeof block.svg !== "string") {
+          const diagramId =
+            typeof block.diagramId === "string" ? block.diagramId : null;
+          return (
+            <aside
+              {...common}
+              key={id || index}
+              className={`${common.className} my-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900`}
+            >
+              Diagram SVG is missing
+              {diagramId ? ` for "${diagramId}"` : ""}. Include a self-contained
+              {" \"svg\""} string in this block.
+            </aside>
+          );
+        }
+        return (
+          <figure
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-white p-0`}
+          >
+            <div className="relative h-[240px] w-full overflow-hidden sm:h-[280px]">
+              <iframe
+                key={id || `diagram-${index}`}
+                title={typeof block.alt === "string" ? block.alt : "Technical diagram"}
+                sandbox=""
+                srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}svg{display:block;width:100%;height:100%}</style></head><body>${block.svg}</body></html>`}
+                className="pointer-events-none block h-full w-full border-0 bg-white"
+              />
+              <button
+                type="button"
+                aria-label={`Maximize diagram: ${typeof block.alt === "string" ? block.alt : "technical diagram"}`}
+                onClick={() =>
+                  setExpandedImage({
+                    url: "",
+                    alt: typeof block.alt === "string" ? block.alt : "Technical diagram",
+                    srcDoc: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}svg{display:block;width:100%;height:100%}</style></head><body>${block.svg}</body></html>`,
+                  })
+                }
+                className="absolute inset-0 cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <span className="absolute bottom-3 right-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm">
+                  Click image to view figure
+                </span>
+              </button>
+            </div>
+            {typeof block.caption === "string" && (
+              <figcaption
+                key={id ? `${id}-diagram-caption` : `diagram-caption-${index}`}
+                className="border-t border-[var(--border-subtle)] px-4 py-3 text-center text-sm font-semibold text-slate-900"
+              >
+                {block.caption}
+              </figcaption>
+            )}
+          </figure>
+        );
+      case "columns":
+        return (
+          <div {...common} key={id || index} className="my-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+            {(Array.isArray(block.columns) ? block.columns : []).map((column, columnIndex) => (
+              <div key={`${typeof block.id === "string" ? block.id : "columns"}-${columnIndex}`} className="rounded-xl border border-[var(--border-subtle)] bg-surface-soft/50 p-4 text-ink-secondary">
+                {typeof column === "string" ? (
+                  <MathText text={column} />
+                ) : (
+                  <BlockText value={column} />
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      default:
+        return null;
+    }
+  }
+
+  const displayedDocument = initialDocument ?? document;
+  if (error && !initialDocument)
+    return <p className="text-sm text-red-700">{error}</p>;
+  if (!displayedDocument)
+    return <p className="text-sm text-ink-muted">Loading lesson document...</p>;
+
+  if (previewMode) {
+    const blocks = (displayedDocument.blocks ?? []) as LessonBlock[];
+    const headingBlocks = blocks.filter(
+      (block) => block.type === "heading" && typeof block.text === "string",
+    );
+    const headerInfo = blocks.find(
+      (block) =>
+        block.id === "header-info" && typeof block.text === "string",
+    );
+    const title =
+      typeof displayedDocument.title === "string" &&
+      displayedDocument.title
+        ? displayedDocument.title
+        : "Imported lesson";
+    const sourceWarnings = Array.isArray(
+      (displayedDocument as unknown as { warnings?: unknown }).warnings,
+    )
+      ? ((displayedDocument as unknown as { warnings: string[] }).warnings)
+      : [];
+
+    return (
+      <>
+      <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-white">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-slate-950 px-4 py-3">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            Lesson preview
+          </span>
+          <div className="inline-flex rounded-lg bg-slate-800 p-1" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={previewView === "preview"}
+              onClick={() => setPreviewView("preview")}
+              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
+                previewView === "preview"
+                  ? "bg-white text-slate-950"
+                  : "text-slate-300"
+              }`}
+            >
+              Rendered
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={previewView === "json"}
+              onClick={() => setPreviewView("json")}
+              className={`rounded-md px-3 py-1.5 text-xs font-bold ${
+                previewView === "json"
+                  ? "bg-white text-slate-950"
+                  : "text-slate-300"
+              }`}
+            >
+              JSON source
+            </button>
+          </div>
+        </div>
+
+        {previewView === "json" ? (
+          <pre className="max-h-[620px] overflow-auto bg-slate-950 p-5 text-xs leading-6 text-slate-200">
+            {JSON.stringify(displayedDocument, null, 2)}
+          </pre>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)]">
+            {headingBlocks.length > 0 && (
+              <aside className="border-b border-[var(--border-subtle)] bg-slate-50 p-4 lg:border-b-0 lg:border-r">
+                <p className="mb-3 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Table of contents
+                </p>
+                <nav aria-label="Lesson sections" className="space-y-1">
+                  {headingBlocks.map((block, headingIndex) => (
+                    <button
+                      type="button"
+                      key={typeof block.id === "string" ? block.id : `preview-heading-${headingIndex}`}
+                      onClick={() =>
+                        window.document
+                          .getElementById(block.id)
+                          ?.scrollIntoView({ behavior: "smooth" })
+                      }
+                      className="block w-full truncate rounded-lg px-2 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-950"
+                    >
+                      {block.text as string}
+                    </button>
+                  ))}
+                </nav>
+              </aside>
+            )}
+            <main className="min-w-0">
+              <header className="bg-gradient-to-br from-slate-950 via-slate-800 to-slate-700 px-6 py-8 text-white sm:px-8">
+                <div className="mb-3 flex flex-wrap gap-2 text-[11px] font-bold">
+                  <span className="rounded-md border border-white/15 bg-white/10 px-2 py-1">
+                    Embedded Lesson JSON
+                  </span>
+                  <span className="rounded-md border border-emerald-400/25 bg-emerald-500/20 px-2 py-1 text-emerald-100">
+                    {blocks.length} blocks
+                  </span>
+                </div>
+                <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
+                  {title}
+                </h1>
+                {headerInfo && (
+                  <p className="mt-2 text-sm text-slate-300">
+                    {headerInfo.text as string}
+                  </p>
+                )}
+              </header>
+              {sourceWarnings.length > 0 && (
+                <div className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-xs text-amber-900">
+                  {sourceWarnings.map((warning, index) => (
+                    <p key={`warning-${index}`}>{warning}</p>
+                  ))}
+                </div>
+              )}
+              <article className="space-y-1 px-6 py-7 text-slate-700 sm:px-8">
+                {protectStudyContent && (
+                  <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                    Study material copying is disabled.
+                  </p>
+                )}
+                {blocks
+                  .filter((block) => block.id !== "header-info")
+                  .map((block, index) => (
+                    <Fragment
+                      key={`${typeof block.id === "string" ? block.id : "block"}-${index}`}
+                    >
+                      {renderBlock(block, index)}
+                    </Fragment>
+                  ))}
+              </article>
+            </main>
+          </div>
+        )}
+      </div>
+      {expandedImage && (
+        <ZoomableImageViewer
+          image={expandedImage}
+          onClose={() => setExpandedImage(null)}
+        />
+      )}
+      </>
+    );
+  }
+
+  const contentBlocks = (displayedDocument.blocks ?? []) as LessonBlock[];
+  const headingBlocks = contentBlocks.filter(
+    (block) => block.type === "heading" && typeof block.text === "string",
+  );
+  const selectedTopicIndex = contentBlocks.findIndex(
+    (block) => block.id === selectedTopicId,
+  );
+  let visibleBlocks = contentBlocks;
+  if (selectedTopicIndex >= 0) {
+    const selectedTopic = contentBlocks[selectedTopicIndex]!;
+    const selectedLevel =
+      typeof selectedTopic.level === "number" ? selectedTopic.level : 2;
+    let endIndex = contentBlocks.length;
+    for (let index = selectedTopicIndex + 1; index < contentBlocks.length; index += 1) {
+      const block = contentBlocks[index]!;
+      if (block.type !== "heading") continue;
+      const level = typeof block.level === "number" ? block.level : 2;
+      if (level <= selectedLevel) {
+        endIndex = index;
+        break;
+      }
+    }
+    visibleBlocks = contentBlocks.slice(selectedTopicIndex, endIndex);
+  }
+
+  return (
+    <div className="min-h-[520px] space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {headingBlocks.length > 0 && (
+            <details
+              key={`${lessonId}-contents`}
+              ref={contentsMenuRef}
+              className="relative"
+            >
+              <summary
+                aria-controls="lesson-table-of-contents"
+                className="flex cursor-pointer list-none items-center gap-2 rounded-xl border bg-white px-3 py-2 text-xs font-semibold text-ink-secondary"
+              >
+                Table of contents
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rotate-45 border-b border-r border-current"
+                />
+              </summary>
+              <nav
+                id="lesson-table-of-contents"
+                aria-label="Lesson table of contents"
+                className="absolute left-0 top-full z-40 mt-2 max-h-80 w-72 max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-white p-3 shadow-xl"
+              >
+                <button
+                  type="button"
+                  aria-pressed={selectedTopicId === null}
+                  onClick={() => {
+                    setSelectedTopicId(null);
+                    if (contentsMenuRef.current) {
+                      contentsMenuRef.current.open = false;
+                    }
+                  }}
+                  className={`block w-full rounded-lg px-2 py-2 text-left text-xs font-semibold ${
+                    selectedTopicId === null
+                      ? "bg-surface-soft text-ink"
+                      : "text-ink-secondary hover:bg-surface-soft"
+                  }`}
+                >
+                  All topics
+                </button>
+                {headingBlocks.map((block, headingIndex) => {
+                  const level =
+                    typeof block.level === "number" ? block.level : 2;
+                  return (
+                    <button
+                      type="button"
+                      key={typeof block.id === "string" ? block.id : `contents-heading-${headingIndex}`}
+                      aria-pressed={selectedTopicId === block.id}
+                      onClick={() => {
+                        setSelectedTopicId(block.id);
+                        if (contentsMenuRef.current) {
+                          contentsMenuRef.current.open = false;
+                        }
+                      }}
+                      style={{
+                        paddingInlineStart: `${8 + (level - 1) * 10}px`,
+                      }}
+                      className={`block w-full rounded-lg px-2 py-2 text-left text-xs font-semibold ${
+                        selectedTopicId === block.id
+                          ? "bg-surface-soft text-ink"
+                          : "text-ink-secondary hover:bg-surface-soft"
+                      }`}
+                    >
+                      {block.text as string}
+                    </button>
+                  );
+                })}
+              </nav>
+            </details>
+          )}
+          <details
+            key={`${lessonId}-notes`}
+            ref={notesMenuRef}
+            className="relative"
+          >
+            <summary
+              aria-controls="lesson-notes-and-marks"
+              className="flex cursor-pointer list-none items-center gap-2 rounded-xl border bg-white px-3 py-2 text-xs font-semibold text-ink-secondary"
+            >
+              Notes &amp; marks
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 rotate-45 border-b border-r border-current"
+              />
+            </summary>
+            <aside
+              id="lesson-notes-and-marks"
+              aria-label="Notes and marks"
+              className="absolute right-0 top-full z-40 mt-2 max-h-[70vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-surface-soft p-3 shadow-xl"
+            >
+              <h4 className="text-sm font-bold text-ink">Notes &amp; marks</h4>
+              <p className="mt-1 text-xs text-ink-muted">
+                Select text to highlight, mark, or add a note.
+              </p>
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => void saveAnnotation("bookmark")}
+                  className="w-full rounded-lg border px-2 py-2 text-xs"
+                >
+                  Bookmark selected block
+                </button>
+              </div>
+              <textarea
+                ref={noteInputRef}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="Markdown note..."
+                aria-label="Markdown note"
+                className="mt-3 min-h-28 w-full rounded-xl border border-[var(--border-subtle)] p-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => void saveAnnotation("markdown-note")}
+                className="mt-2 w-full rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white"
+              >
+                Add note
+              </button>
+              {savedMessage && (
+                <p className="mt-2 text-xs text-ink-muted">{savedMessage}</p>
+              )}
+              {annotations.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {annotations.map((annotation) => (
+                    <div
+                      key={annotation.id || `annotation-${annotations.indexOf(annotation)}`}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-white p-2 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold capitalize">
+                          {annotation.kind.replace("-", " ")}
+                        </span>
+                        <button
+                          type="button"
+                          className="text-red-700"
+                          onClick={async () => {
+                            await api.DELETE(
+                              "/learning/annotations/{annotationId}",
+                              {
+                                params: {
+                                  path: { annotationId: annotation.id },
+                                },
+                              },
+                            );
+                            setAnnotations((current) =>
+                              current.filter(
+                                (item) => item.id !== annotation.id,
+                              ),
+                            );
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                      <p className="mt-1 break-words text-ink-muted">
+                        {annotation.unavailable
+                          ? "Source unavailable"
+                          : annotation.markdown ||
+                            annotation.selectedText ||
+                            "Block bookmark"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </aside>
+          </details>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <form
+          className="mb-4 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void searchProgram();
+          }}
+        >
+          <input
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search this program"
+            className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm"
+          />
+          <button type="submit" className="rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white">Search</button>
+        </form>
+        {searchResults.length > 0 && (
+          <div className="mb-4 space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
+            {searchResults.map((result, index) => (
+              <button
+                key={`${result.lessonId}-${result.blockId || "block"}-${index}`}
+                type="button"
+                className="block w-full text-left text-xs"
+                onClick={() => {
+                  if (result.lessonId !== lessonId) {
+                    setSavedMessage(`Result: ${result.title}`);
+                    return;
+                  }
+                  window.document.getElementById(result.blockId)?.scrollIntoView({ behavior: "smooth" });
+                }}
+              >
+                <strong>{result.title}</strong>
+                <span className="block text-ink-muted">{result.excerpt}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {protectStudyContent && (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+            Study material copying is disabled.
+          </p>
+        )}
+        <article
+          onMouseUp={captureTextSelection}
+          onKeyUp={captureTextSelection}
+          onCopy={preventLessonCopy}
+          onCut={preventLessonCopy}
+          onContextMenu={preventLessonContextMenu}
+          onDragStart={preventLessonCopy}
+          onKeyDown={preventLessonKeyboardCopy}
+          className="rounded-2xl border border-[var(--border-subtle)] bg-white p-5"
+        >
+          {visibleBlocks.map((block, index) => (
+            <Fragment
+              key={`${typeof block.id === "string" ? block.id : "block"}-${index}`}
+            >
+              {renderBlock(block, index)}
+            </Fragment>
+          ))}
+        </article>
+      </div>
+      {selectionAnchor && (
+        <div
+          role="toolbar"
+          aria-label="Text annotation suggestions"
+          style={{
+            position: "fixed",
+            top: selectionAnchor.top,
+            left: selectionAnchor.left,
+            zIndex: 50,
+          }}
+          className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-lg"
+        >
+          <span className="max-w-36 truncate px-2 text-xs text-ink-muted">
+            {selectionAnchor.selectedText}
+          </span>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void saveAnnotation("highlight", selectionAnchor)}
+            className="rounded-lg bg-yellow-200 px-2.5 py-2 text-xs font-semibold text-ink"
+          >
+            Highlight
+          </button>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void saveAnnotation("marker", selectionAnchor)}
+            className="rounded-lg border px-2.5 py-2 text-xs font-semibold text-ink"
+          >
+            Marker
+          </button>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => openNoteEditor(selectionAnchor)}
+            className="rounded-lg border px-2.5 py-2 text-xs font-semibold text-ink"
+          >
+            Note
+          </button>
+        </div>
+      )}
+      {expandedImage && (
+        <ZoomableImageViewer
+          image={expandedImage}
+          onClose={() => setExpandedImage(null)}
+        />
+      )}
+    </div>
+  );
+}

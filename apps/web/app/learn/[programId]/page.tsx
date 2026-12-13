@@ -161,8 +161,10 @@ function LearnProgramInner() {
         {data && tab === "lessons" && (
           <SubjectsLessonsView
             lessons={data.lessons}
+            topics={data.topics}
             isPending={completeLesson.isPending}
             onComplete={(lessonId) => completeLesson.mutate(lessonId)}
+            programId={programId}
           />
         )}
 

@@ -308,6 +308,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/program-change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminController_listProgramChangeRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/program-change-requests/{requestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminController_approveProgramChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/program-change-requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminController_rejectProgramChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/multi-device-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AdminController_updateMultipleSessionLogin"];
+        trace?: never;
+    };
+    "/admin/programs/{programId}/subjects/{subjectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AdminController_deleteTopic"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{userId}/role": {
         parameters: {
             query?: never;
@@ -429,11 +509,43 @@ export interface paths {
         };
         get: operations["CoursesController_listPrograms"];
         put?: never;
-        post?: never;
+        post: operations["CoursesController_createProgram"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/programs/{programId}/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_createSubject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/programs/{programId}/subjects/{subjectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["CoursesController_updateSubject"];
         trace?: never;
     };
     "/programs/registrations": {
@@ -446,6 +558,38 @@ export interface paths {
         get: operations["CoursesController_listMyRegistrations"];
         put?: never;
         post: operations["CoursesController_registerForProgram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/programs/change-requests/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CoursesController_listMyProgramChangeRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/programs/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_requestProgramChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -492,6 +636,70 @@ export interface paths {
             cookie?: never;
         };
         get: operations["LearningController_getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/lessons/{lessonId}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_getLessonDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/lessons/{lessonId}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_listAnnotations"];
+        put?: never;
+        post: operations["LearningController_createAnnotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/annotations/{annotationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["LearningController_deleteAnnotation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/programs/{programId}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_searchProgramDocuments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -612,6 +820,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/content/lessons/{lessonId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ContentController_deleteLesson"];
+        options?: never;
+        head?: never;
+        patch: operations["ContentController_updateLesson"];
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/embedded-document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContentController_getEmbeddedLessonDocument"];
+        put?: never;
+        post: operations["ContentController_importEmbeddedLessonDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/content/lessons/{lessonId}/material-upload-url": {
         parameters: {
             query?: never;
@@ -671,22 +911,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["ContentController_deleteLessonMaterial"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/content/lessons/{lessonId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["ContentController_deleteLesson"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1112,7 +1336,32 @@ export interface components {
             fullName: string;
             nickname: string | null;
             role: string;
+            allowMultipleSessions: boolean;
             targetExamDate: string | null;
+        };
+        ProgramChangeRequestDto: {
+            id: string;
+            userId: string;
+            userFullName: string;
+            userEmail: string;
+            status: string;
+            currentProgramId: string;
+            currentProgramCode: string;
+            currentProgramName: string;
+            requestedProgramId: string;
+            requestedProgramCode: string;
+            requestedProgramName: string;
+            targetExamDate: string;
+            requestedAt: string;
+            decidedAt: string | null;
+            rejectionReason: string | null;
+        };
+        RejectProgramChangeRequestDto: {
+            reason?: string;
+        };
+        UpdateMultipleSessionLoginDto: {
+            userIds: string[];
+            allowMultipleSessions: boolean;
         };
         UpdateUserRoleDto: {
             /** @enum {string} */
@@ -1206,8 +1455,10 @@ export interface components {
         };
         SubjectDto: {
             id: string;
+            parentId: string | null;
             code: string;
             name: string;
+            description: string;
             sortOrder: number;
         };
         ProgramDto: {
@@ -1217,11 +1468,37 @@ export interface components {
             description: string;
             subjects: components["schemas"]["SubjectDto"][];
         };
+        CreateProgramDto: {
+            code: string;
+            name: string;
+            description: string;
+        };
+        CreateSubjectDto: {
+            /** Format: uuid */
+            parentId?: string | null;
+            code: string;
+            name: string;
+            description: string;
+        };
+        UpdateSubjectDto: {
+            code: string;
+            name: string;
+            description: string;
+        };
         ProgramRegistrationDto: {
             programId: string;
             code: string;
             name: string;
             registeredAt: string;
+        };
+        RequestProgramChangeDto: {
+            /** Format: uuid */
+            programId: string;
+            /**
+             * Format: date
+             * @example 2027-04-20
+             */
+            targetExamDate: string;
         };
         RegisterProgramDto: {
             /** Format: uuid */
@@ -1231,6 +1508,15 @@ export interface components {
             programIds: string[];
             /** @example 2027-04-20 */
             targetExamDate: string;
+        };
+        SubjectTreeDto: {
+            id: string;
+            parentId: string | null;
+            code: string;
+            name: string;
+            description: string;
+            sortOrder: number;
+            children: components["schemas"]["SubjectTreeDto"][];
         };
         LessonMaterialDto: {
             id: string;
@@ -1242,6 +1528,8 @@ export interface components {
         };
         LessonDto: {
             id: string;
+            /** Format: uuid */
+            subjectId: string;
             subjectCode: string;
             title: string;
             summary: string;
@@ -1267,9 +1555,20 @@ export interface components {
             lastRating: string | null;
         };
         LearningOverviewDto: {
+            topics: components["schemas"]["SubjectTreeDto"][];
             lessons: components["schemas"]["LessonDto"][];
             practiceQuestions: components["schemas"]["PracticeQuestionDto"][];
             flashcards: components["schemas"]["FlashcardDto"][];
+        };
+        CreateLessonAnnotationDto: {
+            /** @enum {string} */
+            kind: "highlight" | "marker" | "bookmark" | "markdown-note";
+            blockId?: string;
+            startOffset?: number;
+            endOffset?: number;
+            selectedText?: string;
+            markdown?: string;
+            color?: string;
         };
         CheckPracticeDto: {
             /** Format: uuid */
@@ -1296,8 +1595,11 @@ export interface components {
         };
         AuthoringSubjectDto: {
             id: string;
+            parentId: string | null;
             code: string;
             name: string;
+            description: string;
+            sortOrder: number;
         };
         AuthoringLessonDto: {
             id: string;
@@ -1347,6 +1649,18 @@ export interface components {
             isFreePreview: boolean;
             /** @default 0 */
             sortOrder: number;
+        };
+        UpdateLessonDto: {
+            title: string;
+            summary: string;
+            bodyMarkdown: string;
+        };
+        ImportEmbeddedLessonDocumentDto: {
+            document: Record<string, never>;
+        };
+        EmbeddedLessonDocumentImportDto: {
+            objectKey: string;
+            warnings: string[];
         };
         LessonMaterialUploadRequestDto: {
             /** @enum {string} */
@@ -1996,6 +2310,121 @@ export interface operations {
             };
         };
     };
+    AdminController_listProgramChangeRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramChangeRequestDto"][];
+                };
+            };
+        };
+    };
+    AdminController_approveProgramChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramChangeRequestDto"];
+                };
+            };
+        };
+    };
+    AdminController_rejectProgramChangeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectProgramChangeRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramChangeRequestDto"];
+                };
+            };
+        };
+    };
+    AdminController_updateMultipleSessionLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMultipleSessionLoginDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDto"][];
+                };
+            };
+        };
+    };
+    AdminController_deleteTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Topic contains content or child Topics and cannot be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminController_updateUserRole: {
         parameters: {
             query?: never;
@@ -2178,6 +2607,80 @@ export interface operations {
             };
         };
     };
+    CoursesController_createProgram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProgramDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramDto"];
+                };
+            };
+        };
+    };
+    CoursesController_createSubject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubjectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectDto"];
+                };
+            };
+        };
+    };
+    CoursesController_updateSubject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubjectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectDto"];
+                };
+            };
+        };
+    };
     CoursesController_listMyRegistrations: {
         parameters: {
             query?: never;
@@ -2216,6 +2719,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgramRegistrationDto"];
+                };
+            };
+        };
+    };
+    CoursesController_listMyProgramChangeRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramChangeRequestDto"][];
+                };
+            };
+        };
+    };
+    CoursesController_requestProgramChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestProgramChangeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramChangeRequestDto"];
                 };
             };
         };
@@ -2279,6 +2824,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearningOverviewDto"];
+                };
+            };
+        };
+    };
+    LearningController_getLessonDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    LearningController_listAnnotations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>[];
+                };
+            };
+        };
+    };
+    LearningController_createAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLessonAnnotationDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    LearningController_deleteAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LearningController_searchProgramDocuments: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>[];
                 };
             };
         };
@@ -2432,6 +3086,94 @@ export interface operations {
             };
         };
     };
+    ContentController_deleteLesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContentController_updateLesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLessonDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContentController_getEmbeddedLessonDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ContentController_importEmbeddedLessonDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportEmbeddedLessonDocumentDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddedLessonDocumentImportDto"];
+                };
+            };
+        };
+    };
     ContentController_createLessonMaterialUploadUrl: {
         parameters: {
             query?: never;
@@ -2513,25 +3255,6 @@ export interface operations {
             header?: never;
             path: {
                 materialId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ContentController_deleteLesson: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                lessonId: string;
             };
             cookie?: never;
         };

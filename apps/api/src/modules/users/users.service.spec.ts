@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageService } from '../../common/storage.service.js';
 import type { Database } from '../../db/index.js';
@@ -101,5 +101,51 @@ describe('UsersService profile images', () => {
         'profile-images/user-1/avatar.png',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('UsersService multi-device login', () => {
+  it('updates the selected users in a transaction', async () => {
+    const updatedUsers = [
+      { id: 'user-1', allowMultipleSessions: true },
+      { id: 'user-2', allowMultipleSessions: true },
+    ];
+    const returning = vi.fn().mockResolvedValue(updatedUsers);
+    const where = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where });
+    const update = vi.fn().mockReturnValue({ set });
+    const transaction = vi.fn(
+      async (callback: (tx: { update: typeof update }) => Promise<unknown>) =>
+        callback({ update }),
+    );
+    const service = new UsersService(
+      { transaction } as unknown as Database,
+      {} as StorageService,
+    );
+
+    await expect(
+      service.updateMultipleSessionLogin(['user-1', 'user-2'], true),
+    ).resolves.toEqual(updatedUsers);
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(set).toHaveBeenCalledWith({ allowMultipleSessions: true });
+  });
+
+  it('rejects a bulk update when any selected user does not exist', async () => {
+    const returning = vi.fn().mockResolvedValue([]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where });
+    const update = vi.fn().mockReturnValue({ set });
+    const transaction = vi.fn(
+      async (callback: (tx: { update: typeof update }) => Promise<unknown>) =>
+        callback({ update }),
+    );
+    const service = new UsersService(
+      { transaction } as unknown as Database,
+      {} as StorageService,
+    );
+
+    await expect(
+      service.updateMultipleSessionLogin(['missing-user'], false),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

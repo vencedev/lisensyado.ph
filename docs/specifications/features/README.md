@@ -11,3 +11,6 @@ Do not implement a substantial cross-module feature from a chat prompt alone. Co
 - [Program Leaderboards](./FEAT-progress-program-leaderboards.md) — season-based
   same-Program rankings for Reviewees, with Admin-managed exam schedules and
   exam classifications.
+- [Recursive Program Topics](./FEAT-courses-recursive-topics.md) — nested
+  Program Subject organization with child Topics and lessons in Admin and
+  Reviewee navigation.

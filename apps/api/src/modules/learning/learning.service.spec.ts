@@ -14,6 +14,53 @@ describe('gradeAnswer', () => {
 });
 
 describe('LearningService', () => {
+  it('stores a private lesson annotation for the authenticated Reviewee', async () => {
+    const returning = vi.fn().mockResolvedValue([
+      {
+        id: 'a1',
+        userId: 'u1',
+        lessonId: 'l1',
+        kind: 'highlight',
+        blockId: 'block-1',
+        startOffset: 2,
+        endOffset: 8,
+        selectedText: 'beam',
+        markdown: null,
+        color: 'yellow',
+        unavailable: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    const db = {
+      insert: vi.fn(() => ({ values: vi.fn(() => ({ returning })) })),
+    };
+    const contentService = {
+      findAccessibleLesson: vi.fn().mockResolvedValue({ id: 'l1', unlocked: true }),
+    };
+    const service = new LearningService(
+      db as never,
+      contentService as never,
+      {} as never,
+      {} as never,
+    );
+
+    const annotation = await service.createAnnotation('u1', 'l1', {
+      kind: 'highlight',
+      blockId: 'block-1',
+      startOffset: 2,
+      endOffset: 8,
+      selectedText: 'beam',
+      color: 'yellow',
+    });
+
+    expect(annotation).toMatchObject({
+      id: 'a1',
+      lessonId: 'l1',
+      kind: 'highlight',
+      selectedText: 'beam',
+    });
+  });
   it('only includes lesson materials when the lesson is unlocked', async () => {
     const material = {
       id: 'm1',
@@ -26,6 +73,7 @@ describe('LearningService', () => {
       listProgramLessons: vi.fn().mockResolvedValue([
         {
           id: 'free-lesson',
+          subjectId: 'subject-1',
           subjectCode: 'CE',
           title: 'Free lesson',
           summary: 'Preview',
@@ -34,6 +82,7 @@ describe('LearningService', () => {
         },
         {
           id: 'paid-lesson',
+          subjectId: 'subject-1',
           subjectCode: 'CE',
           title: 'Paid lesson',
           summary: 'Subscription',
@@ -55,9 +104,23 @@ describe('LearningService', () => {
     const paymentsService = {
       hasActiveEntitlement: vi.fn().mockResolvedValue(false),
     };
+    const coursesService = {
+      listProgramTopicTree: vi.fn().mockResolvedValue([
+        {
+          id: 'subject-1',
+          parentId: null,
+          code: 'CE',
+          name: 'Civil Engineering',
+          description: '',
+          sortOrder: 0,
+          children: [],
+        },
+      ]),
+    };
     const service = new LearningService(
       db as never,
       contentService as never,
+      coursesService as never,
       paymentsService as never,
     );
 
@@ -67,6 +130,8 @@ describe('LearningService', () => {
       'free-lesson',
     ]);
     expect(overview.lessons[0]?.materials).toEqual([material]);
+    expect(overview.lessons[0]?.subjectId).toBe('subject-1');
+    expect(overview.topics).toMatchObject([{ id: 'subject-1', children: [] }]);
     expect(overview.lessons[1]).toMatchObject({
       bodyMarkdown: null,
       locked: true,
@@ -94,6 +159,7 @@ describe('LearningService', () => {
     const service = new LearningService(
       {} as never,
       contentService as never,
+      {} as never,
       paymentsService as never,
     );
 

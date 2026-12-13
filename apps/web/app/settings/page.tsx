@@ -34,6 +34,8 @@ export default function SettingsPage() {
     kind: "success" | "error";
     message: string;
   } | null>(null);
+  const [requestedProgramId, setRequestedProgramId] = useState("");
+  const [requestedExamDate, setRequestedExamDate] = useState("");
   const initializedForUser = useRef<string | null>(null);
 
   const {
@@ -63,6 +65,36 @@ export default function SettingsPage() {
     });
   }, [user]);
 
+  const { data: programs = [] } = useQuery({
+    queryKey: ["programs"],
+    queryFn: async () => {
+      const res = await api.GET("/programs");
+      return res.data ?? [];
+    },
+  });
+
+  const { data: registrations = [] } = useQuery({
+    queryKey: ["programs", "registrations"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/programs/registrations");
+      return res.data ?? [];
+    },
+  });
+
+  const { data: changeRequests = [] } = useQuery({
+    queryKey: ["program-change-requests", "me"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/programs/change-requests/me");
+      return res.data ?? [];
+    },
+  });
+
+  const pendingChangeRequest = changeRequests.find(
+    (request) => request.status === "pending",
+  );
+
   const saveProfile = useMutation({
     mutationFn: async (values: ProfileForm) => {
       const res = await api.PATCH("/users/me/profile", {
@@ -72,6 +104,7 @@ export default function SettingsPage() {
           targetExamDate: values.targetExamDate,
         },
       });
+
       if (res.error || !res.data) {
         throw new Error("Unable to save profile settings. Please try again.");
       }
@@ -93,6 +126,52 @@ export default function SettingsPage() {
           error instanceof Error
             ? error.message
             : "Unable to save profile settings.",
+      });
+    },
+  });
+
+  const requestProgramChange = useMutation({
+    mutationFn: async () => {
+      if (!requestedProgramId || !requestedExamDate) {
+        throw new Error("Select a Program and target exam date.");
+      }
+      const res = await api.POST("/programs/change-requests", {
+        body: {
+          programId: requestedProgramId,
+          targetExamDate: requestedExamDate,
+        },
+      });
+      if (res.error || !res.data) {
+        const raw = res as unknown as {
+          error?: { message?: string | string[] };
+        };
+        const message = Array.isArray(raw.error?.message)
+          ? raw.error.message.join(" ")
+          : raw.error?.message;
+        throw new Error(
+          message || "Unable to submit the Program change request.",
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setRequestedProgramId("");
+      setRequestedExamDate("");
+      setFeedback({
+        kind: "success",
+        message: "Program change request submitted for Admin approval.",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["program-change-requests", "me"],
+      });
+    },
+    onError: (error) => {
+      setFeedback({
+        kind: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to submit the Program change request.",
       });
     },
   });
@@ -314,6 +393,92 @@ export default function SettingsPage() {
               </button>
             </div>
           </form>
+        </section>
+
+        <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7">
+          <div className="mb-5">
+            <h2 className="font-display text-lg font-bold text-ink">
+              Registered Program
+            </h2>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Request a change to another Program and exam schedule. Your current
+              registration changes only after Admin approval.
+            </p>
+          </div>
+
+          {registrations.length > 0 && (
+            <p className="mb-4 rounded-xl bg-surface-soft px-3.5 py-2.5 text-sm text-ink">
+              Current Program:{" "}
+              <span className="font-semibold">
+                {registrations
+                  .map((registration) => `${registration.code} - ${registration.name}`)
+                  .join(", ")}
+              </span>
+            </p>
+          )}
+
+          {pendingChangeRequest ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              Pending request: {pendingChangeRequest.requestedProgramCode} -{" "}
+              {pendingChangeRequest.requestedProgramName} · Target exam{" "}
+              {pendingChangeRequest.targetExamDate}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-ink">
+                  New Program
+                </span>
+                <select
+                  value={requestedProgramId}
+                  onChange={(event) => setRequestedProgramId(event.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2.5 text-sm text-ink"
+                >
+                  <option value="">Select a Program</option>
+                  {programs
+                    .filter(
+                      (program) =>
+                        !registrations.some(
+                          (registration) =>
+                            registration.programId === program.id,
+                        ),
+                    )
+                    .map((program) => (
+                      <option key={program.id} value={program.id}>
+                        {program.code} - {program.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-ink">
+                  New target exam date
+                </span>
+                <input
+                  type="date"
+                  value={requestedExamDate}
+                  onChange={(event) => setRequestedExamDate(event.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2.5 text-sm text-ink"
+                />
+              </label>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={
+                    requestProgramChange.isPending ||
+                    !requestedProgramId ||
+                    !requestedExamDate
+                  }
+                  onClick={() => requestProgramChange.mutate()}
+                  className="rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {requestProgramChange.isPending
+                    ? "Submitting..."
+                    : "Request Program change"}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </WorkspaceShell>

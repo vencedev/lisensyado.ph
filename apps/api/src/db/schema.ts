@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -17,6 +18,9 @@ export const users = pgTable('users', {
   fullName: text('full_name').notNull(),
   nickname: text('nickname'),
   role: text('role').notNull().default('reviewee'),
+  allowMultipleSessions: boolean('allow_multiple_sessions')
+    .notNull()
+    .default(false),
   targetExamDate: text('target_exam_date'),
   avatarObjectKey: text('avatar_object_key'),
   passwordHash: text('password_hash'),
@@ -100,12 +104,24 @@ export const subjects = pgTable(
     programId: uuid('program_id')
       .notNull()
       .references(() => programs.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id'),
     code: text('code').notNull(),
     name: text('name').notNull(),
+    description: text('description').notNull().default(''),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (table) => [
     uniqueIndex('subjects_program_code_idx').on(table.programId, table.code),
+    uniqueIndex('subjects_program_id_id_idx').on(table.programId, table.id),
+    foreignKey({
+      name: 'subjects_program_parent_fk',
+      columns: [table.programId, table.parentId],
+      foreignColumns: [table.programId, table.id],
+    }).onDelete('restrict'),
+    check(
+      'subjects_not_self_parent_check',
+      sql`${table.parentId} IS NULL OR ${table.parentId} <> ${table.id}`,
+    ),
   ],
 );
 
@@ -127,6 +143,38 @@ export const programRegistrations = pgTable(
     uniqueIndex('program_registrations_user_program_idx').on(
       table.userId,
       table.programId,
+    ),
+  ],
+);
+
+export const programChangeRequests = pgTable(
+  'program_change_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    currentProgramId: uuid('current_program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'restrict' }),
+    requestedProgramId: uuid('requested_program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'restrict' }),
+    targetExamDate: text('target_exam_date').notNull(),
+    status: text('status').notNull().default('pending'),
+    requestedAt: timestamp('requested_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decidedByUserId: uuid('decided_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    rejectionReason: text('rejection_reason'),
+  },
+  (table) => [
+    index('program_change_requests_user_status_idx').on(
+      table.userId,
+      table.status,
     ),
   ],
 );
@@ -162,9 +210,40 @@ export const lessons = pgTable('lessons', {
   title: text('title').notNull(),
   summary: text('summary').notNull(),
   bodyMarkdown: text('body_markdown').notNull(),
+  documentObjectKey: text('document_object_key'),
   isFreePreview: boolean('is_free_preview').notNull().default(false),
   sortOrder: integer('sort_order').notNull().default(0),
 });
+
+export const lessonAnnotations = pgTable(
+  'lesson_annotations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    blockId: text('block_id'),
+    startOffset: integer('start_offset'),
+    endOffset: integer('end_offset'),
+    selectedText: text('selected_text'),
+    markdown: text('markdown'),
+    color: text('color'),
+    unavailable: boolean('unavailable').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('lesson_annotations_user_lesson_idx').on(table.userId, table.lessonId),
+  ],
+);
 
 export const lessonMaterials = pgTable(
   'lesson_materials',

@@ -2,8 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
+  IsDefined,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -35,11 +37,20 @@ export class AuthoringSubjectDto {
   @ApiProperty()
   id!: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  parentId!: string | null;
+
   @ApiProperty()
   code!: string;
 
   @ApiProperty()
   name!: string;
+
+  @ApiProperty()
+  description!: string;
+
+  @ApiProperty()
+  sortOrder!: number;
 }
 
 export class AuthoringLessonDto {
@@ -118,6 +129,21 @@ export class CreateLessonVideoDto {
   @ApiProperty()
   @IsUrl({ protocols: ['https'], require_protocol: true })
   videoUrl!: string;
+}
+
+export class ImportEmbeddedLessonDocumentDto {
+  @ApiProperty({ type: Object })
+  @IsDefined()
+  @IsObject()
+  document!: Record<string, unknown>;
+}
+
+export class EmbeddedLessonDocumentImportDto {
+  @ApiProperty()
+  objectKey!: string;
+
+  @ApiProperty({ type: [String] })
+  warnings!: string[];
 }
 
 export class AuthoringQuestionDto {
@@ -219,6 +245,23 @@ export class CreateLessonDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+}
+
+export class UpdateLessonDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  title!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  summary!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  bodyMarkdown!: string;
 }
 
 export class CreateQuestionDto {

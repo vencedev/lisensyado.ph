@@ -135,7 +135,10 @@ export class AuthService {
     const expiresAt = new Date(Date.now() + LOGIN_APPROVAL_TTL_MS);
     const result = await this.requireDb().transaction(async (tx) => {
       const [lockedUser] = await tx
-        .select({ id: users.id })
+        .select({
+          id: users.id,
+          allowMultipleSessions: users.allowMultipleSessions,
+        })
         .from(users)
         .where(eq(users.id, userId))
         .for('update')
@@ -155,7 +158,7 @@ export class AuthService {
         )
         .limit(1);
 
-      if (!activeSession) {
+      if (!activeSession || lockedUser.allowMultipleSessions) {
         const sessionToken = generateSessionToken();
         await tx.insert(sessions).values({
           userId,

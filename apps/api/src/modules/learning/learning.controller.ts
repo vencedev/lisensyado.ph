@@ -1,22 +1,30 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   type AuthenticatedRequest,
   SessionGuard,
 } from '../auth/session.guard.js';
 import {
   CheckPracticeDto,
+  CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
   LearningOverviewDto,
   PracticeResultDto,
@@ -40,6 +48,57 @@ export class LearningController {
     @Param('programId', ParseUUIDPipe) programId: string,
   ): Promise<LearningOverviewDto> {
     return this.learningService.getProgramOverview(req.user.id, programId);
+  }
+
+  @Get('lessons/:lessonId/document')
+  @ApiOkResponse({ type: Object })
+  getLessonDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ) {
+    return this.learningService.getLessonDocument(req.user.id, lessonId);
+  }
+
+  @Get('lessons/:lessonId/annotations')
+  @ApiOkResponse({ type: [Object] })
+  listAnnotations(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ) {
+    return this.learningService.listAnnotations(req.user.id, lessonId);
+  }
+
+  @Post('lessons/:lessonId/annotations')
+  @ApiCreatedResponse({ type: Object })
+  createAnnotation(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: CreateLessonAnnotationDto,
+  ) {
+    return this.learningService.createAnnotation(req.user.id, lessonId, dto);
+  }
+
+  @Delete('annotations/:annotationId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteAnnotation(
+    @Req() req: AuthenticatedRequest,
+    @Param('annotationId', ParseUUIDPipe) annotationId: string,
+  ): Promise<void> {
+    return this.learningService.deleteAnnotation(req.user.id, annotationId);
+  }
+
+  @Get('programs/:programId/search')
+  @ApiOkResponse({ type: [Object] })
+  searchProgramDocuments(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Query('q') query: string,
+  ) {
+    return this.learningService.searchProgramDocuments(
+      req.user.id,
+      programId,
+      query ?? '',
+    );
   }
 
   // route: POST /learning/lessons/:lessonId/complete -> SessionGuard -> idempotent completion insert -> 204

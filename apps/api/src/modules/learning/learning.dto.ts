@@ -1,10 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString, IsUUID, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { LessonMaterialDto } from '../content/content.dto.js';
+import { SubjectTreeDto } from '../courses/courses.dto.js';
 
 export class LessonDto {
   @ApiProperty()
   id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  subjectId!: string;
 
   @ApiProperty()
   subjectCode!: string;
@@ -29,6 +33,80 @@ export class LessonDto {
 
   @ApiProperty({ type: [LessonMaterialDto] })
   materials!: LessonMaterialDto[];
+}
+
+export class CreateLessonAnnotationDto {
+  @ApiProperty({ enum: ['highlight', 'marker', 'bookmark', 'markdown-note'] })
+  @IsIn(['highlight', 'marker', 'bookmark', 'markdown-note'])
+  kind!: 'highlight' | 'marker' | 'bookmark' | 'markdown-note';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  blockId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  startOffset?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  endOffset?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  selectedText?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  markdown?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  color?: string;
+}
+
+export class LessonAnnotationDto {
+  @ApiProperty()
+  id!: string;
+  @ApiProperty()
+  lessonId!: string;
+  @ApiProperty()
+  kind!: string;
+  @ApiProperty({ nullable: true })
+  blockId!: string | null;
+  @ApiProperty({ nullable: true })
+  startOffset!: number | null;
+  @ApiProperty({ nullable: true })
+  endOffset!: number | null;
+  @ApiProperty({ nullable: true })
+  selectedText!: string | null;
+  @ApiProperty({ nullable: true })
+  markdown!: string | null;
+  @ApiProperty({ nullable: true })
+  color!: string | null;
+  @ApiProperty()
+  unavailable!: boolean;
+}
+
+export class LessonDocumentSearchResultDto {
+  @ApiProperty()
+  lessonId!: string;
+  @ApiProperty()
+  title!: string;
+  @ApiProperty()
+  subjectCode!: string;
+  @ApiProperty()
+  blockId!: string;
+  @ApiProperty()
+  excerpt!: string;
 }
 
 export class PracticeQuestionDto {
@@ -66,6 +144,9 @@ export class FlashcardDto {
 }
 
 export class LearningOverviewDto {
+  @ApiProperty({ type: () => [SubjectTreeDto] })
+  topics!: SubjectTreeDto[];
+
   @ApiProperty({ type: [LessonDto] })
   lessons!: LessonDto[];
 

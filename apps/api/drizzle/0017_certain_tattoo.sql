@@ -1,0 +1,1 @@
+ALTER TABLE "subjects" ADD COLUMN "description" text DEFAULT '' NOT NULL;

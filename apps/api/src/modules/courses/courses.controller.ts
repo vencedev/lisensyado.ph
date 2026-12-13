@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Req,
@@ -21,11 +22,18 @@ import {
   type AuthenticatedRequest,
   SessionGuard,
 } from '../auth/session.guard.js';
+import { RequireRoles, RolesGuard } from '../auth/roles.guard.js';
 import {
+  CreateProgramDto,
+  RequestProgramChangeDto,
+  ProgramChangeRequestDto,
+  CreateSubjectDto,
   OnboardingDto,
   ProgramDto,
   ProgramRegistrationDto,
   RegisterProgramDto,
+  SubjectDto,
+  UpdateSubjectDto,
 } from './courses.dto.js';
 import { CoursesService } from './courses.service.js';
 
@@ -41,6 +49,42 @@ export class CoursesController {
     return this.coursesService.listPrograms();
   }
 
+  @Post()
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireRoles('admin')
+  @ApiCookieAuth('session')
+  @ApiCreatedResponse({ type: ProgramDto })
+  createProgram(@Body() dto: CreateProgramDto): Promise<ProgramDto> {
+    return this.coursesService.createProgram(dto);
+  }
+
+  // route: POST /programs/:programId/subjects -> Admin -> create Subject -> 201 SubjectDto
+  @Post(':programId/subjects')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireRoles('admin')
+  @ApiCookieAuth('session')
+  @ApiCreatedResponse({ type: SubjectDto })
+  createSubject(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: CreateSubjectDto,
+  ): Promise<SubjectDto> {
+    return this.coursesService.createSubject(programId, dto);
+  }
+
+  // route: PATCH /programs/:programId/subjects/:subjectId -> Admin -> update Topic details -> 200 SubjectDto
+  @Patch(':programId/subjects/:subjectId')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireRoles('admin')
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: SubjectDto })
+  updateSubject(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Param('subjectId', ParseUUIDPipe) subjectId: string,
+    @Body() dto: UpdateSubjectDto,
+  ): Promise<SubjectDto> {
+    return this.coursesService.updateSubject(programId, subjectId, dto);
+  }
+
   // route: GET /programs/registrations -> SessionGuard -> query user registrations -> 200 ProgramRegistrationDto[]
   @Get('registrations')
   @UseGuards(SessionGuard)
@@ -50,6 +94,31 @@ export class CoursesController {
     @Req() req: AuthenticatedRequest,
   ): Promise<ProgramRegistrationDto[]> {
     return this.coursesService.listMyRegistrations(req.user.id);
+  }
+
+  @Get('change-requests/me')
+  @UseGuards(SessionGuard)
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: [ProgramChangeRequestDto] })
+  listMyProgramChangeRequests(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<ProgramChangeRequestDto[]> {
+    return this.coursesService.listMyProgramChangeRequests(req.user.id);
+  }
+
+  @Post('change-requests')
+  @UseGuards(SessionGuard)
+  @ApiCookieAuth('session')
+  @ApiCreatedResponse({ type: ProgramChangeRequestDto })
+  requestProgramChange(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: RequestProgramChangeDto,
+  ): Promise<ProgramChangeRequestDto> {
+    return this.coursesService.requestProgramChange(
+      req.user.id,
+      dto.programId,
+      dto.targetExamDate,
+    );
   }
 
   // route: POST /programs/registrations -> SessionGuard -> validate UUID -> idempotent insert -> 201 ProgramRegistrationDto

@@ -29,14 +29,20 @@ type ChallengeRow = {
   emailCodeSentAt: Date | null;
 };
 
-function createFakeDb(initialSessions: SessionRow[] = []) {
+function createFakeDb(
+  initialSessions: SessionRow[] = [],
+  allowMultipleSessions = false,
+) {
   const state = {
     sessions: [...initialSessions],
     challenges: [] as ChallengeRow[],
+    allowMultipleSessions,
   };
 
   function selectedRows(table: unknown) {
-    if (table === users) return [{ id: 'u1' }];
+    if (table === users) {
+      return [{ id: 'u1', allowMultipleSessions: state.allowMultipleSessions }];
+    }
     if (table === sessions) {
       return state.sessions.filter((session) => session.expiresAt > new Date());
     }
@@ -256,6 +262,59 @@ describe('AuthService', () => {
       ),
     ).resolves.toMatchObject({ status: 'approved' });
     expect(state.sessions).toHaveLength(1);
+  });
+
+  it('creates an additional session when multi-device login is enabled', async () => {
+    const { db, state } = createFakeDb(
+      [
+        {
+          userId: 'u1',
+          tokenHash: hashSessionToken('existing-session'),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      ],
+      true,
+    );
+    const service = new AuthService(db, createUsersService() as never);
+
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+
+    expect(outcome).toHaveProperty('sessionToken');
+    expect(state.sessions).toHaveLength(2);
+    expect(state.sessions[0].tokenHash).toBe(
+      hashSessionToken('existing-session'),
+    );
+    expect(state.challenges).toHaveLength(0);
+  });
+
+  it('keeps existing sessions when multi-device login is disabled', async () => {
+    const { db, state } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('first-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken('second-session'),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const service = new AuthService(db, createUsersService() as never);
+
+    const outcome = await service.login({
+      email: 'a@gmail.com',
+      password: 'correct-pass',
+    });
+
+    expect(outcome).toHaveProperty('requiresApproval', true);
+    expect(state.sessions.map((session) => session.tokenHash)).toEqual([
+      hashSessionToken('first-session'),
+      hashSessionToken('second-session'),
+    ]);
   });
 
   it('denies a request without replacing the existing session', async () => {

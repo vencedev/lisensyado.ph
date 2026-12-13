@@ -1,6 +1,766 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Lisensyado E2E journeys", () => {
+  test("admin publishes imported lesson JSON without a required preview", async ({
+    page,
+  }) => {
+    let importRequests = 0;
+    await page.route("https://example.test/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: Buffer.from("mock image"),
+      }),
+    );
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/auth/me") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "import-admin",
+            email: "import-admin@lisensyado.ph",
+            fullName: "Import Admin",
+            nickname: null,
+            role: "admin",
+          }),
+        });
+        return;
+      }
+      if (pathname === "/programs") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            { id: "program-1", code: "CE", name: "Civil Engineering" },
+          ]),
+        });
+        return;
+      }
+      if (pathname === "/content/programs/program-1/authoring") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            subjects: [
+              { id: "subject-1", code: "MSTE", name: "Mathematics" },
+            ],
+            lessons: [
+              {
+                id: "lesson-1",
+                subjectId: "subject-1",
+                subjectCode: "MSTE",
+                title: "Beam Basics",
+                summary: "",
+                bodyMarkdown: "",
+                isFreePreview: false,
+                sortOrder: 0,
+                documentObjectKey: null,
+              },
+            ],
+            questions: [],
+            flashcards: [],
+          }),
+        });
+        return;
+      }
+      if (
+        pathname === "/content/lessons/lesson-1/embedded-document" &&
+        route.request().method() === "POST"
+      ) {
+        importRequests += 1;
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            objectKey: "lesson-documents/lesson-1/test.json",
+            warnings: [],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.goto("/admin/content");
+    const json = JSON.stringify({
+      title: "Beam Basics",
+      blocks: [
+        { type: "heading", level: 2, text: "Introduction" },
+        { type: "paragraph", text: "The moment is \\(M_u = 120\\text{ kN-m}\\)." },
+        { type: "math", latex: "M_n = C\\left(d - \\frac{a}{2}\\right)", display: true },
+        {
+          type: "image",
+          url: "https://example.test/beam-section.png",
+          alt: "Beam cross-section",
+          caption: "Figure 1 — Beam cross-section",
+        },
+      ],
+    });
+    await page
+      .getByRole("textbox", { name: "Embedded lesson JSON" })
+      .fill(json);
+
+    const publishButton = page.getByRole("button", { name: "Publish JSON" });
+    await expect(publishButton).toBeEnabled();
+    await publishButton.click();
+    await expect(page.getByRole("status")).toContainText(
+      "Embedded lesson document imported",
+    );
+    expect(importRequests).toBe(1);
+  });
+
+  test("admin creates root and nested topics from topic navigation", async ({
+    page,
+  }) => {
+    const subjects: Array<{
+      id: string;
+      parentId: string | null;
+      code: string;
+      name: string;
+      description: string;
+      sortOrder: number;
+    }> = [
+      {
+        id: "subject-1",
+        parentId: null,
+        code: "MSTE",
+        name: "Mathematics",
+        description: "Core mathematics topics.",
+        sortOrder: 0,
+      },
+    ];
+    const subjectRequests: Record<string, unknown>[] = [];
+    const updateRequests: Record<string, unknown>[] = [];
+    let deleteRequest = false;
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      let data: unknown = [];
+      let status = 200;
+      if (pathname === "/auth/me") {
+        data = {
+          id: "topic-admin",
+          email: "topic-admin@lisensyado.ph",
+          fullName: "Topic Admin",
+          role: "admin",
+        };
+      } else if (pathname === "/programs") {
+        data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
+      } else if (pathname === "/content/programs/program-1/authoring") {
+        data = {
+          subjects,
+          lessons: [],
+          questions: [],
+          flashcards: [],
+        };
+      } else if (
+        pathname === "/programs/program-1/subjects" &&
+        route.request().method() === "POST"
+      ) {
+        const subjectRequest = route.request().postDataJSON() as {
+          code: string;
+          name: string;
+          description: string;
+          parentId?: string | null;
+        };
+        subjectRequests.push(subjectRequest);
+        const subject = {
+          id: `subject-${subjects.length + 1}`,
+          code: subjectRequest.code,
+          name: subjectRequest.name,
+          description: subjectRequest.description,
+          sortOrder: subjects.length,
+          parentId: subjectRequest.parentId ?? null,
+        };
+        subjects.push(subject);
+        data = subject;
+        status = 201;
+      } else if (
+        pathname.startsWith("/programs/program-1/subjects/") &&
+        route.request().method() === "PATCH"
+      ) {
+        const subjectId = pathname.split("/").at(-1);
+        const update = route.request().postDataJSON() as {
+          code: string;
+          name: string;
+          description: string;
+        };
+        updateRequests.push(update);
+        const subject = subjects.find((item) => item.id === subjectId);
+        if (subject) {
+          Object.assign(subject, update);
+          data = subject;
+        } else {
+          status = 404;
+        }
+      } else if (
+        pathname === "/admin/programs/program-1/subjects/subject-2" &&
+        route.request().method() === "DELETE"
+      ) {
+        deleteRequest = true;
+        const index = subjects.findIndex(
+          (subject) => subject.id === "subject-2",
+        );
+        if (index >= 0) subjects.splice(index, 1);
+        status = 204;
+      }
+
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: status === 204 ? "" : JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/content");
+    const programsRegion = page.getByRole("region", { name: "Programs" });
+    await programsRegion
+      .getByRole("button", { name: /CE Civil Engineering/ })
+      .click();
+    const topics = programsRegion;
+    await expect(topics).toContainText("Mathematics");
+    await expect(
+      topics.getByRole("button", { name: "Add new card" }),
+    ).toBeVisible();
+    await topics.getByRole("button", { name: "Edit topic MSTE" }).click();
+    const editRootDialog = page.getByRole("dialog", { name: "Edit Topic" });
+    await expect(editRootDialog.getByLabel("Subject code")).toHaveValue("MSTE");
+    await editRootDialog.getByLabel("Subject code").fill("MSTE2");
+    await editRootDialog
+      .getByLabel("Topic title")
+      .fill("Mathematics and Surveying");
+    await editRootDialog
+      .getByLabel("Description")
+      .fill("Updated core mathematics and surveying topics.");
+    await editRootDialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toContainText("Topic updated.");
+    await expect(topics).toContainText("Mathematics and Surveying");
+    expect(updateRequests[0]).toEqual({
+      code: "MSTE2",
+      name: "Mathematics and Surveying",
+      description: "Updated core mathematics and surveying topics.",
+    });
+
+    await topics.getByRole("button", { name: /Mathematics/ }).click();
+    await expect(
+      topics.getByRole("button", { name: "Edit topic MSTE2" }),
+    ).toHaveCount(0);
+    await expect(
+      topics.getByRole("button", { name: "Delete topic MSTE2" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("dialog", { name: "What would you like to create?" }),
+    ).toHaveCount(0);
+    await expect(
+      topics.getByRole("button", { name: "Add new card" }),
+    ).toBeVisible();
+    await topics.getByRole("button", { name: "Add new card" }).click();
+    const createPrompt = page.getByRole("dialog", {
+      name: "What would you like to create?",
+    });
+    await expect(createPrompt).toContainText("Selected Topic: MSTE2");
+    await createPrompt.getByRole("button", { name: "Create a lesson" }).click();
+    const lessonDialog = page.getByRole("dialog", {
+      name: "Create a lesson",
+    });
+    await expect(lessonDialog).toBeVisible();
+    await lessonDialog.getByRole("button", { name: "Cancel" }).click();
+
+    await topics.getByRole("button", { name: "Add new card" }).click();
+    await page
+      .getByRole("dialog", { name: "What would you like to create?" })
+      .getByRole("button", { name: "Create a topic" })
+      .click();
+
+    const dialog = page.getByRole("dialog", { name: "Add Topic" });
+    await dialog.getByLabel("Subject code").fill("SEC2");
+    await dialog.getByLabel("Topic title").fill("Advanced Structures");
+    await dialog
+      .getByLabel("Description")
+      .fill("Advanced structural engineering topics.");
+    await dialog.getByRole("button", { name: "Create topic" }).click();
+
+    await expect(page.getByRole("status")).toContainText("Topic added.");
+    await expect(topics).toContainText("Advanced Structures");
+    expect(subjectRequests[0]).toMatchObject({
+      code: "SEC2",
+      name: "Advanced Structures",
+      description: "Advanced structural engineering topics.",
+      parentId: "subject-1",
+    });
+    await expect(
+      topics.getByRole("button", { name: "Add new card" }),
+    ).toBeVisible();
+
+    await topics.getByRole("button", { name: "All Topics" }).click();
+    await topics.getByRole("button", { name: /Mathematics and Surveying/ }).click();
+    const addCard = topics.getByRole("button", { name: "Add new card" });
+    expect(
+      await addCard.evaluate(
+        (element: HTMLElement) =>
+          element.parentElement?.lastElementChild === element,
+      ),
+    ).toBe(true);
+    await topics.getByRole("button", { name: "Edit topic SEC2" }).click();
+    const editChildDialog = page.getByRole("dialog", { name: "Edit Topic" });
+    await editChildDialog.getByLabel("Subject code").fill("SEC3");
+    await editChildDialog
+      .getByLabel("Topic title")
+      .fill("Advanced Structural Design");
+    await editChildDialog
+      .getByLabel("Description")
+      .fill("Updated child Topic details.");
+    await editChildDialog
+      .getByRole("button", { name: "Save changes" })
+      .click();
+    await expect(topics).toContainText("Advanced Structural Design");
+    expect(updateRequests[1]).toEqual({
+      code: "SEC3",
+      name: "Advanced Structural Design",
+      description: "Updated child Topic details.",
+    });
+
+    await topics.getByRole("button", { name: "Delete topic SEC3" }).click();
+    const deleteDialog = page.getByRole("dialog", { name: "Delete SEC3?" });
+    await deleteDialog.getByRole("button", { name: "Delete topic" }).click();
+    await expect(page.getByRole("status")).toContainText("Topic deleted.");
+    await expect(topics).not.toContainText("Advanced Structures");
+    expect(deleteRequest).toBe(true);
+
+    await topics.getByRole("button", { name: "All Topics" }).click();
+    await expect(
+      topics.getByRole("button", { name: "Add new card" }),
+    ).toBeVisible();
+    await topics.getByRole("button", { name: "Add new card" }).click();
+    await page
+      .getByRole("dialog", { name: "What would you like to create?" })
+      .getByRole("button", { name: "Create a root Topic" })
+      .click();
+    const rootDialog = page.getByRole("dialog", { name: "Add Topic" });
+    await rootDialog.getByLabel("Subject code").fill("CE-CORE");
+    await rootDialog.getByLabel("Topic title").fill("Core Engineering");
+    await rootDialog
+      .getByLabel("Description")
+      .fill("Root-level engineering topics.");
+    await rootDialog.getByRole("button", { name: "Create topic" }).click();
+    await expect(page.getByRole("status")).toContainText("Topic added.");
+    expect(subjectRequests[1]).toMatchObject({
+      code: "CE-CORE",
+      name: "Core Engineering",
+    });
+    expect(subjectRequests[1]).not.toHaveProperty("parentId");
+  });
+
+  test("lesson reader navigates topics and suggests text annotations", async ({
+    page,
+  }) => {
+    type AnnotationRequest = {
+      kind: "highlight" | "marker" | "bookmark" | "markdown-note";
+      blockId?: string;
+      startOffset?: number;
+      endOffset?: number;
+      selectedText?: string;
+      markdown?: string;
+      color?: string;
+    };
+    const annotationRequests: AnnotationRequest[] = [];
+    const annotations: Array<{
+      id: string;
+      lessonId: string;
+      kind: AnnotationRequest["kind"];
+      blockId: string | null;
+      startOffset: number | null;
+      endOffset: number | null;
+      selectedText: string | null;
+      markdown: string | null;
+      color: string | null;
+      unavailable: boolean;
+    }> = [];
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const method = route.request().method();
+      let data: unknown = [];
+      let status = 200;
+      if (pathname === "/auth/me") {
+        data = {
+          id: "reader-test-user",
+          email: "reader-test@lisensyado.ph",
+          fullName: "Reader Test",
+          role: "reviewee",
+        };
+      } else if (pathname === "/programs/registrations") {
+        data = [
+          {
+            programId: "reader-test-program",
+            code: "CE",
+            name: "Civil Engineering",
+          },
+        ];
+      } else if (
+        pathname === "/learning/programs/reader-test-program/overview"
+      ) {
+        data = {
+          topics: [
+            {
+              id: "topic-mste",
+              parentId: null,
+              code: "MSTE",
+              name: "Mathematics",
+              description: "Core mathematics topics.",
+              sortOrder: 0,
+              children: [
+                {
+                  id: "topic-str",
+                  parentId: "topic-mste",
+                  code: "STR",
+                  name: "Structures",
+                  description: "Structural engineering.",
+                  sortOrder: 0,
+                  children: [],
+                },
+              ],
+            },
+          ],
+          lessons: [
+            {
+              id: "reader-test-lesson",
+              subjectId: "topic-str",
+              subjectCode: "STR",
+              title: "Beam Basics",
+              summary: "Review beam design.",
+              bodyMarkdown: "Beam design lesson.",
+              isFreePreview: true,
+              locked: false,
+              completed: false,
+              materials: [],
+            },
+            {
+              id: "reader-test-lesson-2",
+              subjectId: "topic-str",
+              subjectCode: "STR",
+              title: "Shear Design",
+              summary: "Review shear design.",
+              bodyMarkdown: "Shear design lesson.",
+              isFreePreview: true,
+              locked: false,
+              completed: false,
+              materials: [],
+            },
+          ],
+          practiceQuestions: [],
+          flashcards: [],
+        };
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson/document"
+      ) {
+        data = {
+          title: "Beam Basics",
+          blocks: [
+            { id: "first-topic", type: "heading", level: 2, text: "First Topic" },
+            {
+              id: "first-paragraph",
+              type: "paragraph",
+              text: "First topic paragraph.",
+            },
+            { id: "second-topic", type: "heading", level: 2, text: "Second Topic" },
+            {
+              id: "second-paragraph",
+              type: "paragraph",
+              text: "Second topic body.",
+            },
+          ],
+        };
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson-2/document"
+      ) {
+        data = {
+          title: "Shear Design",
+          blocks: [
+            {
+              id: "shear-content",
+              type: "paragraph",
+              text: "Shear design content.",
+            },
+          ],
+        };
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson/annotations" &&
+        method === "POST"
+      ) {
+        const request = route.request().postDataJSON() as AnnotationRequest;
+        annotationRequests.push(request);
+        const annotation = {
+          ...request,
+          id: `annotation-${annotations.length + 1}`,
+          lessonId: "reader-test-lesson",
+          blockId: request.blockId ?? null,
+          startOffset: request.startOffset ?? null,
+          endOffset: request.endOffset ?? null,
+          selectedText: request.selectedText ?? null,
+          markdown: request.markdown ?? null,
+          color: request.color ?? null,
+          unavailable: false,
+        };
+        annotations.push(annotation);
+        data = annotation;
+        status = 201;
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson/annotations"
+      ) {
+        data = annotations;
+      }
+
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/modules");
+    await page.getByRole("button", { name: /MSTE/ }).first().click();
+    await page.getByRole("button", { name: /Structures/ }).click();
+    await expect(
+      page.getByRole("button", { name: /Beam Basics/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Shear Design/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Add new card" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Delete", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Embedded lesson document" }),
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: /Beam Basics/ }).click();
+    const reader = page.getByRole("region", {
+      name: "Embedded lesson document",
+    });
+    await expect(reader).toContainText("First topic paragraph.");
+    await page.getByRole("button", { name: "Back to Structures" }).click();
+    await page.getByRole("button", { name: /Shear Design/ }).click();
+    await expect(reader).toContainText("Shear design content.");
+    await expect(reader).not.toContainText("First topic paragraph.");
+    await page.getByRole("button", { name: "Back to Structures" }).click();
+    await page.getByRole("button", { name: /Beam Basics/ }).click();
+    await expect(reader).toContainText("First topic paragraph.");
+
+    const contentsToggle = reader.locator("summary", {
+      hasText: "Table of contents",
+    }).first();
+    await expect(contentsToggle).toBeVisible();
+    await expect(
+      reader.getByRole("navigation", {
+        name: "Lesson table of contents",
+      }),
+    ).not.toBeVisible();
+    await contentsToggle.click();
+    const contents = reader.getByRole("navigation", {
+      name: "Lesson table of contents",
+    });
+    await contents.getByRole("button", { name: "Second Topic" }).click();
+    await expect(reader).toContainText("Second topic body.");
+    await expect(reader).not.toContainText("First topic paragraph.");
+    await contentsToggle.click();
+    await contents.getByRole("button", { name: "All topics" }).click();
+
+    const paragraph = reader.getByText("First topic paragraph.", {
+      exact: true,
+    });
+    await paragraph.selectText();
+    await paragraph.dispatchEvent("mouseup");
+    const toolbar = reader.getByRole("toolbar", {
+      name: "Text annotation suggestions",
+    });
+    await expect(toolbar.getByRole("button", { name: "Highlight" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Marker" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: "Note" })).toBeVisible();
+    await expect(
+      reader.locator("summary", { hasText: "Notes & marks" }).first(),
+    ).toBeVisible();
+    await expect(
+      reader.getByRole("complementary", { name: "Notes and marks" }),
+    ).not.toBeVisible();
+
+    await toolbar.getByRole("button", { name: "Note" }).click();
+    await expect(
+      reader.getByRole("complementary", { name: "Notes and marks" }),
+    ).toBeVisible();
+    await reader.getByPlaceholder("Markdown note...").fill("Review this note.");
+    await reader.getByRole("button", { name: "Add note" }).click();
+    await expect(reader.getByText("Annotation saved.")).toBeVisible();
+    expect(annotationRequests[0]).toMatchObject({
+      kind: "markdown-note",
+      blockId: "first-paragraph",
+      startOffset: 0,
+      endOffset: "First topic paragraph.".length,
+      selectedText: "First topic paragraph.",
+      markdown: "Review this note.",
+    });
+
+    await paragraph.selectText();
+    await paragraph.dispatchEvent("mouseup");
+    await reader
+      .getByRole("toolbar", { name: "Text annotation suggestions" })
+      .getByRole("button", { name: "Highlight" })
+      .click();
+    await expect(
+      reader.locator('[data-block-id="first-paragraph"] mark'),
+    ).toContainText("First topic paragraph.");
+    expect(annotationRequests[1]).toMatchObject({
+      kind: "highlight",
+      blockId: "first-paragraph",
+      startOffset: 0,
+      endOffset: "First topic paragraph.".length,
+      selectedText: "First topic paragraph.",
+      color: "yellow",
+    });
+  });
+
+  test("admin lesson preview can load subscription documents", async ({
+    page,
+  }) => {
+    let authoringDocumentRequests = 0;
+    let learningDocumentRequests = 0;
+    const authoring = {
+      subjects: [{ id: "subject-1", code: "CE", name: "Civil Engineering" }],
+      lessons: [
+        {
+          id: "lesson-1",
+          subjectId: "subject-1",
+          subjectCode: "CE",
+          title: "Concrete Design",
+          summary: "Design a beam.",
+          bodyMarkdown: "",
+          isFreePreview: false,
+          sortOrder: 0,
+          materials: [],
+        },
+        {
+          id: "lesson-2",
+          subjectId: "subject-1",
+          subjectCode: "CE",
+          title: "Reinforced Concrete Design",
+          summary: "Design a reinforced concrete member.",
+          bodyMarkdown: "",
+          isFreePreview: false,
+          sortOrder: 1,
+          materials: [],
+        },
+      ],
+      questions: [],
+      flashcards: [],
+    };
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      let data: unknown = [];
+      if (pathname === "/auth/me") {
+        data = {
+          id: "content-admin",
+          email: "content-admin@lisensyado.ph",
+          fullName: "Content Admin",
+          role: "admin",
+        };
+      } else if (pathname === "/programs") {
+        data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
+      } else if (pathname === "/content/programs/program-1/authoring") {
+        data = authoring;
+      } else if (
+        pathname === "/content/lessons/lesson-1/embedded-document" &&
+        route.request().method() === "GET"
+      ) {
+        authoringDocumentRequests += 1;
+        data = {
+          title: "Concrete Design",
+          blocks: [
+            {
+              id: "published-content",
+              type: "paragraph",
+              text: "Published embedded lesson content.",
+            },
+          ],
+        };
+      } else if (pathname === "/learning/lessons/lesson-1/document") {
+        learningDocumentRequests += 1;
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Active subscription required" }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/content");
+    const topics = page.getByRole("region", {
+      name: "Topics in this Program",
+    });
+    await topics
+      .getByRole("button", { name: /Civil Engineering/ })
+      .click();
+    const lessonCards = topics.getByRole("button", {
+      name: /attached materials/,
+    });
+    await expect(lessonCards).toHaveCount(2);
+    await expect(lessonCards.nth(1)).toContainText("Reinforced Concrete Design");
+    await expect(
+      topics.getByRole("heading", { name: /Lessons in/ }),
+    ).toHaveCount(0);
+    await expect(
+      topics.getByRole("button", { name: "Delete", exact: true }),
+    ).toHaveCount(2);
+    const addCard = topics.getByRole("button", { name: "Add new card" });
+    const [addCardBox, lessonCardBox] = await Promise.all([
+      addCard.boundingBox(),
+      lessonCards.first().boundingBox(),
+    ]);
+    if (!addCardBox || !lessonCardBox) {
+      throw new Error("Expected Add new card and lesson card to be visible.");
+    }
+    expect(lessonCardBox.y).toBe(addCardBox.y);
+
+    const preview = page.getByRole("region", {
+      name: "Reviewee lesson preview",
+    });
+    await preview
+      .getByRole("button", { name: /Civil Engineering/ })
+      .click();
+    await preview
+      .getByRole("button", {
+        name: /Concrete Design/,
+      })
+      .first()
+      .click();
+
+    await expect(
+      preview.getByRole("heading", {
+        name: "Concrete Design",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(preview).toContainText("Published embedded lesson content.");
+    expect(authoringDocumentRequests).toBeGreaterThan(0);
+    expect(learningDocumentRequests).toBe(0);
+  });
+
   test("admin navigation adapts to mobile and desktop layouts", async ({
     page,
   }) => {
@@ -84,29 +844,10 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
-  test("admins can publish lessons, attach materials, and preview the learner view", async ({
+  test("admins create a lesson from a Topic and preview its JSON", async ({
     page,
   }) => {
-    type MockMaterial = {
-      id: string;
-      title: string;
-      type: "pdf" | "image" | "video";
-      url: string;
-      contentType: string | null;
-    };
-    type MockLesson = {
-      id: "lesson-1";
-      subjectId: "subject-1";
-      subjectCode: "CE";
-      title: "Concrete Design";
-      summary: "Design a beam using \\(M_u\\).";
-      bodyMarkdown: "Use \\[M_u = \\phi M_n\\] in the design check.";
-      isFreePreview: boolean;
-      sortOrder: number;
-      materials: MockMaterial[];
-    };
-    const materials: MockMaterial[] = [];
-    const lesson: MockLesson = {
+    const lesson = {
       id: "lesson-1",
       subjectId: "subject-1",
       subjectCode: "CE",
@@ -115,24 +856,28 @@ test.describe("Lisensyado E2E journeys", () => {
       bodyMarkdown: "Use \\[M_u = \\phi M_n\\] in the design check.",
       isFreePreview: true,
       sortOrder: 0,
-      materials: [],
+      materials: [] as unknown[],
     };
     const authoring = {
-      subjects: [{ id: "subject-1", code: "CE", name: "Civil Engineering" }],
-      lessons: [] as MockLesson[],
+      subjects: [
+        {
+          id: "subject-1",
+          code: "CE",
+          name: "Civil Engineering",
+          description: "Civil engineering topics.",
+        },
+      ],
+      lessons: [] as typeof lesson[],
       questions: [] as unknown[],
       flashcards: [] as unknown[],
     };
-
-    await page.route("https://materials.test/**", (route) =>
-      route.fulfill({ status: 200, body: "mock PDF" }),
-    );
-    await page.route("https://upload.test/**", (route) =>
-      route.fulfill({ status: 200 }),
-    );
+    let lessonRequest: Record<string, unknown> | null = null;
+    let updateLessonRequest: Record<string, unknown> | null = null;
+    let importedDocument: unknown = null;
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
       let data: unknown = [];
+      let status = 200;
       if (pathname === "/auth/me") {
         data = {
           id: "content-admin",
@@ -151,65 +896,51 @@ test.describe("Lisensyado E2E journeys", () => {
         pathname === "/content/lessons" &&
         route.request().method() === "POST"
       ) {
+        lessonRequest = route.request().postDataJSON() as Record<
+          string,
+          unknown
+        >;
         authoring.lessons = [{ ...lesson }];
         data = lesson;
       } else if (
-        pathname === "/content/lessons/lesson-1/material-upload-url" &&
-        route.request().method() === "POST"
+        pathname === "/content/lessons/lesson-1" &&
+        route.request().method() === "PATCH"
       ) {
-        const { type } = route.request().postDataJSON() as { type: string };
-        const extension = type === "pdf" ? "pdf" : "png";
-        data = {
-          uploadUrl: "https://upload.test/put",
-          objectKey: `lesson-materials/lesson-1/123e4567-e89b-42d3-a456-426614174000.${extension}`,
-        };
+        const update = route.request().postDataJSON() as Record<
+          string,
+          unknown
+        >;
+        updateLessonRequest = update;
+        const authoringLesson = authoring.lessons.find(
+          (item) => item.id === "lesson-1",
+        );
+        if (authoringLesson) Object.assign(authoringLesson, update);
+        status = 204;
       } else if (
-        pathname === "/content/lessons/lesson-1/materials" &&
-        route.request().method() === "POST"
+        pathname === "/content/lessons/lesson-1/embedded-document" &&
+        route.request().method() === "GET"
       ) {
-        const { objectKey, title } = route.request().postDataJSON() as {
-          objectKey: string;
-          title: string;
-        };
-        const material: MockMaterial = objectKey.endsWith(".pdf")
-          ? {
-              id: "material-pdf",
-              title,
-              type: "pdf",
-              url: "https://materials.test/beam-reference.pdf",
-              contentType: "application/pdf",
-            }
-          : {
-              id: "material-image",
-              title,
-              type: "image",
-              url: "https://materials.test/beam-diagram.png",
-              contentType: "image/png",
-            };
-        materials.push(material);
-        lesson.materials = materials;
-        authoring.lessons = [{ ...lesson }];
-        data = material;
+        data =
+          typeof importedDocument === "object" && importedDocument
+            ? importedDocument
+            : {
+                title: "Concrete Design",
+                blocks: [],
+              };
       } else if (
-        pathname === "/content/lessons/lesson-1/video-links" &&
+        pathname === "/content/lessons/lesson-1/embedded-document" &&
         route.request().method() === "POST"
       ) {
-        const video: MockMaterial = {
-          id: "material-video",
-          title: "Beam design walkthrough",
-          type: "video",
-          url: "https://video.example/beam-design",
-          contentType: null,
+        const body = route.request().postDataJSON() as {
+          document: unknown;
         };
-        materials.push(video);
-        lesson.materials = materials;
-        authoring.lessons = [{ ...lesson }];
-        data = video;
+        importedDocument = body.document;
+        data = { document: body.document, warnings: [] };
       }
       await route.fulfill({
-        status: 200,
+        status,
         contentType: "application/json",
-        body: JSON.stringify(data),
+        body: status === 204 ? "" : JSON.stringify(data),
       });
     });
 
@@ -217,111 +948,101 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(
       page.getByRole("heading", { name: "Review Materials" }),
     ).toBeVisible();
-    await page.getByLabel("Lesson title").fill(lesson.title);
-    await page.getByLabel("Lesson summary").fill(lesson.summary);
-    await page.getByLabel("Lesson content").fill(lesson.bodyMarkdown);
-    await page.getByRole("button", { name: "Publish lesson" }).click();
+    const programs = page.getByRole("region", { name: "Programs" });
+    await programs
+      .getByRole("button", { name: /CE Civil Engineering/ })
+      .click();
+    const topics = page.getByRole("region", {
+      name: "Topics in this Program",
+    });
+    await topics
+      .getByRole("button", { name: "CE Civil Engineering" })
+      .click();
+    await topics.getByRole("button", { name: "Add new card" }).click();
+    const createPrompt = page.getByRole("dialog", {
+      name: "What would you like to create?",
+    });
+    await createPrompt.getByRole("button", { name: "Create a lesson" }).click();
+    const lessonDialog = page.getByRole("dialog", {
+      name: "Create a lesson",
+    });
+    await lessonDialog.getByLabel("Lesson title").fill(lesson.title);
+    await lessonDialog.getByLabel("Lesson summary").fill(lesson.summary);
+    await lessonDialog.getByLabel("Lesson content").fill(lesson.bodyMarkdown);
+    await lessonDialog.getByRole("button", { name: "Publish lesson" }).click();
     await expect(page.getByRole("status")).toContainText("Lesson published");
     await expect(
-      page.getByRole("heading", { name: /Materials for Concrete Design/ }),
+      page.getByRole("heading", {
+        name: /Embedded document for Concrete Design/,
+      }),
     ).toBeVisible();
 
-    await page.getByLabel("PDF or image file").setInputFiles({
-      name: "beam-reference.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from("sample PDF data"),
-    });
-    await page.getByRole("button", { name: "Upload material" }).click();
-    await expect(page.getByRole("status")).toContainText("Material added");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.getByLabel("PDF or image file").setInputFiles({
-      name: "beam-diagram.png",
-      mimeType: "image/png",
-      buffer: Buffer.from("sample PNG data"),
-    });
-    await page.getByRole("button", { name: "Upload material" }).click();
-    await expect(page.getByRole("status")).toContainText("Material added");
-
-    await page.getByLabel("Video title").fill("Beam design walkthrough");
+    const document = {
+      title: "Concrete Design",
+      blocks: [
+        { id: "design-check", type: "heading", level: 2, text: "Design check" },
+        {
+          id: "design-rule",
+          type: "paragraph",
+          text: "A beam resists bending.",
+        },
+      ],
+    };
     await page
-      .getByLabel("Video URL")
-      .fill("https://video.example/beam-design");
-    await page.getByRole("button", { name: "Add video link" }).click();
-    await expect(page.getByRole("status")).toContainText("Video link added");
-
-    const adminPdfButton = page
-      .getByRole("button", {
-        name: /beam-reference/,
-      })
-      .first();
-    await expect(adminPdfButton).toContainText("beam-reference");
-    await expect(adminPdfButton).toContainText("View module");
-    await expect(adminPdfButton).not.toContainText("PDF");
-    await adminPdfButton.click();
-    const adminPdfPreview = page
-      .getByRole("region", { name: "PDF preview for beam-reference" })
-      .first();
-    await expect(adminPdfPreview).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await adminPdfButton.click();
-    await expect(adminPdfPreview).toBeHidden();
-
-    const preview = page.getByRole("region", {
-      name: "Reviewee lesson preview",
+      .getByLabel("Embedded lesson JSON")
+      .fill(JSON.stringify(document));
+    await page.getByRole("button", { name: "Preview JSON" }).click();
+    const jsonPreview = page.getByRole("region", {
+      name: "Imported JSON preview",
     });
-    await preview.getByRole("button", { name: /Concrete Design/ }).click();
-    await expect(
-      preview.locator("article").getByText("Use", { exact: false }),
-    ).toBeVisible();
-    const pdfPreviewButton = preview.getByRole("button", {
-      name: /beam-reference/,
+    await expect(jsonPreview).toContainText("A beam resists bending.");
+    await page.getByRole("button", { name: "Publish JSON" }).click();
+    await expect(page.getByRole("status")).toContainText(
+      "Embedded lesson document imported.",
+    );
+    await topics
+      .getByRole("button", { name: /Concrete Design/ })
+      .click();
+    const lessonPreview = page.getByRole("dialog", {
+      name: "Concrete Design",
     });
-    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "false");
-    await expect(pdfPreviewButton).toContainText("View module");
-    await pdfPreviewButton.click();
-    const pdfPreview = preview.getByRole("region", {
-      name: "PDF preview for beam-reference",
+    await expect(lessonPreview).toBeVisible();
+    await expect(lessonPreview).toContainText("A beam resists bending.");
+    await lessonPreview
+      .getByRole("button", { name: "Close lesson preview" })
+      .click();
+    await topics
+      .getByRole("button", { name: "Edit lesson Concrete Design" })
+      .click();
+    const editLessonDialog = page.getByRole("dialog", {
+      name: "Edit a lesson",
     });
-    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "true");
-    await expect(pdfPreview).toBeVisible();
-    await expect(pdfPreviewButton).toContainText("beam-reference");
-    await expect(pdfPreviewButton).toContainText("Hide module");
-    await expect(
-      pdfPreview.getByTitle("beam-reference PDF preview"),
-    ).toBeVisible();
-    await expect(pdfPreview.getByRole("link")).toHaveCount(0);
-    await expect(pdfPreview.getByRole("button")).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/admin\/content$/);
-    const materialBox = await preview
-      .getByRole("region", { name: "Lesson materials" })
-      .boundingBox();
-    const pdfPreviewBox = await pdfPreview.boundingBox();
-    expect(materialBox).not.toBeNull();
-    expect(pdfPreviewBox).not.toBeNull();
-    if (!materialBox || !pdfPreviewBox) {
-      throw new Error("Lesson material preview should have a visible layout.");
-    }
-    expect(pdfPreviewBox.width).toBeGreaterThan(materialBox.width * 0.8);
-    await pdfPreviewButton.click();
-    await expect(pdfPreviewButton).toHaveAttribute("aria-expanded", "false");
-    await expect(pdfPreview).toBeHidden();
-
-    await preview.getByRole("button", { name: /beam-diagram/ }).click();
-    const imagePreview = preview.getByRole("region", {
-      name: "IMAGE preview for beam-diagram",
+    await editLessonDialog
+      .getByLabel("Lesson title")
+      .fill("Concrete Design Revised");
+    await editLessonDialog
+      .getByLabel("Lesson summary")
+      .fill("Updated beam design summary.");
+    await editLessonDialog
+      .getByLabel("Lesson content")
+      .fill("Updated Markdown lesson content.");
+    await editLessonDialog
+      .getByRole("button", { name: "Save changes" })
+      .click();
+    await expect(page.getByRole("status")).toContainText("Lesson updated.");
+    await expect(topics).toContainText("Concrete Design Revised");
+    expect(lessonRequest).toMatchObject({
+      subjectId: "subject-1",
+      title: lesson.title,
+      summary: lesson.summary,
+      bodyMarkdown: lesson.bodyMarkdown,
     });
-    await expect(imagePreview).toBeVisible();
-    await expect(
-      imagePreview.getByRole("img", { name: "beam-diagram" }),
-    ).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(
-      preview.getByRole("link", { name: /Beam design walkthrough/ }),
-    ).toBeVisible();
-    await expect(
-      preview.getByRole("button", { name: "Mark complete" }),
-    ).toHaveCount(0);
+    expect(updateLessonRequest).toEqual({
+      title: "Concrete Design Revised",
+      summary: "Updated beam design summary.",
+      bodyMarkdown: "Updated Markdown lesson content.",
+    });
+    expect(importedDocument).toEqual(document);
   });
 
   test("leaderboards use the primary registered Program without a picker", async ({
@@ -566,7 +1287,7 @@ test.describe("Lisensyado E2E journeys", () => {
     );
   });
 
-  test("mobile lesson selectors remain inside the lesson panel", async ({
+  test("mobile lesson cards remain inside the lesson grid", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 383, height: 800 });
@@ -620,7 +1341,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await page.goto("/modules");
     await page.getByRole("button", { name: /MSTE/ }).first().click();
     const lesson = page.getByRole("button", {
-      name: /Engineering Economy: Simple & Compound Interest Free Preview/,
+      name: /Engineering Economy: Simple & Compound Interest/,
     });
     const box = await lesson.boundingBox();
 

@@ -25,6 +25,10 @@ export type UserSummary = {
   targetExamDate: string | null;
 };
 
+export type AdminUserSummary = UserSummary & {
+  allowMultipleSessions: boolean;
+};
+
 export type PublicUser = UserSummary & {
   avatarUrl: string | null;
 };
@@ -132,7 +136,7 @@ export class UsersService {
     return created;
   }
 
-  async listUsers(): Promise<UserSummary[]> {
+  async listUsers(): Promise<AdminUserSummary[]> {
     return this.requireDb()
       .select({
         id: users.id,
@@ -141,9 +145,39 @@ export class UsersService {
         nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
+        allowMultipleSessions: users.allowMultipleSessions,
       })
       .from(users)
       .orderBy(asc(users.createdAt));
+  }
+
+  async updateMultipleSessionLogin(
+    userIds: string[],
+    allowMultipleSessions: boolean,
+  ): Promise<AdminUserSummary[]> {
+    if (userIds.length === 0) {
+      throw new BadRequestException('Select at least one user');
+    }
+
+    return this.requireDb().transaction(async (tx) => {
+      const updated = await tx
+        .update(users)
+        .set({ allowMultipleSessions })
+        .where(inArray(users.id, userIds))
+        .returning({
+          id: users.id,
+          email: users.email,
+          fullName: users.fullName,
+          nickname: users.nickname,
+          role: users.role,
+          targetExamDate: users.targetExamDate,
+          allowMultipleSessions: users.allowMultipleSessions,
+        });
+      if (updated.length !== userIds.length) {
+        throw new NotFoundException('One or more users were not found');
+      }
+      return updated;
+    });
   }
 
   async listLeaderboardProfiles(
@@ -287,7 +321,7 @@ export class UsersService {
   async updateRole(
     userId: string,
     role: 'reviewee' | 'instructor' | 'admin',
-  ): Promise<UserSummary | null> {
+  ): Promise<AdminUserSummary | null> {
     const [updated] = await this.requireDb()
       .update(users)
       .set({ role })
@@ -299,6 +333,7 @@ export class UsersService {
         nickname: users.nickname,
         role: users.role,
         targetExamDate: users.targetExamDate,
+        allowMultipleSessions: users.allowMultipleSessions,
       });
     return updated ?? null;
   }
