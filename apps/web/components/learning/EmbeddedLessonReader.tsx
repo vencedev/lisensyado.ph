@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Fragment,
   useEffect,
@@ -1318,6 +1319,12 @@ export function EmbeddedLessonReader({
             </Fragment>
           ))}
         </article>
+        {!previewMode && (
+          <LessonFlashcardActivationPanel
+            lessonId={lessonId}
+            programId={programId}
+          />
+        )}
       </div>
       {selectionAnchor && (
         <div
@@ -1367,5 +1374,153 @@ export function EmbeddedLessonReader({
         />
       )}
     </div>
+  );
+}
+
+function LessonFlashcardActivationPanel({
+  lessonId,
+  programId,
+}: {
+  lessonId: string;
+  programId: string;
+}) {
+  const queryClient = useQueryClient();
+  const [draftSelection, setDraftSelection] = useState<string[] | null>(null);
+  const [activationNotice, setActivationNotice] = useState<string | null>(null);
+
+  const cardsQuery = useQuery({
+    queryKey: ["learning", "lesson-flashcards", lessonId],
+    enabled: Boolean(lessonId),
+    queryFn: async () => {
+      const res = await api.GET("/learning/lessons/{lessonId}/flashcards", {
+        params: { path: { lessonId } },
+      });
+      if (res.error) return [];
+      return res.data ?? [];
+    },
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: async (flashcardIds: string[]) => {
+      const res = await api.POST(
+        "/learning/lessons/{lessonId}/flashcards/activate",
+        {
+          params: { path: { lessonId } },
+          body: { flashcardIds },
+        },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to update flashcard activation.");
+      }
+      return res.data;
+    },
+    onSuccess: (updated) => {
+      setDraftSelection(null);
+      const count = updated.filter((c) => c.activated).length;
+      setActivationNotice(
+        `${count} flashcard${count === 1 ? "" : "s"} active in your Flash Cards deck.`,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "lesson-flashcards", lessonId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "overview", programId],
+      });
+    },
+  });
+
+  const cards = cardsQuery.data ?? [];
+  if (cards.length === 0) return null;
+
+  const activeIds =
+    draftSelection ?? cards.filter((c) => c.activated).map((c) => c.id);
+  const activeSet = new Set(activeIds);
+  const serverActiveCount = cards.filter((c) => c.activated).length;
+
+  return (
+    <section
+      aria-label="Lesson flashcards activation"
+      className="mt-5 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 sm:p-5 space-y-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-display text-base font-bold text-ink">
+            Activate Lesson Flashcards
+          </h3>
+          <p className="text-xs text-ink-secondary">
+            Choose which flashcards from this lesson appear in your Flash Cards
+            deck ({serverActiveCount} of {cards.length} active).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDraftSelection(cards.map((c) => c.id))}
+            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            onClick={() => setDraftSelection([])}
+            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink-secondary hover:border-accent cursor-pointer"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            disabled={activateMutation.isPending}
+            onClick={() => activateMutation.mutate(activeIds)}
+            className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
+          >
+            {activateMutation.isPending
+              ? "Saving..."
+              : `Activate Selected (${activeIds.length})`}
+          </button>
+        </div>
+      </div>
+
+      {activationNotice && (
+        <p role="status" className="text-xs font-semibold text-accent">
+          {activationNotice}
+        </p>
+      )}
+
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {cards.map((card) => {
+          const checked = activeSet.has(card.id);
+          return (
+            <label
+              key={card.id}
+              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs transition ${
+                checked
+                  ? "border-accent bg-surface-soft/50"
+                  : "border-[var(--border-subtle)] bg-canvas"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => {
+                  const next = checked
+                    ? activeIds.filter((id) => id !== card.id)
+                    : [...activeIds, card.id];
+                  setDraftSelection(next);
+                }}
+                className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+              />
+              <div className="min-w-0 space-y-1">
+                <p className="font-semibold text-ink">
+                  <MathText text={card.front} />
+                </p>
+                <p className="text-ink-secondary">
+                  <MathText text={card.back} />
+                </p>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+    </section>
   );
 }

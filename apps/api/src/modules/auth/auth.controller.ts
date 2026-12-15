@@ -43,6 +43,8 @@ import {
 import { AuthService, type AuthLoginOutcome } from './auth.service.js';
 import { type AuthenticatedRequest, SessionGuard } from './session.guard.js';
 import { UsersService } from '../users/users.service.js';
+import { AuthorizationService } from './authorization.service.js';
+import { UserPortalAccessDto } from './staff-roles.dto.js';
 
 const COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -88,7 +90,21 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly usersService: UsersService,
+    private readonly authorizationService: AuthorizationService,
   ) {}
+
+  @Get('portal-access')
+  @UseGuards(SessionGuard)
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: UserPortalAccessDto })
+  async getPortalAccess(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<UserPortalAccessDto> {
+    return this.authorizationService.getPortalAccess(
+      req.user.id,
+      req.user.role,
+    );
+  }
 
   // route: POST /auth/register -> rate limit -> validate DTO -> AuthService.register -> set HttpOnly session cookie -> 201 AuthUserDto
   @Post('register')
@@ -210,7 +226,11 @@ export class AuthController {
 
   @Post('login/email-code')
   @UseGuards(RateLimitGuard)
-  @RateLimit({ keyPrefix: 'auth:login:email-code', limit: 3, windowSeconds: 60 })
+  @RateLimit({
+    keyPrefix: 'auth:login:email-code',
+    limit: 3,
+    windowSeconds: 60,
+  })
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiCookieAuth('auth_challenge')
@@ -301,7 +321,8 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
     const sessionToken = getCookieValue(req.headers.cookie, 'session');
-    if (!sessionToken) throw new UnauthorizedException('Missing session cookie');
+    if (!sessionToken)
+      throw new UnauthorizedException('Missing session cookie');
     await this.authService.approveLoginRequest(
       req.user.id,
       sessionToken,
@@ -321,7 +342,8 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
   ): Promise<void> {
     const sessionToken = getCookieValue(req.headers.cookie, 'session');
-    if (!sessionToken) throw new UnauthorizedException('Missing session cookie');
+    if (!sessionToken)
+      throw new UnauthorizedException('Missing session cookie');
     await this.authService.denyLoginRequest(
       req.user.id,
       sessionToken,

@@ -105,7 +105,7 @@ export class AuthUserDto {
   @ApiProperty({ type: String, nullable: true })
   nickname!: string | null;
 
-  @ApiProperty({ example: 'reviewee' })
+  @ApiProperty({ enum: ['reviewee', 'admin'], example: 'reviewee' })
   role!: string;
 
   @ApiProperty({ type: String, nullable: true })

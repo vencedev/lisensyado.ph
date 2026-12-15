@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
-import { ROLES_KEY, RolesGuard } from '../auth/roles.guard.js';
+import { CAPABILITIES_KEY, RolesGuard } from '../auth/roles.guard.js';
 import { CoursesController } from './courses.controller.js';
 import { buildSubjectTree, CoursesService } from './courses.service.js';
 
@@ -159,11 +159,7 @@ describe('CoursesService', () => {
   });
 
   it('updates Topic details and rejects duplicate codes', async () => {
-    const fakeDb = createUpdateSubjectDb([
-      [{ id: 'p1' }],
-      [{ id: 's1' }],
-      [],
-    ]);
+    const fakeDb = createUpdateSubjectDb([[{ id: 'p1' }], [{ id: 's1' }], []]);
     const service = new CoursesService(fakeDb as never, {} as never);
 
     await expect(
@@ -239,8 +235,7 @@ describe('CoursesService', () => {
       const builder = {
         from: () => builder,
         where: () => builder,
-        limit: () =>
-          Promise.resolve(hasChild ? [{ id: 'child-topic' }] : []),
+        limit: () => Promise.resolve(hasChild ? [{ id: 'child-topic' }] : []),
       };
       return { select: () => builder };
     };
@@ -262,31 +257,44 @@ describe('CoursesService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('restricts Subject creation and updates to Admins', () => {
-    const guard = new RolesGuard(new Reflector());
+  it('restricts Subject creation and updates to authorized capability holders', async () => {
+    const guard = new RolesGuard(new Reflector(), {
+      hasAllCapabilities: async () => false,
+      hasAnyCapability: async () => false,
+    } as never);
     const createContext = {
       getHandler: () => CoursesController.prototype.createSubject,
       getClass: () => CoursesController,
       switchToHttp: () => ({
-        getRequest: () => ({ user: { role: 'instructor' } }),
+        getRequest: () => ({ user: { role: 'reviewee' } }),
       }),
     } as never;
     const updateContext = {
       getHandler: () => CoursesController.prototype.updateSubject,
       getClass: () => CoursesController,
       switchToHttp: () => ({
-        getRequest: () => ({ user: { role: 'instructor' } }),
+        getRequest: () => ({ user: { role: 'reviewee' } }),
       }),
     } as never;
 
     expect(
-      new Reflector().get<string[]>(ROLES_KEY, CoursesController.prototype.createSubject),
-    ).toEqual(['admin']);
+      new Reflector().get<string[]>(
+        CAPABILITIES_KEY,
+        CoursesController.prototype.createSubject,
+      ),
+    ).toEqual(['courses.manage_topics']);
     expect(
-      new Reflector().get<string[]>(ROLES_KEY, CoursesController.prototype.updateSubject),
-    ).toEqual(['admin']);
-    expect(() => guard.canActivate(createContext)).toThrow(ForbiddenException);
-    expect(() => guard.canActivate(updateContext)).toThrow(ForbiddenException);
+      new Reflector().get<string[]>(
+        CAPABILITIES_KEY,
+        CoursesController.prototype.updateSubject,
+      ),
+    ).toEqual(['courses.manage_topics']);
+    await expect(guard.canActivate(createContext)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(guard.canActivate(updateContext)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 
   it('throws NotFoundException when registering for an unknown program', async () => {

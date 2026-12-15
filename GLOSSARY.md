@@ -8,6 +8,10 @@ Lisensyado is a subscription-based licensure examination review platform, initia
 Any authenticated person with an account on Lisensyado.
 _Avoid_: Account, member
 
+**Account Role**:
+One of the built-in access categories **Admin** or **Reviewee**. A **User** may also hold one or more **Staff Roles**.
+_Avoid_: Staff role
+
 **Reviewee**:
 A **User** registered in one or more **Programs** to prepare for and take licensure review and exams.
 _Avoid_: Candidate, student, examinee
@@ -29,7 +33,7 @@ contain child Topics and lessons.
 _Avoid_: Category, module
 
 **Instructor**:
-A **User** who authors or teaches review content and courses.
+A **User** who authors or teaches review content and courses; the corresponding access is granted through a custom **Staff Role**, not a built-in **Account Role**.
 _Avoid_: Teacher, tutor, author
 
 **Review Center**:
@@ -49,13 +53,36 @@ _Avoid_: Quiz, test, drill
 An untimed or self-paced learning drill or flashcard activity.
 _Avoid_: Mock exam, formal exam
 
+**Practice Question**:
+A structured question with a prompt, answer key, and explanation, associated
+with a **Subject** for the Question Bank and **Practice**. **Formal Exam**
+eligibility follows the **Program**'s question-pool rules.
+_Avoid_: Problem, quiz
+
+**Flashcard**:
+A two-sided learning item used in **Practice**, with a prompt on one side and
+its answer on the other.
+_Avoid_: Study card
+
 **Subscription**:
 A paid, time-bound plan granting a **Reviewee** entitlement to a specific **Program** (or bundle of **Programs**).
 _Avoid_: Membership, tier
 
 **Admin**:
-A **User** with platform-level privileges to manage **Programs**, review **Payment Proofs**, and support **Reviewees**.
-_Avoid_: Moderator, staff, superuser
+A **User** with all available platform **Capabilities** and authority over custom **Staff Roles**.
+_Avoid_: Superuser
+
+**Capability**:
+An application-defined business action that can be granted to a **Staff Role**. The API enforces a **Capability** independently of which **Role Portal** a **User** is viewing.
+_Avoid_: Task, when referring to access
+
+**Staff Role**:
+A custom, Admin-managed set of **Capabilities** assignable to existing **Users**, such as Instructor, Moderator, or Finance. A Staff Role may present all **Programs** or selected Programs in its **Role Portal**.
+_Avoid_: User type
+
+**Role Portal**:
+A staff interface associated with a **Staff Role**. A **User** can switch between portals for their assigned **Staff Roles**; each portal presents its selected Program workspaces, while API access remains the union of assigned **Capabilities**.
+_Avoid_: Role-specific application
 
 **Payment Proof**:
 A receipt image or transaction reference submitted by a **Reviewee** in **Support Chat** after paying via QR image.

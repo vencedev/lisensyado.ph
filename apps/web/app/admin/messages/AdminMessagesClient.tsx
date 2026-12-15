@@ -8,19 +8,36 @@ export default function AdminMessagesClient() {
   const queryClient = useQueryClient();
   const [selectedThreadId, setSelectedThreadId] = useState("");
   const [replyText, setReplyText] = useState("");
+  const { data: portalAccess } = useQuery({
+    queryKey: ["auth", "portal-access"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Unable to load portal access");
+      return res.data;
+    },
+  });
+  const canReply = Boolean(
+    portalAccess?.capabilities.includes("support.reply"),
+  );
 
-  const { data: threads = [], isLoading: threadsLoading } = useQuery({
+  const {
+    data: threads = [],
+    isLoading: threadsLoading,
+    isError: threadsError,
+  } = useQuery({
     queryKey: ["payments", "admin", "threads"],
+    enabled: Boolean(portalAccess),
     refetchInterval: 5000,
     queryFn: async () => {
       const res = await api.GET("/payments/admin/threads");
+      if (res.error) throw new Error("Unable to load Support Chats");
       return res.data ?? [];
     },
   });
 
   const activeThreadId = selectedThreadId || threads[0]?.threadId || "";
 
-  const { data: activeThread } = useQuery({
+  const { data: activeThread, isError: activeThreadError } = useQuery({
     queryKey: ["payments", "admin", "thread", activeThreadId],
     enabled: Boolean(activeThreadId),
     refetchInterval: 5000,
@@ -28,6 +45,7 @@ export default function AdminMessagesClient() {
       const res = await api.GET("/payments/admin/threads/{threadId}", {
         params: { path: { threadId: activeThreadId } },
       });
+      if (res.error) throw new Error("Unable to load this Support Chat");
       return res.data ?? null;
     },
   });
@@ -68,6 +86,10 @@ export default function AdminMessagesClient() {
         </h1>
         {threadsLoading ? (
           <p className="text-xs text-ink-secondary px-2">Loading...</p>
+        ) : threadsError ? (
+          <p role="alert" className="text-xs text-red-700 px-2">
+            Support Chats could not be loaded.
+          </p>
         ) : threads.length === 0 ? (
           <p className="text-xs text-ink-secondary px-2">No messages yet.</p>
         ) : (
@@ -98,7 +120,11 @@ export default function AdminMessagesClient() {
           Support Chat
         </h2>
         <div className="flex-1 min-h-64 max-h-96 overflow-y-auto space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-          {!activeThread ? (
+          {activeThreadError ? (
+            <p role="alert" className="text-xs text-red-700">
+              This Support Chat could not be loaded.
+            </p>
+          ) : !activeThread ? (
             <p className="text-xs text-ink-muted">
               Select a reviewee thread to view messages.
             </p>
@@ -137,7 +163,7 @@ export default function AdminMessagesClient() {
           )}
         </div>
 
-        {activeThreadId && (
+        {canReply && activeThreadId && (
           <form onSubmit={onSubmit} className="flex gap-2">
             <input
               type="text"
@@ -154,6 +180,11 @@ export default function AdminMessagesClient() {
               Send reply
             </button>
           </form>
+        )}
+        {sendReply.isError && (
+          <p role="alert" className="text-xs text-red-700">
+            {sendReply.error.message}
+          </p>
         )}
       </section>
     </div>

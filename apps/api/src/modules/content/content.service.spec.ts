@@ -116,7 +116,10 @@ describe('ContentService & ContentController', () => {
   it('allows deleting a Topic only after its content is removed', async () => {
     const service = new ContentService(null, {} as never);
     await expect(
-      service.assertSubjectHasNoContent(subjectContentTransaction(), 'subject-1'),
+      service.assertSubjectHasNoContent(
+        subjectContentTransaction(),
+        'subject-1',
+      ),
     ).resolves.toBeUndefined();
 
     for (const table of [lessons, questions, flashcards]) {
@@ -129,17 +132,22 @@ describe('ContentService & ContentController', () => {
     }
   });
 
-  it('blocks reviewees from ContentController authoring endpoints', () => {
-    const guard = new RolesGuard(new Reflector());
+  it('blocks reviewees from ContentController authoring endpoints', async () => {
+    const guard = new RolesGuard(new Reflector(), {
+      hasAllCapabilities: async () => false,
+      hasAnyCapability: async () => false,
+    } as never);
     const ctx = {
-      getHandler: () => ({}),
+      getHandler: () => ContentController.prototype.createLesson,
       getClass: () => ContentController,
       switchToHttp: () => ({
         getRequest: () => ({ user: { role: 'reviewee' } }),
       }),
     } as never;
 
-    expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 
   it('enforces supported material types and per-type size limits', () => {
@@ -196,10 +204,238 @@ describe('ContentService & ContentController', () => {
     });
 
     expect(result.document.blocks).toEqual([
-      { id: expect.any(String), type: 'heading', level: 2, text: 'Introduction' },
-      { id: expect.any(String), type: 'paragraph', text: 'A beam carries load.' },
+      {
+        id: expect.any(String),
+        type: 'heading',
+        level: 2,
+        text: 'Introduction',
+      },
+      {
+        id: expect.any(String),
+        type: 'paragraph',
+        text: 'A beam carries load.',
+      },
     ]);
     expect(result.warnings.join(' ')).toContain('unsupported-widget');
+  });
+
+  it('normalizes structured questions and flashcards with stable source ids', () => {
+    const source = {
+      title: 'Beam basics',
+      blocks: [{ type: 'paragraph', text: 'A beam carries load.' }],
+      questions: [
+        {
+          id: 'beam-mcq-1',
+          type: 'mcq',
+          prompt: 'Which load causes bending?',
+          choices: ['Transverse', 'Axial'],
+          answerKey: 'Transverse',
+          explanation: 'A transverse load creates a bending moment.',
+        },
+        {
+          type: 'numerical',
+          prompt: 'What is 2 + 2?',
+          answerKey: '4',
+          explanation: 'Add the two values.',
+        },
+        { type: 'unknown', prompt: 'Unsupported item' },
+      ],
+      flashcards: [
+        {
+          id: 'shear-definition',
+          front: 'What is shear force?',
+          back: 'An internal force parallel to a cross-section.',
+        },
+        { front: 'Missing back' },
+      ],
+      warnings: ['The source did not specify a material property.'],
+    };
+
+    const result = normalizeEmbeddedLessonDocument(source);
+    const repeated = normalizeEmbeddedLessonDocument(source);
+
+    expect(result.questions).toHaveLength(2);
+    expect(result.questions[0]).toMatchObject({
+      sourceItemId: 'beam-mcq-1',
+      type: 'mcq',
+      choices: ['Transverse', 'Axial'],
+    });
+    expect(result.questions[1].sourceItemId).toBe(
+      repeated.questions[1].sourceItemId,
+    );
+    expect(result.flashcards).toEqual([
+      {
+        sourceItemId: 'shear-definition',
+        front: 'What is shear force?',
+        back: 'An internal force parallel to a cross-section.',
+      },
+    ]);
+    expect(result.document.questions).toHaveLength(2);
+    expect(result.document.flashcards).toHaveLength(1);
+    expect(result.warnings.join(' ')).toContain('unsupported type');
+    expect(result.warnings.join(' ')).toContain('valid front or back');
+    expect(result.warnings.join(' ')).toContain(
+      'Source note: The source did not specify a material property.',
+    );
+  });
+
+  it('previews only valid assessment items without writing imported content', async () => {
+    let writes = 0;
+    const service = new ContentService(
+      subjectContentTransaction([lessons]),
+      {
+        putTextObject: async () => {
+          writes += 1;
+        },
+      } as never,
+    );
+
+    const preview = await service.previewEmbeddedLessonDocument('lesson-1', {
+      document: {
+        blocks: [],
+        questions: [
+          {
+            id: 'beam-mcq-1',
+            type: 'mcq',
+            prompt: 'Which load causes bending?',
+            choices: ['Transverse', 'Axial'],
+            answerKey: 'Transverse',
+            explanation: 'A transverse load creates a bending moment.',
+          },
+          { id: 'invalid', type: 'other' },
+        ],
+        flashcards: [
+          {
+            id: 'beam-card-1',
+            front: 'What does shear force resist?',
+            back: 'Relative sliding between adjacent sections.',
+          },
+        ],
+      },
+    });
+
+    expect(preview).toMatchObject({
+      questionCount: 1,
+      flashcardCount: 1,
+      warnings: [expect.stringContaining('unsupported type')],
+    });
+    expect(writes).toBe(0);
+  });
+
+  it('upserts imported items against their Lesson and inherits its access setting', async () => {
+    const lessonId = 'lesson-1';
+    const inserted: Array<{
+      table: unknown;
+      values: Record<string, unknown>;
+      conflict: Record<string, unknown>;
+    }> = [];
+    const deletedObjects: string[] = [];
+    let documentObjectKey: string | null = 'lesson-documents/lesson-1/old.json';
+
+    const db = {
+      select: () => {
+        const builder = {
+          from: () => builder,
+          where: () => builder,
+          limit: async () => [
+            {
+              id: lessonId,
+              subjectId: 'subject-1',
+              isFreePreview: true,
+              documentObjectKey,
+            },
+          ],
+        };
+        return builder;
+      },
+      transaction: async (callback: (tx: never) => Promise<void>) =>
+        callback({
+          insert: (table: unknown) => ({
+            values: (values: Record<string, unknown>) => ({
+              onConflictDoUpdate: async (conflict: Record<string, unknown>) => {
+                inserted.push({ table, values, conflict });
+              },
+            }),
+          }),
+          update: () => ({
+            set: (values: { documentObjectKey: string }) => ({
+              where: () => ({
+                returning: async () => {
+                  documentObjectKey = values.documentObjectKey;
+                  return [{ id: lessonId }];
+                },
+              }),
+            }),
+          }),
+        } as never),
+    };
+    const storage = {
+      putTextObject: async () => undefined,
+      deleteObject: async (key: string) => {
+        deletedObjects.push(key);
+      },
+    };
+    const service = new ContentService(db as never, storage as never);
+    const document = {
+      title: 'Beam basics',
+      blocks: [],
+      questions: [
+        {
+          id: 'beam-question-1',
+          type: 'mcq',
+          prompt: 'Which load causes bending?',
+          choices: ['Transverse', 'Axial'],
+          answerKey: 'Transverse',
+          explanation: 'A transverse load creates a bending moment.',
+        },
+      ],
+      flashcards: [
+        {
+          id: 'beam-card-1',
+          front: 'What does shear force resist?',
+          back: 'Relative sliding between adjacent sections.',
+        },
+      ],
+    };
+
+    const first = await service.importEmbeddedLessonDocument(lessonId, {
+      document,
+    });
+    const firstItemIds = inserted.map((entry) => entry.values.sourceItemId);
+    const second = await service.importEmbeddedLessonDocument(lessonId, {
+      document,
+    });
+
+    expect(first.questionCount).toBe(1);
+    expect(first.flashcardCount).toBe(1);
+    expect(first.objectKey).not.toBe(second.objectKey);
+    expect(firstItemIds).toEqual([
+      'beam-question-1',
+      'beam-card-1',
+    ]);
+    expect(inserted).toHaveLength(4);
+    expect(inserted[0].values).toMatchObject({
+      subjectId: 'subject-1',
+      isFreePreview: true,
+      sourceLessonId: lessonId,
+      sourceItemId: 'beam-question-1',
+    });
+    expect(inserted[0].conflict.target).toEqual([
+      questions.sourceLessonId,
+      questions.sourceItemId,
+    ]);
+    expect(inserted[1].values).toMatchObject({
+      subjectId: 'subject-1',
+      isFreePreview: true,
+      sourceLessonId: lessonId,
+      sourceItemId: 'beam-card-1',
+    });
+    expect(inserted[1].conflict.target).toEqual([
+      flashcards.sourceLessonId,
+      flashcards.sourceItemId,
+    ]);
+    expect(deletedObjects).toEqual([ 'lesson-documents/lesson-1/old.json', first.objectKey ]);
+    expect(documentObjectKey).toBe(second.objectKey);
   });
 
   it('rejects embedded lesson documents larger than 5 MB', () => {
@@ -304,6 +540,43 @@ describe('ContentService & ContentController', () => {
     });
 
     expect(result.document.blocks).toEqual([]);
+    expect(result.warnings.join(' ')).toContain('unsafe SVG');
+  });
+
+  it('extracts question tags and safe inline SVG diagrams', () => {
+    const result = normalizeEmbeddedLessonDocument({
+      title: 'Integral Calculus 1',
+      blocks: [],
+      questions: [
+        {
+          id: 'prob-01',
+          type: 'mcq',
+          tags: ['Past Board Exam', 'CE Board - Nov 2019'],
+          prompt: 'Find the area bounded by the curve.',
+          diagram: '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
+          choices: ['A. 1', 'B. 2', 'C. 3', 'D. 4'],
+          answerKey: 'B. 2',
+          explanation: 'Integrating yields 2.',
+        },
+        {
+          id: 'prob-02',
+          type: 'mcq',
+          tags: [],
+          prompt: 'Unsafe SVG check.',
+          diagram: '<svg><script>alert(1)</script></svg>',
+          choices: ['A. 1', 'B. 2'],
+          answerKey: 'A. 1',
+          explanation: 'Unsafe SVG should be stripped.',
+        },
+      ],
+    });
+
+    expect(result.questions[0]).toMatchObject({
+      sourceItemId: 'prob-01',
+      tags: ['Past Board Exam', 'CE Board - Nov 2019'],
+      diagram: '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
+    });
+    expect(result.questions[1]?.diagram).toBe('');
     expect(result.warnings.join(' ')).toContain('unsafe SVG');
   });
 });

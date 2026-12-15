@@ -1,6 +1,7 @@
 "use client";
 
 import gsap from "gsap";
+import Link from "next/link";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -45,6 +46,7 @@ export function FlashCardsDeck({
   const [filter, setFilter] = useState("ALL");
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [emptyPopupDismissed, setEmptyPopupDismissed] = useState(false);
 
   const subjectCodes = ["ALL", ...Array.from(new Set(cards.map((c) => c.subjectCode)))];
   const deck = filter === "ALL" ? cards : cards.filter((c) => c.subjectCode === filter);
@@ -211,9 +213,72 @@ export function FlashCardsDeck({
 
   if (!card) {
     return (
-      <p className="mt-6 text-sm text-ink-secondary">
-        No flashcards available in free preview yet.
-      </p>
+      <div className="mt-4 space-y-4">
+        {!emptyPopupDismissed && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setEmptyPopupDismissed(true);
+              }
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="empty-flashcards-dialog-title"
+              className="w-full max-w-md space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-xl"
+            >
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Flash Cards
+                </p>
+                <h2
+                  id="empty-flashcards-dialog-title"
+                  className="mt-1 font-display text-lg font-bold text-ink"
+                >
+                  Activate flashcards on lessons
+                </h2>
+                <p className="mt-1.5 text-sm text-ink-secondary">
+                  No flashcards are active in your deck yet. Open a lesson in
+                  your review materials to choose and activate flashcards.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/modules"
+                  className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover"
+                >
+                  Continue to materials →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setEmptyPopupDismissed(true)}
+                  className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-surface-soft cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-center space-y-3">
+          <h2 className="font-display text-base font-bold text-ink">
+            Activate flashcards on lessons
+          </h2>
+          <p className="text-xs text-ink-secondary">
+            Open a lesson in your review materials and activate the flashcards
+            you want to study.
+          </p>
+          <Link
+            href="/modules"
+            className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover"
+          >
+            Continue to materials →
+          </Link>
+        </div>
+      </div>
     );
   }
 

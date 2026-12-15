@@ -9,6 +9,11 @@ import { DailyStreakCard } from "@/components/dashboard/DailyStreakCard";
 import { QuestionOfTheDayCard } from "@/components/dashboard/QuestionOfTheDayCard";
 import { StudyBentoGrid } from "@/components/dashboard/StudyBentoGrid";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
+import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
+import {
+  REVIEWEE_PORTAL_ID,
+  useActivePortalId,
+} from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import { THEMES } from "@/lib/theme";
 
@@ -40,16 +45,42 @@ export default function Home() {
     },
   });
 
+  const portalAccessQuery = useQuery({
+    queryKey: ["auth", "portal-access"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error || !res.data) {
+        throw new Error("Unable to load your assigned roles.");
+      }
+      return res.data;
+    },
+  });
+  const activePortalId = useActivePortalId();
+  const hasStaffPortal = (portalAccessQuery.data?.staffRoles.length ?? 0) > 0;
+  const isStaffOrAdmin = user?.role === "admin" || hasStaffPortal;
+  const isRevieweePreview =
+    isStaffOrAdmin && activePortalId === REVIEWEE_PORTAL_ID;
+  const canViewRevieweePortal =
+    Boolean(user) &&
+    ((user?.role === "reviewee" && !hasStaffPortal) || isRevieweePreview);
+
+  const {
+    primaryProgram,
+    isLoading: primaryProgramLoading,
+  } = usePrimaryProgram();
+
   const { data: registrations = [], isLoading: regsLoading } = useQuery({
     queryKey: ["programs", "registrations"],
-    enabled: Boolean(user && user.role !== "admin"),
+    enabled: Boolean(
+      user && user.role === "reviewee" && portalAccessQuery.data && !hasStaffPortal,
+    ),
     queryFn: async () => {
       const res = await api.GET("/programs/registrations");
       return res.data ?? [];
     },
   });
 
-  const primaryProgram = registrations[0];
   const examDate = user?.targetExamDate ?? DEFAULT_EXAM_DATE;
 
   useEffect(() => {
@@ -70,7 +101,7 @@ export default function Home() {
 
   const { data: streak } = useQuery({
     queryKey: ["learning", "streak"],
-    enabled: Boolean(user && user.role !== "admin"),
+    enabled: canViewRevieweePortal && Boolean(portalAccessQuery.data),
     queryFn: async () => {
       const res = await api.GET("/learning/streak");
       return res.data ?? { streakCount: 0, checkedInToday: false };
@@ -79,7 +110,7 @@ export default function Home() {
 
   const { data: subscriptions = [] } = useQuery({
     queryKey: ["payments", "subscriptions"],
-    enabled: Boolean(user && user.role !== "admin"),
+    enabled: canViewRevieweePortal && Boolean(portalAccessQuery.data),
     queryFn: async () => {
       const res = await api.GET("/payments/subscriptions");
       return res.data ?? [];
@@ -110,23 +141,38 @@ export default function Home() {
   });
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || (user && portalAccessQuery.isLoading)) return;
     if (!user) {
       router.replace("/login");
       return;
     }
-    if (user.role === "admin") {
-      router.replace("/admin/payments");
+    if (portalAccessQuery.isError) return;
+    if (isStaffOrAdmin && activePortalId !== REVIEWEE_PORTAL_ID) {
+      router.replace("/admin");
       return;
     }
-    if (!regsLoading && (registrations.length === 0 || !user.targetExamDate)) {
+    if (
+      !isStaffOrAdmin &&
+      !regsLoading &&
+      (registrations.length === 0 || !user.targetExamDate)
+    ) {
       router.replace("/onboarding");
     }
-  }, [isLoading, regsLoading, user, registrations.length, router]);
+  }, [
+    activePortalId,
+    isLoading,
+    isStaffOrAdmin,
+    portalAccessQuery.isError,
+    portalAccessQuery.isLoading,
+    regsLoading,
+    user,
+    registrations.length,
+    router,
+  ]);
 
   useEffect(() => {
     const scope = containerRef.current;
-    if (!scope || !user || user.role === "admin") return;
+    if (!scope || !canViewRevieweePortal) return;
     const mm = gsap.matchMedia();
     mm.add("(prefers-reduced-motion: reduce)", () => {
       gsap.set(".dash-reveal", { opacity: 1, y: 0, scale: 1 });
@@ -147,7 +193,7 @@ export default function Home() {
       );
     });
     return () => mm.revert();
-  }, [user]);
+  }, [canViewRevieweePortal]);
 
   const prefersReduced = () =>
     typeof window !== "undefined" &&
@@ -208,14 +254,21 @@ export default function Home() {
   if (
     isLoading ||
     !user ||
-    user.role === "admin" ||
-    regsLoading ||
-    registrations.length === 0 ||
-    !user.targetExamDate
+    portalAccessQuery.isLoading ||
+    !canViewRevieweePortal ||
+    (!isRevieweePreview &&
+      (regsLoading || registrations.length === 0 || !user.targetExamDate)) ||
+    (isRevieweePreview && primaryProgramLoading)
   ) {
     return (
       <main className="min-h-screen flex items-center justify-center p-6">
-        <p className="text-sm text-ink-secondary">Loading...</p>
+        {portalAccessQuery.isError ? (
+          <p role="alert" className="text-sm text-ink-secondary">
+            Unable to load your assigned roles. Please refresh and try again.
+          </p>
+        ) : (
+          <p className="text-sm text-ink-secondary">Loading...</p>
+        )}
       </main>
     );
   }

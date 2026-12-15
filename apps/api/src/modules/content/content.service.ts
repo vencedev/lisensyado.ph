@@ -6,8 +6,8 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
 import { StorageService } from '../../common/storage.service.js';
@@ -28,6 +28,7 @@ import type {
   CreateLessonDto,
   CreateQuestionDto,
   EmbeddedLessonDocumentImportDto,
+  EmbeddedLessonDocumentPreviewDto,
   ImportEmbeddedLessonDocumentDto,
   LessonMaterialDto,
   LessonMaterialUploadRequestDto,
@@ -101,9 +102,38 @@ const SUPPORTED_EMBEDDED_BLOCK_TYPES = new Set([
   'diagram',
 ]);
 
+function isSafeInlineSvg(svg: string): boolean {
+  return (
+    /^<svg\b/i.test(svg) &&
+    !/<\s*(script|iframe|object|embed|foreignObject)\b/i.test(svg) &&
+    !/\s(on[a-z]+)\s*=|javascript\s*:|(?:href|src)\s*=\s*["']https?:/i.test(
+      svg,
+    )
+  );
+}
+
+type ImportedQuestion = {
+  sourceItemId: string;
+  type: 'mcq' | 'numerical';
+  tags: string[];
+  prompt: string;
+  diagram: string;
+  choices: string[];
+  answerKey: string;
+  explanation: string;
+};
+
+type ImportedFlashcard = {
+  sourceItemId: string;
+  front: string;
+  back: string;
+};
+
 export function normalizeEmbeddedLessonDocument(input: unknown): {
   document: Record<string, unknown>;
   warnings: string[];
+  questions: ImportedQuestion[];
+  flashcards: ImportedFlashcard[];
 } {
   const serializedInput = JSON.stringify(input);
   if (
@@ -117,6 +147,19 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
   }
   const source = input as Record<string, unknown>;
   const warnings: string[] = [];
+  if (source.warnings !== undefined) {
+    if (!Array.isArray(source.warnings)) {
+      warnings.push('The warnings field must be an array; it was ignored.');
+    } else {
+      for (const [index, sourceWarning] of source.warnings.entries()) {
+        if (typeof sourceWarning !== 'string' || !sourceWarning.trim()) {
+          warnings.push(`Source warning ${index + 1} was ignored because it is not text.`);
+          continue;
+        }
+        warnings.push(`Source note: ${sourceWarning.trim().slice(0, 500)}`);
+      }
+    }
+  }
   const rawBlocks = Array.isArray(source.blocks) ? source.blocks : [];
   if (!Array.isArray(source.blocks)) {
     warnings.push('Missing blocks array; an empty document was created.');
@@ -147,13 +190,7 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         );
         return [];
       }
-      const unsafeSvg =
-        !/^<svg\b/i.test(svg) ||
-        /<\s*(script|iframe|object|embed|foreignObject)\b/i.test(svg) ||
-        /\s(on[a-z]+)\s*=|javascript\s*:|(?:href|src)\s*=\s*[\"']https?:/i.test(
-          svg,
-        );
-      if (unsafeSvg) {
+      if (!isSafeInlineSvg(svg)) {
         warnings.push(
           `Block ${index + 1} contains unsafe SVG and was skipped.`,
         );
@@ -208,13 +245,245 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
     return [normalized];
   });
 
+  const normalizeItemId = (
+    item: Record<string, unknown>,
+    content: Record<string, unknown>,
+    category: string,
+    index: number,
+    seenIds: Set<string>,
+  ): string | null => {
+    let id: string;
+    if (item.id === undefined) {
+      id = createHash('sha256')
+        .update(JSON.stringify(content))
+        .digest('hex')
+        .slice(0, 32);
+    } else if (
+      typeof item.id === 'string' &&
+      item.id.trim().length > 0 &&
+      item.id.trim().length <= 128
+    ) {
+      id = item.id.trim();
+    } else {
+      warnings.push(
+        `${category} ${index + 1} was skipped because its id must be a non-empty string of at most 128 characters.`,
+      );
+      return null;
+    }
+
+    if (seenIds.has(id)) {
+      warnings.push(`${category} ${index + 1} duplicates an earlier id and was skipped.`);
+      return null;
+    }
+    seenIds.add(id);
+    return id;
+  };
+
+  const normalizeQuestions = (): ImportedQuestion[] => {
+    if (source.questions === undefined) return [];
+    if (!Array.isArray(source.questions)) {
+      warnings.push('The questions field must be an array; it was ignored.');
+      return [];
+    }
+
+    const seenIds = new Set<string>();
+    return source.questions.flatMap((rawQuestion, index) => {
+      if (
+        !rawQuestion ||
+        typeof rawQuestion !== 'object' ||
+        Array.isArray(rawQuestion)
+      ) {
+        warnings.push(`Question ${index + 1} was skipped because it is not an object.`);
+        return [];
+      }
+
+      const question = rawQuestion as Record<string, unknown>;
+      const type = question.type;
+      const prompt =
+        typeof question.prompt === 'string' ? question.prompt.trim() : '';
+      const answerKey =
+        typeof question.answerKey === 'string' ? question.answerKey.trim() : '';
+      const explanation =
+        typeof question.explanation === 'string'
+          ? question.explanation.trim()
+          : '';
+      const choices = Array.isArray(question.choices)
+        ? question.choices.map((choice) =>
+            typeof choice === 'string' ? choice.trim() : '',
+          )
+        : [];
+
+      if (type !== 'mcq' && type !== 'numerical') {
+        warnings.push(`Question ${index + 1} has an unsupported type and was skipped.`);
+        return [];
+      }
+      if (prompt.length < 3 || !answerKey || explanation.length < 2) {
+        warnings.push(
+          `Question ${index + 1} is missing a valid prompt, answerKey, or explanation and was skipped.`,
+        );
+        return [];
+      }
+      if (
+        type === 'mcq' &&
+        (choices.length < 2 || choices.some((choice) => !choice))
+      ) {
+        warnings.push(
+          `Question ${index + 1} is an MCQ without at least two non-empty choices and was skipped.`,
+        );
+        return [];
+      }
+      if (
+        type === 'numerical' &&
+        question.choices !== undefined &&
+        question.choices !== null
+      ) {
+        warnings.push(`Question ${index + 1} choices were ignored for a numerical question.`);
+      }
+
+      const rawTags = question.tags;
+      let tags: string[] = [];
+      if (rawTags !== undefined) {
+        if (!Array.isArray(rawTags)) {
+          warnings.push(`Question ${index + 1} tags must be an array; ignored.`);
+        } else {
+          tags = rawTags
+            .filter((tag): tag is string => typeof tag === 'string')
+            .map((tag) => tag.trim())
+            .filter(Boolean)
+            .slice(0, 12);
+        }
+      }
+
+      let diagram = '';
+      if (question.diagram !== undefined && question.diagram !== null) {
+        if (typeof question.diagram !== 'string') {
+          warnings.push(`Question ${index + 1} diagram must be a string; ignored.`);
+        } else if (question.diagram.trim()) {
+          const candidateSvg = question.diagram.trim();
+          if (isSafeInlineSvg(candidateSvg)) {
+            diagram = candidateSvg;
+          } else {
+            warnings.push(
+              `Question ${index + 1} diagram contains unsafe SVG and was skipped.`,
+            );
+          }
+        }
+      }
+
+      const normalizedContent: Omit<ImportedQuestion, 'sourceItemId'> = {
+        type,
+        tags,
+        prompt,
+        diagram,
+        choices: type === 'mcq' ? choices : [],
+        answerKey,
+        explanation,
+      };
+      const sourceItemId = normalizeItemId(
+        question,
+        normalizedContent,
+        'Question',
+        index,
+        seenIds,
+      );
+      if (!sourceItemId) return [];
+
+      for (const key of Object.keys(question)) {
+        if (
+          ![
+            'id',
+            'type',
+            'tags',
+            'prompt',
+            'diagram',
+            'choices',
+            'answerKey',
+            'explanation',
+          ].includes(key)
+        ) {
+          warnings.push(`Question ${index + 1} field "${key}" was ignored.`);
+        }
+      }
+      return [{ sourceItemId, ...normalizedContent }];
+    });
+  };
+
+  const normalizeFlashcards = (): ImportedFlashcard[] => {
+    if (source.flashcards === undefined) return [];
+    if (!Array.isArray(source.flashcards)) {
+      warnings.push('The flashcards field must be an array; it was ignored.');
+      return [];
+    }
+
+    const seenIds = new Set<string>();
+    return source.flashcards.flatMap((rawFlashcard, index) => {
+      if (
+        !rawFlashcard ||
+        typeof rawFlashcard !== 'object' ||
+        Array.isArray(rawFlashcard)
+      ) {
+        warnings.push(`Flashcard ${index + 1} was skipped because it is not an object.`);
+        return [];
+      }
+
+      const flashcard = rawFlashcard as Record<string, unknown>;
+      const front =
+        typeof flashcard.front === 'string' ? flashcard.front.trim() : '';
+      const back =
+        typeof flashcard.back === 'string' ? flashcard.back.trim() : '';
+      if (front.length < 2 || back.length < 2) {
+        warnings.push(
+          `Flashcard ${index + 1} is missing valid front or back content and was skipped.`,
+        );
+        return [];
+      }
+
+      const sourceItemId = normalizeItemId(
+        flashcard,
+        { front, back },
+        'Flashcard',
+        index,
+        seenIds,
+      );
+      if (!sourceItemId) return [];
+
+      for (const key of Object.keys(flashcard)) {
+        if (!['id', 'front', 'back'].includes(key)) {
+          warnings.push(`Flashcard ${index + 1} field "${key}" was ignored.`);
+        }
+      }
+      return [{ sourceItemId, front, back }];
+    });
+  };
+
+  const importedQuestions = normalizeQuestions();
+  const importedFlashcards = normalizeFlashcards();
+
   return {
     document: {
       version: 1,
       title: typeof source.title === 'string' ? source.title : '',
       blocks,
+      questions: importedQuestions.map((question) => ({
+        id: question.sourceItemId,
+        type: question.type,
+        tags: question.tags,
+        prompt: question.prompt,
+        diagram: question.diagram,
+        choices: question.choices,
+        answerKey: question.answerKey,
+        explanation: question.explanation,
+      })),
+      flashcards: importedFlashcards.map((flashcard) => ({
+        id: flashcard.sourceItemId,
+        front: flashcard.front,
+        back: flashcard.back,
+      })),
+      warnings,
     },
     warnings,
+    questions: importedQuestions,
+    flashcards: importedFlashcards,
   };
 }
 
@@ -231,9 +500,14 @@ export type LessonItem = {
 
 export type PracticeQuestionItem = {
   id: string;
+  subjectId: string;
   subjectCode: string;
+  sourceLessonId: string | null;
+  lessonTitle: string | null;
   type: string;
   prompt: string;
+  diagramSvg: string | null;
+  tags: string[];
   choices: string[];
   isFreePreview: boolean;
 };
@@ -244,6 +518,7 @@ export type FlashcardItem = {
   front: string;
   back: string;
   isFreePreview: boolean;
+  sourceLessonId: string | null;
 };
 
 @Injectable()
@@ -310,22 +585,33 @@ export class ContentService {
     const rows = await this.requireDb()
       .select({
         id: questions.id,
+        subjectId: questions.subjectId,
         subjectCode: subjects.code,
+        sourceLessonId: questions.sourceLessonId,
+        lessonTitle: lessons.title,
         type: questions.type,
         prompt: questions.prompt,
+        diagramSvg: questions.diagramSvg,
+        tagsJson: questions.tagsJson,
         choicesJson: questions.choicesJson,
         isFreePreview: questions.isFreePreview,
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+      .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
       .where(eq(subjects.programId, programId))
       .orderBy(asc(subjects.sortOrder));
 
     return rows.map((r) => ({
       id: r.id,
+      subjectId: r.subjectId,
       subjectCode: r.subjectCode,
+      sourceLessonId: r.sourceLessonId ?? null,
+      lessonTitle: r.lessonTitle ?? null,
       type: r.type,
       prompt: r.prompt,
+      diagramSvg: r.diagramSvg ?? null,
+      tags: r.tagsJson ? (JSON.parse(r.tagsJson) as string[]) : [],
       choices: r.choicesJson ? (JSON.parse(r.choicesJson) as string[]) : [],
       isFreePreview: r.isFreePreview,
     }));
@@ -339,11 +625,28 @@ export class ContentService {
         front: flashcards.front,
         back: flashcards.back,
         isFreePreview: flashcards.isFreePreview,
+        sourceLessonId: flashcards.sourceLessonId,
       })
       .from(flashcards)
       .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
       .where(eq(subjects.programId, programId))
       .orderBy(asc(subjects.sortOrder), asc(flashcards.sortOrder));
+  }
+
+  async listLessonFlashcards(lessonId: string) {
+    return this.requireDb()
+      .select({
+        id: flashcards.id,
+        subjectCode: subjects.code,
+        front: flashcards.front,
+        back: flashcards.back,
+        isFreePreview: flashcards.isFreePreview,
+        sourceItemId: flashcards.sourceItemId,
+      })
+      .from(flashcards)
+      .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
+      .where(eq(flashcards.sourceLessonId, lessonId))
+      .orderBy(asc(flashcards.sortOrder));
   }
 
   async findQuestionAnswerKey(questionId: string) {
@@ -371,6 +674,7 @@ export class ContentService {
         subjectCode: subjects.code,
         type: questions.type,
         prompt: questions.prompt,
+        diagramSvg: questions.diagramSvg,
         choicesJson: questions.choicesJson,
         answerKey: questions.answerKey,
       })
@@ -528,33 +832,164 @@ export class ContentService {
     lessonId: string,
     dto: ImportEmbeddedLessonDocumentDto,
   ): Promise<EmbeddedLessonDocumentImportDto> {
-    const lesson = await this.requireDb()
-      .select({ id: lessons.id, documentObjectKey: lessons.documentObjectKey })
+    const db = this.requireDb();
+    const lesson = await db
+      .select({
+        id: lessons.id,
+        subjectId: lessons.subjectId,
+        isFreePreview: lessons.isFreePreview,
+        documentObjectKey: lessons.documentObjectKey,
+      })
       .from(lessons)
       .where(eq(lessons.id, lessonId))
       .limit(1);
     if (!lesson[0]) throw new NotFoundException('Lesson not found');
 
     const normalized = normalizeEmbeddedLessonDocument(dto.document);
-    const objectKey =
-      lesson[0].documentObjectKey ?? `lesson-documents/${lessonId}/${randomUUID()}.json`;
+    const previousObjectKey = lesson[0].documentObjectKey;
+    const objectKey = `lesson-documents/${lessonId}/${randomUUID()}.json`;
     try {
       await this.storage.putTextObject(
         objectKey,
         JSON.stringify(normalized.document),
         'application/json',
       );
-    } catch (error) {
+    } catch {
       throw new ServiceUnavailableException(
         'Unable to store the embedded lesson document in object storage',
       );
     }
-    await this.requireDb()
-      .update(lessons)
-      .set({ documentObjectKey: objectKey })
-      .where(eq(lessons.id, lessonId));
 
-    return { objectKey, warnings: normalized.warnings };
+    try {
+      await db.transaction(async (tx) => {
+        for (const question of normalized.questions) {
+          await tx
+            .insert(questions)
+            .values({
+              subjectId: lesson[0].subjectId,
+              type: question.type,
+              prompt: question.prompt,
+              diagramSvg: question.diagram || null,
+              tagsJson:
+                question.tags.length > 0 ? JSON.stringify(question.tags) : null,
+              choicesJson:
+                question.type === 'mcq'
+                  ? JSON.stringify(question.choices)
+                  : null,
+              answerKey: question.answerKey,
+              explanation: question.explanation,
+              isFreePreview: lesson[0].isFreePreview,
+              sourceLessonId: lessonId,
+              sourceItemId: question.sourceItemId,
+            })
+            .onConflictDoUpdate({
+              target: [questions.sourceLessonId, questions.sourceItemId],
+              set: {
+                subjectId: sql`excluded.subject_id`,
+                type: sql`excluded.type`,
+                prompt: sql`excluded.prompt`,
+                diagramSvg: sql`excluded.diagram_svg`,
+                tagsJson: sql`excluded.tags_json`,
+                choicesJson: sql`excluded.choices_json`,
+                answerKey: sql`excluded.answer_key`,
+                explanation: sql`excluded.explanation`,
+                isFreePreview: sql`excluded.is_free_preview`,
+                version: sql`${questions.version} + CASE WHEN
+                  ${questions.subjectId} IS DISTINCT FROM excluded.subject_id OR
+                  ${questions.type} IS DISTINCT FROM excluded.type OR
+                  ${questions.prompt} IS DISTINCT FROM excluded.prompt OR
+                  ${questions.diagramSvg} IS DISTINCT FROM excluded.diagram_svg OR
+                  ${questions.tagsJson} IS DISTINCT FROM excluded.tags_json OR
+                  ${questions.choicesJson} IS DISTINCT FROM excluded.choices_json OR
+                  ${questions.answerKey} IS DISTINCT FROM excluded.answer_key OR
+                  ${questions.explanation} IS DISTINCT FROM excluded.explanation OR
+                  ${questions.isFreePreview} IS DISTINCT FROM excluded.is_free_preview
+                  THEN 1 ELSE 0 END`,
+              },
+            });
+        }
+
+        for (const [sortOrder, flashcard] of normalized.flashcards.entries()) {
+          await tx
+            .insert(flashcards)
+            .values({
+              subjectId: lesson[0].subjectId,
+              front: flashcard.front,
+              back: flashcard.back,
+              isFreePreview: lesson[0].isFreePreview,
+              sortOrder,
+              sourceLessonId: lessonId,
+              sourceItemId: flashcard.sourceItemId,
+            })
+            .onConflictDoUpdate({
+              target: [flashcards.sourceLessonId, flashcards.sourceItemId],
+              set: {
+                subjectId: sql`excluded.subject_id`,
+                front: sql`excluded.front`,
+                back: sql`excluded.back`,
+                isFreePreview: sql`excluded.is_free_preview`,
+                sortOrder: sql`excluded.sort_order`,
+              },
+            });
+        }
+
+        const updatedLesson = await tx
+          .update(lessons)
+          .set({ documentObjectKey: objectKey })
+          .where(eq(lessons.id, lessonId))
+          .returning({ id: lessons.id });
+        if (updatedLesson.length === 0) {
+          throw new NotFoundException('Lesson not found');
+        }
+      });
+    } catch (error) {
+      try {
+        await this.storage.deleteObject(objectKey);
+      } catch {
+        throw new ServiceUnavailableException(
+          'Import failed and the temporary lesson document could not be removed from object storage',
+        );
+      }
+      throw error;
+    }
+
+    const warnings = [...normalized.warnings];
+    if (previousObjectKey) {
+      try {
+        await this.storage.deleteObject(previousObjectKey);
+      } catch {
+        warnings.push(
+          'The previous lesson document could not be removed from object storage.',
+        );
+      }
+    }
+
+    return {
+      objectKey,
+      warnings,
+      questionCount: normalized.questions.length,
+      flashcardCount: normalized.flashcards.length,
+    };
+  }
+
+  async previewEmbeddedLessonDocument(
+    lessonId: string,
+    dto: ImportEmbeddedLessonDocumentDto,
+  ): Promise<EmbeddedLessonDocumentPreviewDto> {
+    const lesson = await this.requireDb()
+      .select({ id: lessons.id })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lesson[0]) throw new NotFoundException('Lesson not found');
+
+    const normalized = normalizeEmbeddedLessonDocument(dto.document);
+    return {
+      document: normalized.document,
+      warnings: normalized.warnings,
+      questionCount: normalized.questions.length,
+      flashcardCount: normalized.flashcards.length,
+    };
   }
 
   async getEmbeddedLessonDocument(
@@ -727,6 +1162,15 @@ export class ContentService {
   }
 
   async deleteLesson(lessonId: string): Promise<void> {
+    const [lessonRow] = await this.requireDb()
+      .select({ documentObjectKey: lessons.documentObjectKey })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lessonRow) {
+      throw new NotFoundException('Lesson not found');
+    }
+
     const materialRows = await this.requireDb()
       .select({ objectKey: lessonMaterials.objectKey })
       .from(lessonMaterials)
@@ -734,6 +1178,9 @@ export class ContentService {
     for (const material of materialRows) {
       if (material.objectKey)
         await this.storage.deleteObject(material.objectKey);
+    }
+    if (lessonRow.documentObjectKey) {
+      await this.storage.deleteObject(lessonRow.documentObjectKey);
     }
 
     const deleted = await this.requireDb()
@@ -863,5 +1310,49 @@ export class ContentService {
     if (deleted.length === 0) {
       throw new NotFoundException('Flashcard not found');
     }
+  }
+
+  async getProgramContentCounts(): Promise<
+    Record<
+      string,
+      { lessonsTotal: number; questionsTotal: number; flashcardsTotal: number }
+    >
+  > {
+    const db = this.requireDb();
+    const [lessonRows, questionRows, flashcardRows] = await Promise.all([
+      db
+        .select({ programId: subjects.programId })
+        .from(lessons)
+        .innerJoin(subjects, eq(lessons.subjectId, subjects.id)),
+      db
+        .select({ programId: subjects.programId })
+        .from(questions)
+        .innerJoin(subjects, eq(questions.subjectId, subjects.id)),
+      db
+        .select({ programId: subjects.programId })
+        .from(flashcards)
+        .innerJoin(subjects, eq(flashcards.subjectId, subjects.id)),
+    ]);
+
+    const result: Record<
+      string,
+      { lessonsTotal: number; questionsTotal: number; flashcardsTotal: number }
+    > = {};
+    const ensure = (programId: string) => {
+      if (!result[programId]) {
+        result[programId] = {
+          lessonsTotal: 0,
+          questionsTotal: 0,
+          flashcardsTotal: 0,
+        };
+      }
+      return result[programId];
+    };
+
+    for (const row of lessonRows) ensure(row.programId).lessonsTotal += 1;
+    for (const row of questionRows) ensure(row.programId).questionsTotal += 1;
+    for (const row of flashcardRows) ensure(row.programId).flashcardsTotal += 1;
+
+    return result;
   }
 }

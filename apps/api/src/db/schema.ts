@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -27,7 +28,141 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at', { withTimezone: true })
     .defaultNow()
     .notNull(),
+}, (table) => [
+  check('users_role_check', sql`${table.role} IN ('admin', 'reviewee')`),
+]);
+
+export const staffRoles = pgTable(
+  'staff_roles',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull(),
+    description: text('description'),
+    status: text('status').notNull().default('draft'),
+    programScope: text('program_scope').notNull().default('all'),
+    createdByUserId: uuid('created_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    updatedByUserId: uuid('updated_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('staff_roles_name_lower_idx').on(
+      sql`lower(trim(${table.name}))`,
+    ),
+    check(
+      'staff_roles_name_check',
+      sql`length(trim(${table.name})) BETWEEN 2 AND 50 AND lower(trim(${table.name})) NOT IN ('admin', 'reviewee')`,
+    ),
+    check(
+      'staff_roles_status_check',
+      sql`${table.status} IN ('draft', 'active', 'retired')`,
+    ),
+    check(
+      'staff_roles_program_scope_check',
+      sql`${table.programScope} IN ('all', 'selected')`,
+    ),
+  ],
+);
+
+export const staffRoleCapabilities = pgTable(
+  'staff_role_capabilities',
+  {
+    staffRoleId: uuid('staff_role_id')
+      .notNull()
+      .references(() => staffRoles.id, { onDelete: 'cascade' }),
+    capabilityKey: text('capability_key').notNull(),
+    grantedByUserId: uuid('granted_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('staff_role_capabilities_role_key_idx').on(
+      table.staffRoleId,
+      table.capabilityKey,
+    ),
+    index('staff_role_capabilities_key_idx').on(table.capabilityKey),
+  ],
+);
+
+export const userStaffRoles = pgTable(
+  'user_staff_roles',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    staffRoleId: uuid('staff_role_id')
+      .notNull()
+      .references(() => staffRoles.id, { onDelete: 'restrict' }),
+    assignedByUserId: uuid('assigned_by_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_staff_roles_user_role_idx').on(
+      table.userId,
+      table.staffRoleId,
+    ),
+    index('user_staff_roles_role_user_idx').on(table.staffRoleId, table.userId),
+  ],
+);
+
+export const staffRoleLayouts = pgTable('staff_role_layouts', {
+  staffRoleId: uuid('staff_role_id')
+    .primaryKey()
+    .references(() => staffRoles.id, { onDelete: 'cascade' }),
+  navigationOrder: jsonb('navigation_order')
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  updatedByUserId: uuid('updated_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
 });
+
+export const staffRoleAudit = pgTable(
+  'staff_role_audit',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    actorUserId: uuid('actor_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    staffRoleId: uuid('staff_role_id').references(() => staffRoles.id, {
+      onDelete: 'set null',
+    }),
+    targetUserId: uuid('target_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    action: text('action').notNull(),
+    beforeJson: jsonb('before_json').$type<Record<string, unknown>>(),
+    afterJson: jsonb('after_json').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('staff_role_audit_created_at_idx').on(table.createdAt),
+    index('staff_role_audit_role_idx').on(table.staffRoleId, table.createdAt),
+  ],
+);
 
 export const sessions = pgTable('sessions', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -96,6 +231,31 @@ export const programs = pgTable('programs', {
     .defaultNow()
     .notNull(),
 });
+
+export const staffRolePrograms = pgTable(
+  'staff_role_programs',
+  {
+    staffRoleId: uuid('staff_role_id')
+      .notNull()
+      .references(() => staffRoles.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'restrict' }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('staff_role_programs_role_program_idx').on(
+      table.staffRoleId,
+      table.programId,
+    ),
+    index('staff_role_programs_program_role_idx').on(
+      table.programId,
+      table.staffRoleId,
+    ),
+  ],
+);
 
 export const subjects = pgTable(
   'subjects',
@@ -241,7 +401,10 @@ export const lessonAnnotations = pgTable(
       .notNull(),
   },
   (table) => [
-    index('lesson_annotations_user_lesson_idx').on(table.userId, table.lessonId),
+    index('lesson_annotations_user_lesson_idx').on(
+      table.userId,
+      table.lessonId,
+    ),
   ],
 );
 
@@ -270,30 +433,80 @@ export const lessonMaterials = pgTable(
   ],
 );
 
-export const questions = pgTable('questions', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  subjectId: uuid('subject_id')
-    .notNull()
-    .references(() => subjects.id, { onDelete: 'cascade' }),
-  type: text('type').notNull(), // 'mcq' | 'numerical'
-  prompt: text('prompt').notNull(),
-  choicesJson: text('choices_json'), // JSON string[] for mcq
-  answerKey: text('answer_key').notNull(),
-  explanation: text('explanation').notNull(),
-  isFreePreview: boolean('is_free_preview').notNull().default(false),
-  version: integer('version').notNull().default(1),
-});
+export const questions = pgTable(
+  'questions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    subjectId: uuid('subject_id')
+      .notNull()
+      .references(() => subjects.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(), // 'mcq' | 'numerical'
+    prompt: text('prompt').notNull(),
+    diagramSvg: text('diagram_svg'),
+    tagsJson: text('tags_json'),
+    choicesJson: text('choices_json'), // JSON string[] for mcq
+    answerKey: text('answer_key').notNull(),
+    explanation: text('explanation').notNull(),
+    isFreePreview: boolean('is_free_preview').notNull().default(false),
+    version: integer('version').notNull().default(1),
+    sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
+      onDelete: 'cascade',
+    }),
+    sourceItemId: text('source_item_id'),
+  },
+  (table) => [
+    uniqueIndex('questions_source_lesson_item_idx').on(
+      table.sourceLessonId,
+      table.sourceItemId,
+    ),
+  ],
+);
 
-export const flashcards = pgTable('flashcards', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  subjectId: uuid('subject_id')
-    .notNull()
-    .references(() => subjects.id, { onDelete: 'cascade' }),
-  front: text('front').notNull(),
-  back: text('back').notNull(),
-  isFreePreview: boolean('is_free_preview').notNull().default(false),
-  sortOrder: integer('sort_order').notNull().default(0),
-});
+export const flashcards = pgTable(
+  'flashcards',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    subjectId: uuid('subject_id')
+      .notNull()
+      .references(() => subjects.id, { onDelete: 'cascade' }),
+    front: text('front').notNull(),
+    back: text('back').notNull(),
+    isFreePreview: boolean('is_free_preview').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
+      onDelete: 'cascade',
+    }),
+    sourceItemId: text('source_item_id'),
+  },
+  (table) => [
+    uniqueIndex('flashcards_source_lesson_item_idx').on(
+      table.sourceLessonId,
+      table.sourceItemId,
+    ),
+  ],
+);
+
+export const userActivatedFlashcards = pgTable(
+  'user_activated_flashcards',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    flashcardId: uuid('flashcard_id')
+      .notNull()
+      .references(() => flashcards.id, { onDelete: 'cascade' }),
+    activatedAt: timestamp('activated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('user_activated_flashcards_user_card_idx').on(
+      table.userId,
+      table.flashcardId,
+    ),
+  ],
+);
 
 export const lessonCompletions = pgTable(
   'lesson_completions',
@@ -366,6 +579,26 @@ export const exams = pgTable(
   ],
 );
 
+export const examQuestions = pgTable(
+  'exam_questions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    examId: uuid('exam_id')
+      .notNull()
+      .references(() => exams.id, { onDelete: 'cascade' }),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questions.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('exam_questions_exam_question_idx').on(
+      table.examId,
+      table.questionId,
+    ),
+  ],
+);
+
 export const examAttempts = pgTable('exam_attempts', {
   id: uuid('id').defaultRandom().primaryKey(),
   examId: uuid('exam_id')
@@ -392,13 +625,14 @@ export const examAttemptItems = pgTable(
     attemptId: uuid('attempt_id')
       .notNull()
       .references(() => examAttempts.id, { onDelete: 'cascade' }),
-    questionId: uuid('question_id')
-      .notNull()
-      .references(() => questions.id),
+    questionId: uuid('question_id').references(() => questions.id, {
+      onDelete: 'set null',
+    }),
     questionVersion: integer('question_version').notNull(),
     subjectCode: text('subject_code').notNull(),
     type: text('type').notNull(),
     promptSnapshot: text('prompt_snapshot').notNull(),
+    diagramSvgSnapshot: text('diagram_svg_snapshot'),
     choicesSnapshotJson: text('choices_snapshot_json'),
     answerKeySnapshot: text('answer_key_snapshot').notNull(),
     sortOrder: integer('sort_order').notNull(),

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { MathText } from "@/components/content/MathText";
+import { useActivePortalId } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
@@ -16,9 +17,46 @@ const EXAM_TYPE_OPTIONS: Array<{ value: ExamType; label: string }> = [
 
 export function LeaderboardManagement() {
   const queryClient = useQueryClient();
+  const activePortalId = useActivePortalId();
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [boardExamDate, setBoardExamDate] = useState("");
+  const [examTitle, setExamTitle] = useState("");
+  const [examDescription, setExamDescription] = useState("");
+  const [examDurationMinutes, setExamDurationMinutes] = useState("180");
+  const [examType, setExamType] = useState<ExamType>("mock_board");
+  const [examFreePreview, setExamFreePreview] = useState(false);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
+  const [examCreatedNotice, setExamCreatedNotice] = useState<string | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
+
+  const portalAccess = useQuery({
+    queryKey: ["auth", "portal-access"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Unable to load portal access");
+      return res.data;
+    },
+  });
+  const meQuery = useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/me");
+      if (res.error) throw new Error("Unable to load your account");
+      return res.data;
+    },
+  });
+  const capabilities = portalAccess.data?.capabilities ?? [];
+  const canManageSchedule = capabilities.includes(
+    "leaderboards.manage_schedule",
+  );
+  const canManageClassifications = capabilities.includes(
+    "exams.manage_classifications",
+  );
+  const canCreateMockBoards =
+    capabilities.includes("exams.manage_mock_boards") ||
+    canManageClassifications;
 
   const programs = useQuery({
     queryKey: ["programs"],
@@ -28,7 +66,24 @@ export function LeaderboardManagement() {
       return res.data ?? [];
     },
   });
-  const programId = selectedProgramId || programs.data?.[0]?.id || "";
+  const activeStaffRole =
+    portalAccess.data?.staffRoles.find(
+      (role) => role.id === activePortalId,
+    ) ??
+    (meQuery.data?.role === "admin"
+      ? undefined
+      : portalAccess.data?.staffRoles[0]);
+  const availablePrograms =
+    activeStaffRole?.programScope === "selected"
+      ? (programs.data ?? []).filter((program) =>
+          activeStaffRole.programIds.includes(program.id),
+        )
+      : (programs.data ?? []);
+  const programId = availablePrograms.some(
+    (program) => program.id === selectedProgramId,
+  )
+    ? selectedProgramId
+    : (availablePrograms[0]?.id ?? "");
   const management = useQuery({
     queryKey: ["admin", "leaderboard-management", programId],
     enabled: Boolean(programId),
@@ -42,6 +97,49 @@ export function LeaderboardManagement() {
     },
   });
 
+  const authoringQuery = useQuery({
+    queryKey: ["content", "authoring", programId],
+    enabled: Boolean(programId && canCreateMockBoards),
+    queryFn: async () => {
+      const res = await api.GET("/content/programs/{programId}/authoring", {
+        params: { path: { programId } },
+      });
+      if (res.error) return null;
+      return res.data ?? null;
+    },
+  });
+
+  const createExam = useMutation({
+    mutationFn: async () => {
+      const duration = Number(examDurationMinutes);
+      const res = await api.POST("/admin/programs/{programId}/exams", {
+        params: { path: { programId } },
+        body: {
+          title: examTitle.trim(),
+          description: examDescription.trim(),
+          durationMinutes: Number.isFinite(duration) ? duration : 180,
+          examType,
+          isFreePreview: examFreePreview,
+          isPublished: true,
+          questionIds:
+            selectedQuestionIds.length > 0 ? selectedQuestionIds : undefined,
+        },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Failed to create exam");
+      }
+      return res.data;
+    },
+    onSuccess: (created) => {
+      setExamTitle("");
+      setExamDescription("");
+      setSelectedQuestionIds([]);
+      setExamCreatedNotice(`Created exam "${created.title}".`);
+      refreshManagement();
+    },
+    onError: (cause) =>
+      setError(cause instanceof Error ? cause.message : "Failed to create exam"),
+  });
   const refreshManagement = () => {
     setError(null);
     void queryClient.invalidateQueries({
@@ -133,9 +231,9 @@ export function LeaderboardManagement() {
           <p role="alert" className="mt-5 text-sm text-red-700">
             Programs could not be loaded. Refresh the page to try again.
           </p>
-        ) : programs.data?.length === 0 ? (
+        ) : availablePrograms.length === 0 ? (
           <p className="mt-5 text-sm text-ink-secondary">
-            No active Programs are available.
+            No active Programs are available in this portal.
           </p>
         ) : (
           <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(12rem,0.7fr)_1fr]">
@@ -150,7 +248,7 @@ export function LeaderboardManagement() {
                 }}
                 className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5 text-sm text-ink"
               >
-                {programs.data?.map((program) => (
+                {availablePrograms.map((program) => (
                   <option key={program.id} value={program.id}>
                     {program.code} · {program.name}
                   </option>
@@ -177,45 +275,57 @@ export function LeaderboardManagement() {
                       ? `Active since ${new Date(activeSeason.startsAt).toLocaleString()}`
                       : "No active season is scheduled."}
                   </p>
-                  <label className="mt-4 grid max-w-xs gap-1.5 text-xs font-semibold text-ink-secondary">
-                    Board exam date
-                    <input
-                      type="date"
-                      required
-                      value={boardExamDate || activeSeason?.boardExamDate || ""}
-                      onChange={(event) => setBoardExamDate(event.target.value)}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-sm text-ink"
-                    />
-                  </label>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {activeSeason && (
-                      <button
-                        type="button"
-                        disabled={!boardExamDate || saving}
-                        onClick={() => correctSchedule.mutate()}
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {correctSchedule.isPending
-                          ? "Saving..."
-                          : "Correct schedule date"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={
-                        (!boardExamDate && !activeSeason?.boardExamDate) ||
-                        saving
-                      }
-                      onClick={() => createSeason.mutate()}
-                      className="rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {createSeason.isPending
-                        ? "Starting..."
-                        : activeSeason
-                          ? "Start new season"
-                          : "Start season"}
-                    </button>
-                  </div>
+                  {canManageSchedule ? (
+                    <>
+                      <label className="mt-4 grid max-w-xs gap-1.5 text-xs font-semibold text-ink-secondary">
+                        Board exam date
+                        <input
+                          type="date"
+                          required
+                          value={
+                            boardExamDate || activeSeason?.boardExamDate || ""
+                          }
+                          onChange={(event) =>
+                            setBoardExamDate(event.target.value)
+                          }
+                          className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-sm text-ink"
+                        />
+                      </label>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {activeSeason && (
+                          <button
+                            type="button"
+                            disabled={!boardExamDate || saving}
+                            onClick={() => correctSchedule.mutate()}
+                            className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {correctSchedule.isPending
+                              ? "Saving..."
+                              : "Correct schedule date"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={
+                            (!boardExamDate && !activeSeason?.boardExamDate) ||
+                            saving
+                          }
+                          onClick={() => createSeason.mutate()}
+                          className="rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {createSeason.isPending
+                            ? "Starting..."
+                            : activeSeason
+                              ? "Start new season"
+                              : "Start season"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-4 text-xs text-ink-secondary">
+                      This season schedule is view-only.
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -268,7 +378,7 @@ export function LeaderboardManagement() {
                   <select
                     aria-label={`Exam type for ${exam.title}`}
                     value={exam.examType}
-                    disabled={saving}
+                    disabled={!canManageClassifications || saving}
                     onChange={(event) => {
                       const selected = EXAM_TYPE_OPTIONS.find(
                         (option) => option.value === event.target.value,
@@ -293,7 +403,173 @@ export function LeaderboardManagement() {
             ))}
           </ul>
         )}
+        {!canManageClassifications && (
+          <p className="mt-3 text-xs text-ink-secondary">
+            Exam classifications are view-only.
+          </p>
+        )}
       </section>
+
+      {canCreateMockBoards && programId && (
+        <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-sm space-y-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-ink">
+              Create Mock Board Exam
+            </h2>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Assemble a timed Mock Board or Evaluation exam using questions
+              from this Program&apos;s Question Bank.
+            </p>
+          </div>
+          {examCreatedNotice && (
+            <p role="status" className="text-xs font-semibold text-accent">
+              {examCreatedNotice}
+            </p>
+          )}
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              createExam.mutate();
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
+                Exam title
+                <input
+                  value={examTitle}
+                  onChange={(e) => setExamTitle(e.target.value)}
+                  placeholder="CE Mock Board Exam 1"
+                  required
+                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
+                Duration (minutes)
+                <input
+                  type="number"
+                  min={5}
+                  max={600}
+                  value={examDurationMinutes}
+                  onChange={(e) => setExamDurationMinutes(e.target.value)}
+                  required
+                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                />
+              </label>
+            </div>
+            <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
+              Description
+              <input
+                value={examDescription}
+                onChange={(e) => setExamDescription(e.target.value)}
+                placeholder="Comprehensive mock board covering imported lesson problems"
+                className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
+                Exam classification
+                <select
+                  value={examType}
+                  onChange={(e) => setExamType(e.target.value as ExamType)}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                >
+                  {EXAM_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mt-4 flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={examFreePreview}
+                  onChange={(e) => setExamFreePreview(e.target.checked)}
+                  className="h-4 w-4 accent-[#3E5F44]"
+                />
+                Free preview
+              </label>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink-secondary">
+                  Select questions from Question Bank (
+                  {selectedQuestionIds.length} selected · leave empty to include
+                  all program questions)
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedQuestionIds(
+                        (authoringQuery.data?.questions ?? []).map((q) => q.id),
+                      )
+                    }
+                    className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-semibold text-ink cursor-pointer"
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuestionIds([])}
+                    className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-semibold text-ink-secondary cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-56 overflow-y-auto space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-3">
+                {(authoringQuery.data?.questions ?? []).length === 0 ? (
+                  <p className="text-xs text-ink-muted">
+                    No questions in this Program&apos;s Question Bank yet.
+                  </p>
+                ) : (
+                  (authoringQuery.data?.questions ?? []).map((q) => {
+                    const checked = selectedQuestionIds.includes(q.id);
+                    return (
+                      <label
+                        key={q.id}
+                        className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-surface p-2.5 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedQuestionIds((prev) =>
+                              checked
+                                ? prev.filter((id) => id !== q.id)
+                                : [...prev, q.id],
+                            )
+                          }
+                          className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                        />
+                        <div className="min-w-0">
+                          <span className="font-bold text-accent">
+                            {q.subjectCode} · {q.type.toUpperCase()}
+                          </span>
+                          <p className="mt-0.5 text-ink line-clamp-2">
+                            <MathText text={q.prompt} />
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={examTitle.trim().length < 3 || createExam.isPending}
+              className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+            >
+              {createExam.isPending ? "Creating..." : "Create Mock Board Exam"}
+            </button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

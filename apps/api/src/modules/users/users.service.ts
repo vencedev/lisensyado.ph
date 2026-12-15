@@ -115,7 +115,7 @@ export class UsersService {
     email: string;
     fullName: string;
     passwordHash: string | null;
-    role?: string;
+    role?: 'reviewee' | 'admin';
   }): Promise<UserSummary> {
     const [created] = await this.requireDb()
       .insert(users)
@@ -320,7 +320,7 @@ export class UsersService {
 
   async updateRole(
     userId: string,
-    role: 'reviewee' | 'instructor' | 'admin',
+    role: 'reviewee' | 'admin',
   ): Promise<AdminUserSummary | null> {
     const [updated] = await this.requireDb()
       .update(users)
@@ -336,5 +336,37 @@ export class UsersService {
         allowMultipleSessions: users.allowMultipleSessions,
       });
     return updated ?? null;
+  }
+
+  async getRevieweeStats(since30d: Date): Promise<{
+    totalReviewees: number;
+    newRevieweesLast30Days: number;
+    newRevieweesByMonth: Record<string, number>;
+  }> {
+    const rows = await this.requireDb()
+      .select({
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.role, 'reviewee'));
+
+    let newRevieweesLast30Days = 0;
+    const newRevieweesByMonth: Record<string, number> = {};
+
+    for (const row of rows) {
+      if (row.createdAt >= since30d) {
+        newRevieweesLast30Days += 1;
+      }
+      const monthKey = row.createdAt
+        .toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+        .slice(0, 7);
+      newRevieweesByMonth[monthKey] = (newRevieweesByMonth[monthKey] ?? 0) + 1;
+    }
+
+    return {
+      totalReviewees: rows.length,
+      newRevieweesLast30Days,
+      newRevieweesByMonth,
+    };
   }
 }

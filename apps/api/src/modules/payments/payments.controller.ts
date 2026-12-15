@@ -23,6 +23,11 @@ import {
   SessionGuard,
 } from '../auth/session.guard.js';
 import {
+  RequireAnyCapabilities,
+  RequireCapabilities,
+  RolesGuard,
+} from '../auth/roles.guard.js';
+import {
   AdminPaymentProofDto,
   AdminSupportThreadSummaryDto,
   ProofUploadRequestDto,
@@ -123,18 +128,20 @@ export class PaymentsController {
 
   // route: GET /payments/admin/proofs -> SessionGuard + admin role -> list proofs with presigned GET URLs -> 200
   @Get('admin/proofs')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireAnyCapabilities('payments.view_proofs', 'payments.review_proofs')
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: [AdminPaymentProofDto] })
   listAdminProofs(
     @Req() req: AuthenticatedRequest,
   ): Promise<AdminPaymentProofDto[]> {
-    return this.paymentsService.listAdminProofs(req.user.role);
+    return this.paymentsService.listAdminProofs(req.user.id, req.user.role);
   }
 
   // route: POST /payments/admin/proofs/:proofId/decision -> SessionGuard + admin role -> tx approve/reject + activate subscription -> 204
   @Post('admin/proofs/:proofId/decision')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('payments.review_proofs')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiCookieAuth('session')
   reviewProof(
@@ -153,30 +160,37 @@ export class PaymentsController {
 
   // route: GET /payments/admin/threads -> SessionGuard + admin role -> list reviewee support threads -> 200
   @Get('admin/threads')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireAnyCapabilities('support.view_threads', 'support.reply')
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: [AdminSupportThreadSummaryDto] })
   listAdminThreads(
     @Req() req: AuthenticatedRequest,
   ): Promise<AdminSupportThreadSummaryDto[]> {
-    return this.paymentsService.listAdminThreads(req.user.role);
+    return this.paymentsService.listAdminThreads(req.user.id, req.user.role);
   }
 
   // route: GET /payments/admin/threads/:threadId -> SessionGuard + admin role -> load thread messages -> 200 SupportThreadDto
   @Get('admin/threads/:threadId')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireAnyCapabilities('support.view_threads', 'support.reply')
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: SupportThreadDto })
   getAdminThread(
     @Req() req: AuthenticatedRequest,
     @Param('threadId', ParseUUIDPipe) threadId: string,
   ): Promise<SupportThreadDto> {
-    return this.paymentsService.getAdminThread(req.user.role, threadId);
+    return this.paymentsService.getAdminThread(
+      req.user.id,
+      req.user.role,
+      threadId,
+    );
   }
 
   // route: POST /payments/admin/threads/:threadId/messages -> SessionGuard + admin role -> insert admin reply -> 204
   @Post('admin/threads/:threadId/messages')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('support.reply')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiCookieAuth('session')
   replyToThread(

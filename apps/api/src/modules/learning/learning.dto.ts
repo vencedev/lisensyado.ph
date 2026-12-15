@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
+import {
+  ArrayUnique,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { LessonMaterialDto } from '../content/content.dto.js';
 import { SubjectTreeDto } from '../courses/courses.dto.js';
 
@@ -113,8 +123,17 @@ export class PracticeQuestionDto {
   @ApiProperty()
   id!: string;
 
+  @ApiProperty({ format: 'uuid' })
+  subjectId!: string;
+
   @ApiProperty()
   subjectCode!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  sourceLessonId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lessonTitle!: string | null;
 
   @ApiProperty({ enum: ['mcq', 'numerical'] })
   type!: string;
@@ -122,8 +141,45 @@ export class PracticeQuestionDto {
   @ApiProperty()
   prompt!: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  diagramSvg!: string | null;
+
+  @ApiProperty({ type: [String] })
+  tags!: string[];
+
   @ApiProperty({ type: [String] })
   choices!: string[];
+}
+
+export class LessonFlashcardDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  subjectCode!: string;
+
+  @ApiProperty()
+  front!: string;
+
+  @ApiProperty()
+  back!: string;
+
+  @ApiProperty()
+  isFreePreview!: boolean;
+
+  @ApiProperty()
+  activated!: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  sourceItemId!: string | null;
+}
+
+export class ActivateLessonFlashcardsDto {
+  @ApiProperty({ type: [String], format: 'uuid' })
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  flashcardIds!: string[];
 }
 
 export class FlashcardDto {

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,6 +13,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   ServiceUnavailableException,
   UseGuards,
@@ -21,9 +23,16 @@ import {
   ApiConflictResponse,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { RequireRoles, RolesGuard } from '../auth/roles.guard.js';
+import { AuthorizationService } from '../auth/authorization.service.js';
+import {
+  RequireCapabilities,
+  RequireAnyCapabilities,
+  RequireRoles,
+  RolesGuard,
+} from '../auth/roles.guard.js';
 import {
   type AuthenticatedRequest,
   SessionGuard,
@@ -36,12 +45,15 @@ import { ExaminationsService } from '../examinations/examinations.service.js';
 import {
   AdminExamClassificationDto,
   AdminLeaderboardManagementDto,
+  AdminOverviewReportDto,
   AdminUserDto,
+  CreateAdminExamDto,
   SetBoardExamDateDto,
   UpdateMultipleSessionLoginDto,
   UpdateExamTypeDto,
   UpdateUserRoleDto,
 } from './admin.dto.js';
+import { AdminReportService } from './admin-report.service.js';
 import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
 import { ProgressService } from '../progress/progress.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -53,7 +65,6 @@ import {
 @ApiTags('admin')
 @ApiCookieAuth('session')
 @UseGuards(SessionGuard, RolesGuard)
-@RequireRoles('admin')
 @Controller('admin')
 export class AdminController {
   constructor(
@@ -63,22 +74,60 @@ export class AdminController {
     private readonly coursesService: CoursesService,
     private readonly contentService: ContentService,
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
+    private readonly adminReportService?: AdminReportService,
+    private readonly authorizationService?: AuthorizationService,
   ) {}
+
+  // route: GET /admin/overview/report -> Admin or Staff Role -> role-scoped AdminOverviewReportDto
+  @Get('overview/report')
+  @ApiQuery({ name: 'staffRoleId', required: false, type: String })
+  @ApiOkResponse({ type: AdminOverviewReportDto })
+  async getOverviewReport(
+    @Req() req: AuthenticatedRequest,
+    @Query('staffRoleId') staffRoleId?: string,
+  ): Promise<AdminOverviewReportDto> {
+    if (!this.adminReportService) {
+      throw new ServiceUnavailableException('Report service unavailable');
+    }
+    const isAdmin = req.user.role === 'admin';
+    if (!staffRoleId && isAdmin) {
+      return this.adminReportService.getOverviewReport();
+    }
+    if (!this.authorizationService) {
+      throw new ServiceUnavailableException('Authorization service unavailable');
+    }
+    const portalAccess = await this.authorizationService.getPortalAccess(
+      req.user.id,
+      req.user.role,
+    );
+    const staffRole = staffRoleId
+      ? portalAccess.staffRoles.find((role) => role.id === staffRoleId)
+      : portalAccess.staffRoles[0];
+    if (!staffRole) {
+      throw new ForbiddenException(
+        'Staff role access is required for this overview',
+      );
+    }
+    return this.adminReportService.getOverviewReport({ staffRole });
+  }
 
   // route: GET /admin/users -> SessionGuard + RolesGuard('admin') -> UsersService.listUsers -> 200 AdminUserDto[]
   @Get('users')
+  @RequireAnyCapabilities('users.view', 'users.manage_sessions')
   @ApiOkResponse({ type: [AdminUserDto] })
   listUsers(): Promise<AdminUserDto[]> {
     return this.usersService.listUsers();
   }
 
   @Get('program-change-requests')
+  @RequireAnyCapabilities('program_changes.view', 'program_changes.decide')
   @ApiOkResponse({ type: [ProgramChangeRequestDto] })
   listProgramChangeRequests(): Promise<ProgramChangeRequestDto[]> {
     return this.coursesService.listProgramChangeRequests();
   }
 
   @Post('program-change-requests/:requestId/approve')
+  @RequireCapabilities('program_changes.decide')
   @ApiOkResponse({ type: ProgramChangeRequestDto })
   approveProgramChangeRequest(
     @Req() req: AuthenticatedRequest,
@@ -91,6 +140,7 @@ export class AdminController {
   }
 
   @Post('program-change-requests/:requestId/reject')
+  @RequireCapabilities('program_changes.decide')
   @ApiOkResponse({ type: ProgramChangeRequestDto })
   rejectProgramChangeRequest(
     @Req() req: AuthenticatedRequest,
@@ -106,6 +156,7 @@ export class AdminController {
 
   // route: PATCH /admin/users/multi-device-login -> Admin role -> updates selected users' future sign-in policy
   @Patch('users/multi-device-login')
+  @RequireCapabilities('users.manage_sessions')
   @ApiOkResponse({ type: [AdminUserDto] })
   updateMultipleSessionLogin(
     @Body() dto: UpdateMultipleSessionLoginDto,
@@ -118,11 +169,11 @@ export class AdminController {
 
   // route: DELETE /admin/programs/:programId/subjects/:subjectId -> Admin -> deletes an empty Topic
   @Delete('programs/:programId/subjects/:subjectId')
+  @RequireCapabilities('courses.manage_topics')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
   @ApiConflictResponse({
-    description:
-      'Topic contains content or child Topics and cannot be deleted',
+    description: 'Topic contains content or child Topics and cannot be deleted',
   })
   async deleteTopic(
     @Param('programId', ParseUUIDPipe) programId: string,
@@ -153,6 +204,7 @@ export class AdminController {
 
   // route: PATCH /admin/users/:userId/role -> SessionGuard + RolesGuard('admin') -> prevent self-demotion -> UsersService.updateRole -> 200 AdminUserDto
   @Patch('users/:userId/role')
+  @RequireRoles('admin')
   @ApiOkResponse({ type: AdminUserDto })
   async updateUserRole(
     @Req() req: AuthenticatedRequest,
@@ -171,6 +223,11 @@ export class AdminController {
 
   // route: GET /admin/programs/:programId/leaderboard-management -> Admin role -> 200 AdminLeaderboardManagementDto
   @Get('programs/:programId/leaderboard-management')
+  @RequireAnyCapabilities(
+    'leaderboards.view',
+    'leaderboards.manage_schedule',
+    'exams.manage_classifications',
+  )
   @ApiOkResponse({ type: AdminLeaderboardManagementDto })
   async getLeaderboardManagement(
     @Param('programId', ParseUUIDPipe) programId: string,
@@ -184,6 +241,7 @@ export class AdminController {
 
   // route: POST /admin/programs/:programId/leaderboard-seasons -> Admin role -> starts a new season
   @Post('programs/:programId/leaderboard-seasons')
+  @RequireCapabilities('leaderboards.manage_schedule')
   @ApiOkResponse({ type: LeaderboardSeasonDto })
   createLeaderboardSeason(
     @Req() req: AuthenticatedRequest,
@@ -199,6 +257,7 @@ export class AdminController {
 
   // route: PATCH /admin/programs/:programId/leaderboard-seasons/current -> Admin role -> corrects date without resetting season
   @Patch('programs/:programId/leaderboard-seasons/current')
+  @RequireCapabilities('leaderboards.manage_schedule')
   @ApiOkResponse({ type: LeaderboardSeasonDto })
   correctCurrentLeaderboardSchedule(
     @Param('programId', ParseUUIDPipe) programId: string,
@@ -212,11 +271,34 @@ export class AdminController {
 
   // route: PATCH /admin/exams/:examId/type -> Admin role -> updates exam classification
   @Patch('exams/:examId/type')
+  @RequireCapabilities('exams.manage_classifications')
   @ApiOkResponse({ type: AdminExamClassificationDto })
   updateExamType(
     @Param('examId', ParseUUIDPipe) examId: string,
     @Body() dto: UpdateExamTypeDto,
   ) {
     return this.examinationsService.setExamType(examId, dto.examType);
+  }
+
+  // route: POST /admin/programs/:programId/exams -> Admin or assigned role -> creates a mock board / evaluation exam
+  @Post('programs/:programId/exams')
+  @RequireAnyCapabilities(
+    'exams.manage_mock_boards',
+    'exams.manage_classifications',
+  )
+  @ApiOkResponse({ type: AdminExamClassificationDto })
+  createProgramExam(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: CreateAdminExamDto,
+  ): Promise<AdminExamClassificationDto> {
+    return this.examinationsService.createProgramExam(programId, {
+      title: dto.title,
+      description: dto.description,
+      durationMinutes: dto.durationMinutes,
+      examType: dto.examType ?? 'mock_board',
+      isFreePreview: dto.isFreePreview,
+      isPublished: dto.isPublished,
+      questionIds: dto.questionIds,
+    });
   }
 }

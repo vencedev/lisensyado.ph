@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Lisensyado E2E journeys", () => {
-  test("admin publishes imported lesson JSON without a required preview", async ({
+  test("admin must preview imported lesson JSON before publishing", async ({
     page,
   }) => {
     let importRequests = 0;
+    let previewRequests = 0;
     await page.route("https://example.test/**", (route) =>
       route.fulfill({
         status: 200,
@@ -25,6 +26,34 @@ test.describe("Lisensyado E2E journeys", () => {
             nickname: null,
             role: "admin",
           }),
+        });
+        return;
+      }
+      if (pathname === "/auth/portal-access") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            capabilities: ["content.manage"],
+            staffRoles: [],
+          }),
+        });
+        return;
+      }
+      if (pathname === "/admin/staff-roles/capabilities") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              key: "content.manage",
+              name: "Manage lesson content",
+              description: "Manage lesson content.",
+              group: "Programs and content",
+              href: "/admin/content",
+              navigationLabel: "Review Materials",
+            },
+          ]),
         });
         return;
       }
@@ -66,6 +95,27 @@ test.describe("Lisensyado E2E journeys", () => {
         return;
       }
       if (
+        pathname ===
+          "/content/lessons/lesson-1/embedded-document/preview" &&
+        route.request().method() === "POST"
+      ) {
+        previewRequests += 1;
+        const { document } = route.request().postDataJSON() as {
+          document: Record<string, unknown>;
+        };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            document,
+            warnings: [],
+            questionCount: 0,
+            flashcardCount: 0,
+          }),
+        });
+        return;
+      }
+      if (
         pathname === "/content/lessons/lesson-1/embedded-document" &&
         route.request().method() === "POST"
       ) {
@@ -76,6 +126,8 @@ test.describe("Lisensyado E2E journeys", () => {
           body: JSON.stringify({
             objectKey: "lesson-documents/lesson-1/test.json",
             warnings: [],
+            questionCount: 0,
+            flashcardCount: 0,
           }),
         });
         return;
@@ -87,7 +139,9 @@ test.describe("Lisensyado E2E journeys", () => {
       });
     });
 
-    await page.goto("/admin/content");
+    await page.goto("/instructor");
+    await expect(page).toHaveURL(/\/admin\/content$/);
+    await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
     const json = JSON.stringify({
       title: "Beam Basics",
       blocks: [
@@ -107,12 +161,15 @@ test.describe("Lisensyado E2E journeys", () => {
       .fill(json);
 
     const publishButton = page.getByRole("button", { name: "Publish JSON" });
+    await expect(publishButton).toBeDisabled();
+    await page.getByRole("button", { name: "Preview JSON" }).click();
     await expect(publishButton).toBeEnabled();
     await publishButton.click();
     await expect(page.getByRole("status")).toContainText(
       "Embedded lesson document imported",
     );
     expect(importRequests).toBe(1);
+    expect(previewRequests).toBe(1);
   });
 
   test("admin creates root and nested topics from topic navigation", async ({
@@ -150,6 +207,30 @@ test.describe("Lisensyado E2E journeys", () => {
           fullName: "Topic Admin",
           role: "admin",
         };
+      } else if (pathname === "/auth/portal-access") {
+        data = {
+          capabilities: ["courses.manage_topics", "content.manage"],
+          staffRoles: [],
+        };
+      } else if (pathname === "/admin/staff-roles/capabilities") {
+        data = [
+          {
+            key: "courses.manage_topics",
+            name: "Manage Topics",
+            description: "Manage Topics.",
+            group: "Programs and content",
+            href: "/admin/content",
+            navigationLabel: "Review Materials",
+          },
+          {
+            key: "content.manage",
+            name: "Manage content",
+            description: "Manage lesson content.",
+            group: "Programs and content",
+            href: "/admin/content",
+            navigationLabel: "Review Materials",
+          },
+        ];
       } else if (pathname === "/programs") {
         data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
       } else if (pathname === "/content/programs/program-1/authoring") {
@@ -239,7 +320,7 @@ test.describe("Lisensyado E2E journeys", () => {
       .getByLabel("Description")
       .fill("Updated core mathematics and surveying topics.");
     await editRootDialog.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status")).toContainText("Topic updated.");
+    await expect(page.getByText("Topic updated.", { exact: true })).toBeVisible();
     await expect(topics).toContainText("Mathematics and Surveying");
     expect(updateRequests[0]).toEqual({
       code: "MSTE2",
@@ -673,6 +754,22 @@ test.describe("Lisensyado E2E journeys", () => {
           fullName: "Content Admin",
           role: "admin",
         };
+      } else if (pathname === "/auth/portal-access") {
+        data = {
+          capabilities: ["content.manage"],
+          staffRoles: [],
+        };
+      } else if (pathname === "/admin/staff-roles/capabilities") {
+        data = [
+          {
+            key: "content.manage",
+            name: "Manage content",
+            description: "Manage lesson content.",
+            group: "Programs and content",
+            href: "/admin/content",
+            navigationLabel: "Review Materials",
+          },
+        ];
       } else if (pathname === "/programs") {
         data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
       } else if (pathname === "/content/programs/program-1/authoring") {
@@ -710,15 +807,16 @@ test.describe("Lisensyado E2E journeys", () => {
     });
 
     await page.goto("/admin/content");
-    const topics = page.getByRole("region", {
-      name: "Topics in this Program",
-    });
+    const topics = page.getByRole("region", { name: "Programs" });
     await topics
-      .getByRole("button", { name: /Civil Engineering/ })
+      .getByRole("button", { name: /CE Civil Engineering/ })
+      .first()
       .click();
-    const lessonCards = topics.getByRole("button", {
-      name: /attached materials/,
-    });
+    await topics
+      .getByRole("button", { name: /CE Civil Engineering/ })
+      .last()
+      .click();
+    const lessonCards = topics.getByRole("button", { name: /SUBSCRIPTION/ });
     await expect(lessonCards).toHaveCount(2);
     await expect(lessonCards.nth(1)).toContainText("Reinforced Concrete Design");
     await expect(
@@ -737,24 +835,11 @@ test.describe("Lisensyado E2E journeys", () => {
     }
     expect(lessonCardBox.y).toBe(addCardBox.y);
 
-    const preview = page.getByRole("region", {
-      name: "Reviewee lesson preview",
-    });
-    await preview
-      .getByRole("button", { name: /Civil Engineering/ })
-      .click();
-    await preview
-      .getByRole("button", {
-        name: /Concrete Design/,
-      })
-      .first()
-      .click();
+    await lessonCards.first().click();
+    const preview = page.getByRole("dialog", { name: "Concrete Design" });
 
     await expect(
-      preview.getByRole("heading", {
-        name: "Concrete Design",
-        exact: true,
-      }),
+      preview.getByRole("heading", { name: "Concrete Design", exact: true }).first(),
     ).toBeVisible();
     await expect(preview).toContainText("Published embedded lesson content.");
     expect(authoringDocumentRequests).toBeGreaterThan(0);
@@ -765,6 +850,40 @@ test.describe("Lisensyado E2E journeys", () => {
     page,
   }) => {
     const instantNavigationErrors: string[] = [];
+    const adminCapabilities = [
+      {
+        key: "content.view",
+        name: "View review materials",
+        description: "View content authoring data.",
+        group: "Programs and content",
+        href: "/admin/content",
+        navigationLabel: "Review Materials",
+      },
+      {
+        key: "leaderboards.view",
+        name: "View leaderboard settings",
+        description: "View leaderboard seasons and exam classifications.",
+        group: "Leaderboards",
+        href: "/admin/leaderboards",
+        navigationLabel: "Leaderboards",
+      },
+      {
+        key: "payments.view_proofs",
+        name: "View Payment Proofs",
+        description: "View submitted Payment Proofs.",
+        group: "Payments and support",
+        href: "/admin/payments",
+        navigationLabel: "Payment Proofs",
+      },
+      {
+        key: "support.view_threads",
+        name: "View Support Chats",
+        description: "View Reviewee Support Chat threads.",
+        group: "Payments and support",
+        href: "/admin/messages",
+        navigationLabel: "Messages",
+      },
+    ];
     page.on("console", (message) => {
       if (
         message.type() === "error" &&
@@ -787,7 +906,14 @@ test.describe("Lisensyado E2E journeys", () => {
               targetExamDate: null,
               avatarUrl: null,
             }
-          : [];
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: adminCapabilities.map(({ key }) => key),
+                staffRoles: [],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? adminCapabilities
+              : [];
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -844,6 +970,267 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
+  test("admin creates a Program-scoped role from a compact dialog", async ({
+    page,
+  }) => {
+    const programId = "d9428888-122b-4b13-9a9b-123456789abc";
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "role-admin",
+              email: "role-admin@lisensyado.ph",
+              fullName: "Role Admin",
+              nickname: null,
+              role: "admin",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "content.view",
+                    name: "View review materials",
+                    description: "View content authoring data.",
+                    group: "Programs and content",
+                    href: "/admin/content",
+                    navigationLabel: "Review Materials",
+                  },
+                  {
+                    key: "leaderboards.view",
+                    name: "View leaderboard settings",
+                    description: "View leaderboard settings.",
+                    group: "Leaderboards",
+                    href: "/admin/leaderboards",
+                    navigationLabel: "Leaderboards",
+                  },
+                ]
+              : pathname === "/programs"
+              ? [
+                  {
+                    id: programId,
+                    code: "CE",
+                    name: "Civil Engineering",
+                    description: "Civil Engineering review.",
+                    subjects: [],
+                  },
+                ]
+              : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/roles");
+    await page.getByRole("button", { name: "Create Staff Role" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Create Staff Role" });
+    await expect(dialog.getByLabel("Role name")).toBeVisible();
+    await expect(
+      dialog.getByRole("heading", { name: "Capabilities" }),
+    ).toHaveCount(0);
+    await dialog.getByLabel("Role name").fill("Program Reviewer");
+    await dialog.getByRole("radio", { name: "Choose Programs" }).check();
+
+    const createButton = dialog.getByRole("button", {
+      name: "Create draft role",
+    });
+    await expect(createButton).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /Civil Engineering/ }).check();
+    await expect(createButton).toBeEnabled();
+  });
+
+  test("a Staff Role portal only presents its selected Programs", async ({
+    page,
+  }) => {
+    const roleId = "9f2d13d8-1729-4c39-9a9b-0b2f3ee22d6a";
+    const programId = "d9428888-122b-4b13-9a9b-123456789abc";
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "instructor-user",
+              email: "instructor@lisensyado.ph",
+              fullName: "Program Instructor",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["content.view", "content.manage"],
+                staffRoles: [
+                  {
+                    id: roleId,
+                    name: "Instructor",
+                    programScope: "selected",
+                    programIds: [programId],
+                    capabilities: ["content.view"],
+                    navigationOrder: ["/admin/content"],
+                    navigation: [
+                      {
+                        href: "/admin/content",
+                        label: "Review Materials",
+                      },
+                    ],
+                  },
+                ],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "content.view",
+                    name: "View review materials",
+                    description: "View content authoring data.",
+                    group: "Programs and content",
+                    href: "/admin/content",
+                    navigationLabel: "Review Materials",
+                  },
+                  {
+                    key: "leaderboards.view",
+                    name: "View leaderboard settings",
+                    description: "View leaderboard settings.",
+                    group: "Leaderboards",
+                    href: "/admin/leaderboards",
+                    navigationLabel: "Leaderboards",
+                  },
+                ]
+              : pathname === "/programs"
+              ? [
+                  {
+                    id: programId,
+                    code: "CE",
+                    name: "Civil Engineering",
+                    description: "Civil Engineering review.",
+                    subjects: [],
+                  },
+                  {
+                    id: "4412eaf5-45d7-46c6-b2e6-f84f816bfdef",
+                    code: "ME",
+                    name: "Mechanical Engineering",
+                    description: "Mechanical Engineering review.",
+                    subjects: [],
+                  },
+                ]
+              : pathname === `/content/programs/${programId}/authoring`
+                ? {
+                    subjects: [
+                      {
+                        id: "instructor-topic",
+                        code: "MSTE",
+                        name: "Mathematics",
+                        parentId: null,
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "instructor-lesson",
+                        subjectId: "instructor-topic",
+                        subjectCode: "MSTE",
+                        title: "Beam Basics",
+                        summary: "",
+                        bodyMarkdown: "",
+                        isFreePreview: false,
+                        sortOrder: 0,
+                        documentObjectKey: null,
+                      },
+                    ],
+                    questions: [],
+                    flashcards: [],
+                  }
+                : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/content");
+    const programs = page.getByRole("region", { name: "Programs" });
+    await expect(
+      programs.getByRole("button", { name: /Civil Engineering/ }),
+    ).toBeVisible();
+    await expect(
+      programs.getByRole("button", { name: /Mechanical Engineering/ }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
+    await expect(
+      page.getByRole("heading", { name: /Embedded document for/ }),
+    ).toHaveCount(0);
+  });
+
+  test("a User with a Staff Role opens its role-based overview", async ({
+    page,
+  }) => {
+    const roleId = "9f2d13d8-1729-4c39-9a9b-0b2f3ee22d6a";
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "staff-overview-user",
+              email: "instructor@lisensyado.ph",
+              fullName: "Program Instructor",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["content.manage"],
+                staffRoles: [
+                  {
+                    id: roleId,
+                    name: "Instructor",
+                    programScope: "selected",
+                    programIds: ["ce-program"],
+                    capabilities: ["content.manage"],
+                    navigationOrder: ["/admin/content"],
+                    navigation: [
+                      {
+                        href: "/admin/content",
+                        label: "Review Materials",
+                      },
+                    ],
+                  },
+                ],
+              }
+            : pathname === "/auth/login/requests"
+              ? []
+              : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/");
+
+    await expect(page).toHaveURL("/admin");
+    await expect(
+      page.getByRole("heading", { name: "Overview" }),
+    ).toBeVisible();
+    await expect(page.getByText("Instructor portal")).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Instructor workspaces" })
+        .getByRole("link", { name: /Review Materials/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Kunti nalang/ }),
+    ).toHaveCount(0);
+  });
+
   test("admins create a lesson from a Topic and preview its JSON", async ({
     page,
   }) => {
@@ -854,7 +1241,7 @@ test.describe("Lisensyado E2E journeys", () => {
       title: "Concrete Design",
       summary: "Design a beam using \\(M_u\\).",
       bodyMarkdown: "Use \\[M_u = \\phi M_n\\] in the design check.",
-      isFreePreview: true,
+      isFreePreview: false,
       sortOrder: 0,
       materials: [] as unknown[],
     };
@@ -888,6 +1275,30 @@ test.describe("Lisensyado E2E journeys", () => {
           targetExamDate: null,
           avatarUrl: null,
         };
+      } else if (pathname === "/auth/portal-access") {
+        data = {
+          capabilities: ["courses.manage_topics", "content.manage"],
+          staffRoles: [],
+        };
+      } else if (pathname === "/admin/staff-roles/capabilities") {
+        data = [
+          {
+            key: "courses.manage_topics",
+            name: "Manage Topics",
+            description: "Manage Topics.",
+            group: "Programs and content",
+            href: "/admin/content",
+            navigationLabel: "Review Materials",
+          },
+          {
+            key: "content.manage",
+            name: "Manage content",
+            description: "Manage lesson content.",
+            group: "Programs and content",
+            href: "/admin/content",
+            navigationLabel: "Review Materials",
+          },
+        ];
       } else if (pathname === "/programs") {
         data = [{ id: "program-1", code: "CE", name: "Civil Engineering" }];
       } else if (pathname === "/content/programs/program-1/authoring") {
@@ -928,6 +1339,20 @@ test.describe("Lisensyado E2E journeys", () => {
                 blocks: [],
               };
       } else if (
+        pathname ===
+          "/content/lessons/lesson-1/embedded-document/preview" &&
+        route.request().method() === "POST"
+      ) {
+        const body = route.request().postDataJSON() as {
+          document: Record<string, unknown>;
+        };
+        data = {
+          document: body.document,
+          warnings: [],
+          questionCount: 1,
+          flashcardCount: 1,
+        };
+      } else if (
         pathname === "/content/lessons/lesson-1/embedded-document" &&
         route.request().method() === "POST"
       ) {
@@ -935,7 +1360,12 @@ test.describe("Lisensyado E2E journeys", () => {
           document: unknown;
         };
         importedDocument = body.document;
-        data = { document: body.document, warnings: [] };
+        data = {
+          document: body.document,
+          warnings: [],
+          questionCount: 1,
+          flashcardCount: 1,
+        };
       }
       await route.fulfill({
         status,
@@ -949,15 +1379,8 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("heading", { name: "Review Materials" }),
     ).toBeVisible();
     const programs = page.getByRole("region", { name: "Programs" });
-    await programs
-      .getByRole("button", { name: /CE Civil Engineering/ })
-      .click();
-    const topics = page.getByRole("region", {
-      name: "Topics in this Program",
-    });
-    await topics
-      .getByRole("button", { name: "CE Civil Engineering" })
-      .click();
+    const topics = programs;
+    await topics.getByRole("button", { name: /0 child Topics/ }).click();
     await topics.getByRole("button", { name: "Add new card" }).click();
     const createPrompt = page.getByRole("dialog", {
       name: "What would you like to create?",
@@ -976,6 +1399,10 @@ test.describe("Lisensyado E2E journeys", () => {
         name: /Embedded document for Concrete Design/,
       }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Load saved JSON" }).click();
+    await expect(page.getByLabel("Embedded lesson JSON")).toHaveValue(
+      /Concrete Design/,
+    );
 
     const document = {
       title: "Concrete Design",
@@ -987,6 +1414,23 @@ test.describe("Lisensyado E2E journeys", () => {
           text: "A beam resists bending.",
         },
       ],
+      questions: [
+        {
+          id: "concrete-moment-question",
+          type: "mcq",
+          prompt: "Which load causes bending?",
+          choices: ["Transverse", "Axial"],
+          answerKey: "Transverse",
+          explanation: "A transverse load creates a bending moment.",
+        },
+      ],
+      flashcards: [
+        {
+          id: "concrete-moment-card",
+          front: "What does a bending moment represent?",
+          back: "The rotational effect of a force about a point.",
+        },
+      ],
     };
     await page
       .getByLabel("Embedded lesson JSON")
@@ -995,18 +1439,27 @@ test.describe("Lisensyado E2E journeys", () => {
     const jsonPreview = page.getByRole("region", {
       name: "Imported JSON preview",
     });
-    await expect(jsonPreview).toContainText("A beam resists bending.");
+    await expect(jsonPreview).toContainText("1 Question Bank/Practice question");
+    await expect(jsonPreview).toContainText("1 Flash Card");
+    await expect(jsonPreview).toContainText(
+      "This Lesson is subscription-only",
+    );
+    await expect(
+      jsonPreview.locator("iframe[title*='Staged HTML preview']"),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Publish JSON" }).click();
     await expect(page.getByRole("status")).toContainText(
-      "Embedded lesson document imported.",
+      "1 Question Bank/Practice question and 1 Flash Card distributed.",
     );
-    await topics
-      .getByRole("button", { name: /Concrete Design/ })
-      .click();
+    await topics.getByRole("button").filter({ hasText: /Concrete Design/ }).first().click();
+    const actionPopup = page.getByRole("dialog", { name: "Concrete Design" });
+    await expect(actionPopup).toBeVisible();
+    await actionPopup.getByRole("button", { name: "View preview" }).click();
     const lessonPreview = page.getByRole("dialog", {
       name: "Concrete Design",
     });
     await expect(lessonPreview).toBeVisible();
+    await lessonPreview.getByRole("button", { name: "Reader" }).click();
     await expect(lessonPreview).toContainText("A beam resists bending.");
     await lessonPreview
       .getByRole("button", { name: "Close lesson preview" })
@@ -1160,6 +1613,8 @@ test.describe("Lisensyado E2E journeys", () => {
               targetExamDate: "2027-04-20",
               avatarUrl: null,
             }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
           : pathname === "/programs/registrations"
             ? [
                 {
@@ -1437,6 +1892,14 @@ test.describe("Lisensyado E2E journeys", () => {
         });
         return;
       }
+      if (pathname === "/auth/portal-access") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ capabilities: [], staffRoles: [] }),
+        });
+        return;
+      }
       if (pathname === "/auth/login/status") {
         if (!approved) pendingStatusSeen = true;
         await route.fulfill({
@@ -1513,6 +1976,14 @@ test.describe("Lisensyado E2E journeys", () => {
                   },
                 ],
           ),
+        });
+        return;
+      }
+      if (pathname === "/auth/portal-access") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ capabilities: [], staffRoles: [] }),
         });
         return;
       }
@@ -1614,10 +2085,24 @@ test.describe("Lisensyado E2E journeys", () => {
         });
         return;
       }
+      if (pathname === "/auth/portal-access") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ capabilities: [], staffRoles: [] }),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(pathname === "/auth/me" ? authenticatedAdmin : []),
+        body: JSON.stringify(
+          pathname === "/auth/me"
+            ? authenticatedAdmin
+            : pathname === "/admin/staff-roles/capabilities"
+              ? []
+              : [],
+        ),
       });
     });
 
@@ -1632,7 +2117,10 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toBeVisible();
     await page.getByLabel("Email code").fill("123456");
     await page.getByRole("button", { name: "Verify email code" }).click();
-    await expect(page).toHaveURL("/admin/payments");
+    await expect(page).toHaveURL("/admin");
+    await expect(
+      page.getByRole("heading", { name: "Overview" }),
+    ).toBeVisible();
   });
 
   test("dark theme covers dashboard surfaces and sidebar labels transition", async ({
@@ -1651,6 +2139,8 @@ test.describe("Lisensyado E2E journeys", () => {
               targetExamDate: "2027-04-20",
               avatarUrl: null,
             }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
           : pathname === "/programs/registrations"
             ? [
                 {
@@ -1719,11 +2209,10 @@ test.describe("Lisensyado E2E journeys", () => {
     );
 
     await page.goto("/instructor");
-    const roleNotice = page.getByText(
-      "Instructor or Admin role is required to author lessons, questions, and flashcards.",
-    );
-    await expect(roleNotice).toBeVisible();
-    await expect(roleNotice).toHaveCSS("background-color", "rgb(20, 32, 23)");
+    await expect(page).toHaveURL(/\/admin\/content$/);
+    await expect(
+      page.getByRole("heading", { name: "Staff portal access required" }),
+    ).toBeVisible();
   });
 
   test("profile menu edits settings and uploads a custom photo", async ({
@@ -1747,6 +2236,8 @@ test.describe("Lisensyado E2E journeys", () => {
 
       if (pathname === "/auth/me") {
         data = profile;
+      } else if (pathname === "/auth/portal-access") {
+        data = { capabilities: [], staffRoles: [] };
       } else if (pathname === "/payments/support-chat") {
         data = { threadId: "profile-test-thread", messages: [] };
       } else if (pathname === "/programs/registrations") {
@@ -1932,5 +2423,692 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(
       page.getByRole("heading", { name: "Admin access required" }),
     ).toBeVisible();
+  });
+
+  test("admin overview displays impact statistics, program progress, and payment charts", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "admin-1",
+              email: "admin@lisensyado.ph",
+              fullName: "Admin User",
+              nickname: null,
+              role: "admin",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["payments.view_proofs", "content.view"],
+                staffRoles: [],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "payments.view_proofs",
+                    name: "View Payment Proofs",
+                    description: "View submitted Payment Proofs.",
+                    group: "Payments and support",
+                    href: "/admin/payments",
+                    navigationLabel: "Payment Proofs",
+                  },
+                ]
+              : pathname === "/admin/overview/report"
+                ? {
+                    generatedAt: "2026-12-14T02:00:00.000Z",
+                    scope: {
+                      portalName: "Admin",
+                      isFullAdmin: true,
+                      programScope: "all",
+                      programIds: [],
+                      visibleSections: {
+                        programs: true,
+                        exams: true,
+                        payments: true,
+                        users: true,
+                        support: true,
+                      },
+                    },
+                    summary: {
+                      totalReviewees: 48,
+                      newRevieweesLast30Days: 12,
+                      activeRevieweesLast7Days: 19,
+                      activePrograms: 2,
+                      totalPrograms: 2,
+                      totalLessonsCompleted: 185,
+                      totalExamAttemptsSubmitted: 34,
+                      averageExamScorePct: 78,
+                      totalRevenuePhp: 28500,
+                      activeSubscriptions: 19,
+                      pendingPaymentProofs: 3,
+                      pendingPaymentValuePhp: 4500,
+                    },
+                    programs: [
+                      {
+                        programId: "prog-ce",
+                        code: "CE",
+                        name: "Civil Engineering",
+                        isActive: true,
+                        enrolledReviewees: 36,
+                        activeSubscribers: 15,
+                        revenuePhp: 22500,
+                        subjectsCount: 3,
+                        lessonsTotal: 12,
+                        questionsTotal: 120,
+                        flashcardsTotal: 45,
+                        examsTotal: 4,
+                        lessonCompletionsCount: 150,
+                        avgLessonCompletionPct: 35,
+                        flashcardReviewsCount: 220,
+                        examAttemptsCount: 28,
+                        averageExamScorePct: 80,
+                        readinessIndexPct: 48,
+                      },
+                      {
+                        programId: "prog-ee",
+                        code: "EE",
+                        name: "Electrical Engineering",
+                        isActive: true,
+                        enrolledReviewees: 12,
+                        activeSubscribers: 4,
+                        revenuePhp: 6000,
+                        subjectsCount: 2,
+                        lessonsTotal: 8,
+                        questionsTotal: 60,
+                        flashcardsTotal: 20,
+                        examsTotal: 2,
+                        lessonCompletionsCount: 35,
+                        avgLessonCompletionPct: 36,
+                        flashcardReviewsCount: 40,
+                        examAttemptsCount: 6,
+                        averageExamScorePct: 71,
+                        readinessIndexPct: 43,
+                      },
+                    ],
+                    payments: {
+                      totalRevenuePhp: 28500,
+                      activeSubscriptions: 19,
+                      approvedCount: 19,
+                      approvedPhp: 28500,
+                      pendingCount: 3,
+                      pendingPhp: 4500,
+                      rejectedCount: 1,
+                      rejectedPhp: 1500,
+                      monthlyRevenue: [
+                        { month: "2026-07", label: "Jul", revenuePhp: 1500, subscriptionsCount: 1, approvedProofsCount: 1 },
+                        { month: "2026-08", label: "Aug", revenuePhp: 3000, subscriptionsCount: 2, approvedProofsCount: 2 },
+                        { month: "2026-09", label: "Sep", revenuePhp: 4500, subscriptionsCount: 3, approvedProofsCount: 3 },
+                        { month: "2026-10", label: "Oct", revenuePhp: 6000, subscriptionsCount: 4, approvedProofsCount: 4 },
+                        { month: "2026-11", label: "Nov", revenuePhp: 6000, subscriptionsCount: 4, approvedProofsCount: 4 },
+                        { month: "2026-12", label: "Dec", revenuePhp: 7500, subscriptionsCount: 5, approvedProofsCount: 5 },
+                      ],
+                    },
+                    activityTrend: [
+                      { month: "2026-07", label: "Jul", newReviewees: 4, lessonCompletions: 12, examAttempts: 2 },
+                      { month: "2026-08", label: "Aug", newReviewees: 6, lessonCompletions: 24, examAttempts: 4 },
+                      { month: "2026-09", label: "Sep", newReviewees: 8, lessonCompletions: 31, examAttempts: 5 },
+                      { month: "2026-10", label: "Oct", newReviewees: 9, lessonCompletions: 38, examAttempts: 7 },
+                      { month: "2026-11", label: "Nov", newReviewees: 9, lessonCompletions: 40, examAttempts: 7 },
+                      { month: "2026-12", label: "Dec", newReviewees: 12, lessonCompletions: 40, examAttempts: 9 },
+                    ],
+                    support: {
+                      totalThreads: 4,
+                      awaitingReplyCount: 1,
+                      messagesLast7Days: 9,
+                    },
+                  }
+                : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin");
+
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByText(/3 payment proofs \(₱4,500\) awaiting verification/i)).toBeVisible();
+    await expect(page.getByText("48", { exact: true })).toBeVisible();
+    await expect(page.getByText("₱28,500").first()).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /Monthly revenue bar chart/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /Learning and exam activity trend/i }),
+    ).toBeVisible();
+    await expect(page.getByText("Civil Engineering")).toBeVisible();
+    await expect(page.getByText("Electrical Engineering")).toBeVisible();
+    await expect(page.getByText("48%")).toBeVisible();
+  });
+
+  test("staff role overview displays role-tailored metrics without unauthorized payment data", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "staff-1",
+              email: "instructor@lisensyado.ph",
+              fullName: "CE Instructor User",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["content.view", "content.manage"],
+                staffRoles: [
+                  {
+                    id: "role-ce-inst",
+                    name: "CE Instructor",
+                    programScope: "selected",
+                    programIds: ["prog-ce"],
+                    capabilities: ["content.view", "content.manage"],
+                    navigationOrder: ["/admin/content"],
+                    navigation: [
+                      { href: "/admin/content", label: "Review Materials" },
+                    ],
+                  },
+                ],
+              }
+            : pathname === "/admin/overview/report"
+              ? {
+                  generatedAt: "2026-12-14T02:00:00.000Z",
+                  scope: {
+                    portalName: "CE Instructor",
+                    isFullAdmin: false,
+                    programScope: "selected",
+                    programIds: ["prog-ce"],
+                    visibleSections: {
+                      programs: true,
+                      exams: true,
+                      payments: false,
+                      users: false,
+                      support: false,
+                    },
+                  },
+                  summary: {
+                    totalReviewees: 36,
+                    newRevieweesLast30Days: 0,
+                    activeRevieweesLast7Days: 14,
+                    activePrograms: 1,
+                    totalPrograms: 1,
+                    totalLessonsCompleted: 150,
+                    totalExamAttemptsSubmitted: 28,
+                    averageExamScorePct: 80,
+                    totalRevenuePhp: 0,
+                    activeSubscriptions: 0,
+                    pendingPaymentProofs: 0,
+                    pendingPaymentValuePhp: 0,
+                  },
+                  programs: [
+                    {
+                      programId: "prog-ce",
+                      code: "CE",
+                      name: "Civil Engineering",
+                      isActive: true,
+                      enrolledReviewees: 36,
+                      activeSubscribers: 0,
+                      revenuePhp: 0,
+                      subjectsCount: 3,
+                      lessonsTotal: 12,
+                      questionsTotal: 120,
+                      flashcardsTotal: 45,
+                      examsTotal: 4,
+                      lessonCompletionsCount: 150,
+                      avgLessonCompletionPct: 35,
+                      flashcardReviewsCount: 220,
+                      examAttemptsCount: 28,
+                      averageExamScorePct: 80,
+                      readinessIndexPct: 48,
+                    },
+                  ],
+                  payments: null,
+                  support: null,
+                  activityTrend: [
+                    { month: "2026-07", label: "Jul", newReviewees: 0, lessonCompletions: 10, examAttempts: 2 },
+                    { month: "2026-08", label: "Aug", newReviewees: 0, lessonCompletions: 20, examAttempts: 4 },
+                    { month: "2026-09", label: "Sep", newReviewees: 0, lessonCompletions: 25, examAttempts: 5 },
+                    { month: "2026-10", label: "Oct", newReviewees: 0, lessonCompletions: 30, examAttempts: 6 },
+                    { month: "2026-11", label: "Nov", newReviewees: 0, lessonCompletions: 32, examAttempts: 5 },
+                    { month: "2026-12", label: "Dec", newReviewees: 0, lessonCompletions: 33, examAttempts: 6 },
+                  ],
+                }
+              : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin");
+
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByText(/CE Instructor portal/i)).toBeVisible();
+    await expect(page.getByText("Civil Engineering")).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /Learning and exam activity trend/i }),
+    ).toBeVisible();
+    await expect(page.getByText("Monthly Revenue")).toHaveCount(0);
+    await expect(page.getByText("Collected Revenue")).toHaveCount(0);
+  });
+
+  test("admin and instructor can switch to Reviewee portal and return", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "inst-1",
+              email: "instructor@lisensyado.ph",
+              fullName: "CE Instructor User",
+              nickname: "Coach",
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["content.view"],
+                staffRoles: [
+                  {
+                    id: "role-ce-inst",
+                    name: "CE Instructor",
+                    programScope: "selected",
+                    programIds: ["prog-ce"],
+                    capabilities: ["content.view"],
+                    navigationOrder: ["/admin/content"],
+                    navigation: [
+                      { href: "/admin/content", label: "Review Materials" },
+                    ],
+                  },
+                ],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "content.view",
+                    name: "View review materials",
+                    description: "View content authoring data.",
+                    group: "Programs and content",
+                    href: "/admin/content",
+                    navigationLabel: "Review Materials",
+                  },
+                  {
+                    key: "leaderboards.view",
+                    name: "View leaderboard settings",
+                    description: "View leaderboard settings.",
+                    group: "Leaderboards",
+                    href: "/admin/leaderboards",
+                    navigationLabel: "Leaderboards",
+                  },
+                ]
+              : pathname === "/programs"
+              ? [
+                  {
+                    id: "prog-ce",
+                    code: "CE",
+                    name: "Civil Engineering",
+                    description: "CE Board Exam",
+                    isActive: true,
+                  },
+                ]
+              : pathname === "/learning/programs/prog-ce/overview"
+                ? {
+                    lessons: [],
+                    practiceQuestions: [],
+                    flashcards: [],
+                  }
+                : pathname === "/learning/streak"
+                  ? { streakCount: 0, checkedInToday: false }
+                  : pathname === "/exams/programs/prog-ce"
+                    ? { exams: [], recentAttempts: [] }
+                    : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin");
+    await page
+      .getByLabel("Choose staff portal")
+      .selectOption("reviewee");
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText("Previewing Reviewee portal")).toBeVisible();
+    await expect(
+      page.getByLabel("Preview program"),
+    ).toHaveValue("prog-ce");
+
+    await page
+      .getByRole("button", { name: /Return to CE Instructor portal/i })
+      .click();
+    await expect(page).toHaveURL("/admin");
+    await expect(page.getByText("CE Instructor portal")).toBeVisible();
+  });
+
+  test("lesson action popup offers preview/import, prompt matches updated spec, and mock board exam creation works", async ({
+    page,
+  }) => {
+    let createdExamPayload: Record<string, unknown> | null = null;
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (
+        pathname === "/admin/programs/prog-ce/exams" &&
+        route.request().method() === "POST"
+      ) {
+        createdExamPayload = route.request().postDataJSON() as Record<
+          string,
+          unknown
+        >;
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "exam-new-1",
+            title: createdExamPayload.title,
+            examType: "mock_board",
+            isPublished: true,
+          }),
+        });
+        return;
+      }
+
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "admin-1",
+              email: "admin@lisensyado.ph",
+              fullName: "Admin User",
+              nickname: null,
+              role: "admin",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: [
+                  "content.view",
+                  "content.manage",
+                  "leaderboards.view",
+                  "exams.manage_classifications",
+                  "exams.manage_mock_boards",
+                ],
+                staffRoles: [],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "content.view",
+                    name: "View review materials",
+                    description: "View content authoring data.",
+                    group: "Programs and content",
+                    href: "/admin/content",
+                    navigationLabel: "Review Materials",
+                  },
+                  {
+                    key: "leaderboards.view",
+                    name: "View leaderboard settings",
+                    description: "View leaderboard settings.",
+                    group: "Leaderboards",
+                    href: "/admin/leaderboards",
+                    navigationLabel: "Leaderboards",
+                  },
+                ]
+              : pathname === "/programs"
+              ? [
+                  {
+                    id: "prog-ce",
+                    code: "CE",
+                    name: "Civil Engineering",
+                    description: "CE Review",
+                    subjects: [],
+                  },
+                ]
+              : pathname === "/content/programs/prog-ce/authoring"
+                ? {
+                    subjects: [
+                      {
+                        id: "sub-1",
+                        parentId: null,
+                        code: "MSTE",
+                        name: "Mathematics",
+                        description: "Math",
+                        sortOrder: 0,
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "lesson-calc",
+                        subjectId: "sub-1",
+                        subjectCode: "MSTE",
+                        title: "Integral Calculus 1",
+                        summary: "Areas and arc lengths",
+                        bodyMarkdown: "",
+                        isFreePreview: false,
+                        sortOrder: 0,
+                        materials: [],
+                      },
+                    ],
+                    questions: [
+                      {
+                        id: "11111111-1111-4111-8111-111111111111",
+                        subjectId: "sub-1",
+                        subjectCode: "MSTE",
+                        type: "mcq",
+                        prompt: "Find the area bounded by y = sin x and y = cos x.",
+                        choices: ["A. 3.009", "B. 2.828"],
+                        answerKey: "B. 2.828",
+                        explanation: "2 sqrt(2)",
+                        isFreePreview: false,
+                      },
+                    ],
+                    flashcards: [],
+                  }
+                : pathname === "/admin/programs/prog-ce/leaderboard-management"
+                  ? { currentSeason: null, exams: [] }
+                  : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/content");
+    await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
+    await page
+      .getByRole("button", { name: /Integral Calculus 1/ })
+      .first()
+      .click();
+
+    const popup = page.getByRole("dialog", { name: "Integral Calculus 1" });
+    await expect(
+      popup.getByRole("button", { name: "View preview" }),
+    ).toBeVisible();
+    await expect(
+      popup.getByRole("button", { name: "Import embedded JSON" }),
+    ).toBeVisible();
+
+    await popup.getByRole("button", { name: "Import embedded JSON" }).click();
+    await page.getByRole("button", { name: "View prompt" }).click();
+    await expect(page.getByLabel("AI Master Prompt")).toHaveValue(
+      /STEP 0 — Problem Count Gate/,
+    );
+
+    await page.goto("/admin/leaderboards");
+    await page.getByLabel("Exam title").fill("CE Mock Board 1");
+    await page
+      .getByLabel(/Find the area bounded by y = sin x/i)
+      .check();
+    await page
+      .getByRole("button", { name: "Create Mock Board Exam" })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      'Created exam "CE Mock Board 1".',
+    );
+    expect(createdExamPayload).toMatchObject({
+      title: "CE Mock Board 1",
+      examType: "mock_board",
+      questionIds: ["11111111-1111-4111-8111-111111111111"],
+    });
+  });
+
+  test("flashcards empty state prompts to activate on lessons and practice center supports cards, past board filter, random and timed practice", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/learning/practice/check") {
+        const body = route.request().postDataJSON() as {
+          questionId: string;
+          answer: string;
+        };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            correct: body.answer === "B. 2.828",
+            correctAnswer: "B. 2.828",
+            explanation: "Area is 2 sqrt(2).",
+          }),
+        });
+        return;
+      }
+
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "rev-1",
+              email: "rev@lisensyado.ph",
+              fullName: "Reviewee User",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: "2027-04-20",
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "prog-ce",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname === "/learning/programs/prog-ce/overview"
+                ? {
+                    topics: [
+                      {
+                        id: "sub-mste",
+                        parentId: null,
+                        code: "MSTE",
+                        name: "Mathematics",
+                        description: "Math",
+                        sortOrder: 0,
+                        children: [],
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "lesson-1",
+                        subjectId: "sub-mste",
+                        subjectCode: "MSTE",
+                        title: "Integral Calculus 1",
+                        summary: "Areas",
+                        bodyMarkdown: "",
+                        isFreePreview: true,
+                        locked: false,
+                        completed: false,
+                        materials: [],
+                      },
+                    ],
+                    practiceQuestions: [
+                      {
+                        id: "q-board",
+                        subjectId: "sub-mste",
+                        subjectCode: "MSTE",
+                        sourceLessonId: "lesson-1",
+                        lessonTitle: "Integral Calculus 1",
+                        type: "mcq",
+                        prompt: "[Past CE Board Exam: Nov 2019] Area under curve?",
+                        diagramSvg: null,
+                        tags: ["Past Board Exam", "CE Board - Nov 2019"],
+                        choices: ["A. 1.000", "B. 2.828"],
+                      },
+                      {
+                        id: "q-regular",
+                        subjectId: "sub-mste",
+                        subjectCode: "MSTE",
+                        sourceLessonId: "lesson-1",
+                        lessonTitle: "Integral Calculus 1",
+                        type: "mcq",
+                        prompt: "Derivative of sin x?",
+                        diagramSvg: null,
+                        tags: [],
+                        choices: ["A. cos x", "B. -cos x"],
+                      },
+                    ],
+                    flashcards: [],
+                  }
+                : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/flash-cards");
+    const dialog = page.getByRole("dialog", {
+      name: "Activate flashcards on lessons",
+    });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("link", { name: /Continue to materials/i }),
+    ).toHaveAttribute("href", "/modules");
+
+    await page.goto("/practice");
+    await expect(
+      page.getByRole("heading", { name: "Integral Calculus 1" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Mathematics" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: /Past Board Exams Only/i })
+      .click();
+    await expect(
+      page.getByRole("button", {
+        name: /Generate Random Practice \(1 available\)/i,
+      }),
+    ).toBeVisible();
+
+    await page.getByLabel(/Timed practice \(Board Exam mode\)/i).check();
+    await page
+      .getByRole("button", { name: /Generate Random Practice/i })
+      .click();
+
+    await expect(page.getByText(/Time left:/i)).toBeVisible();
+    await page.getByRole("button", { name: "B. 2.828" }).click();
+    await page.getByRole("button", { name: "Finish & Score" }).click();
+    await expect(page.getByRole("status")).toContainText(
+      "Timed Practice Score: 1 / 1 (100%)",
+    );
   });
 });

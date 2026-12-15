@@ -2,7 +2,7 @@
 
 **Status:** Approved
 **Owner:** Product + Engineering
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-14
 
 ## 1. User outcome
 
@@ -57,11 +57,30 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 
 ### Import JSON
 
-1. An Admin or Instructor selects a Lesson and pastes or uploads JSON.
-2. The API accepts JSON and performs best-effort normalization.
-3. The API reports warnings for unsupported or ambiguous fields.
-4. The API stores the normalized document in object storage and updates the Lesson metadata.
-5. Subsequent Reviewee reads use the updated document immediately.
+1. An Admin or Instructor selects a Lesson and pastes, uploads, or loads its
+   saved JSON.
+2. When used with an external AI assistant, the optional AI Master Prompt can
+   derive Flashcards from source-supported definitions, principles, formulas,
+   and other recall-worthy facts. It may structure explicit practice problems
+   as Practice Questions but does not turn ordinary exposition into exam
+   questions.
+3. The author previews the normalized document, import warnings, and counts of
+   structured Practice Questions and Flashcards before publishing.
+4. The API only distributes structured items supplied in `questions[]` and
+   `flashcards[]`; it does not generate content. Valid items are associated
+   with the Lesson's Subject and inherit its free-preview setting.
+5. The API reports warnings for invalid or unsupported blocks and assessment
+   items.
+6. On publish, the API stores the normalized document and upserts imported
+   Practice Questions and Flashcards using the source Lesson and stable item
+   IDs. Re-importing unchanged items does not create duplicates or increment a
+   question version. Items omitted from a later import are not automatically
+   deleted, preserving existing assessment references.
+7. Questions appear in the Question Bank and Practice pool. They are also
+   eligible for Formal Exams under the existing Program-wide question-pool
+   behavior. Flashcards appear in the Program's Flashcards pool.
+8. Subsequent Reviewee reads use the updated document and learning items
+   immediately.
 
 ### Program-wide search
 
@@ -81,6 +100,20 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 - A Lesson has at most one canonical Embedded Lesson Document.
 - PDF, image, and video lesson-material records are no longer rendered or accepted as new Lesson materials.
 - Imported JSON is never rejected solely because optional unsupported fields can be normalized; warnings identify each normalization or skipped field.
+- Structured imported Practice Questions and Flashcards are previewed before
+  publishing, scoped to the Lesson's Subject, and inherit its free-preview
+  setting.
+- The optional AI Master Prompt, used with an external AI assistant, can derive
+  source-grounded Flashcards; the author must review and publish them. The API
+  does not generate assessment content from lesson prose.
+- Re-importing an item with the same source Lesson and item ID updates it
+  instead of creating a duplicate. Missing item IDs receive deterministic IDs
+  from the normalized content.
+- Items omitted from a later import remain in their learning pools; removal is
+  an explicit content-management action.
+- Invalid items are skipped with warnings; imported Questions enter the
+  Question Bank/Practice pool and the existing Program-wide Formal Exam
+  candidate pool.
 - Every rendered block has a stable block ID.
 - The reader provides a keyboard-operable table of contents for document
   headings in a dropdown, with a way to restore the full document after
@@ -114,6 +147,8 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 The generated OpenAPI contract must define operations for:
 
 - Importing/updating an Embedded Lesson Document.
+- Previewing a normalized Embedded Lesson Document and its distributable
+  Practice Question and Flashcard counts.
 - Fetching an authorized Lesson document.
 - Searching the Reviewee's registered Program.
 - Creating, listing, updating, and deleting Highlights, Markers, Bookmarks, and Markdown Notes.
@@ -124,6 +159,9 @@ No public contract is approved until the OpenAPI operation schemas and generated
 
 - PostgreSQL owns Lesson metadata and private annotation records.
 - Object storage owns the canonical Embedded Lesson Document JSON.
+- PostgreSQL owns imported Practice Questions and Flashcards. Their source
+  Lesson/item identity makes re-imports idempotent; item rows remain associated
+  with the Lesson's Subject and entitlement setting.
 - Annotation records must reference the Lesson and include stable block and text-anchor fields.
 - Annotation writes use database transactions and unique constraints where appropriate.
 - In-place Lesson updates are immediate and have no immutable Lesson-version requirement.
@@ -169,6 +207,8 @@ Program-wide search loads and parses documents online-first. If volume or latenc
 ## 13. Test plan
 
 - Unit tests for JSON block normalization and warning generation.
+- Import tests for valid/invalid Practice Questions and Flashcards, source
+  Lesson scoping, entitlement inheritance, and idempotent upserts.
 - Unit tests for highlight anchor serialization and repair.
 - Content authorization tests for locked/free-preview Lessons.
 - Annotation tenant/privacy tests proving cross-Reviewee isolation.
@@ -184,7 +224,10 @@ Program-wide search loads and parses documents online-first. If volume or latenc
 - JSON document size and safe nesting limits are not yet specified.
 - External image/embed URL allowlisting policy is not yet specified.
 - Program-wide search latency depends on document count and must be measured before enabling broadly.
-- Import JSON exact sample format is not yet defined.
+- Imported content format is: top-level `questions[]` containing `id`, `type`,
+  `prompt`, `answerKey`, `explanation`, and `choices` for MCQs; and
+  `flashcards[]` containing `id`, `front`, and `back`. IDs are stable within a
+  Lesson; absent IDs are generated deterministically.
 - Annotation data retention when a Lesson or account is deleted is not yet specified.
 - Bulk deletion of legacy objects and database records requires an explicit migration and rollback procedure.
 

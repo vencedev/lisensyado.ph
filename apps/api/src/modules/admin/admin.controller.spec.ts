@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ describe('AdminController', () => {
       controller.updateUserRole(
         { user: { id: 'u1', email: 'a@b.com', fullName: 'A', role: 'admin' } } as never,
         'u2',
-        { role: 'instructor' },
+        { role: 'reviewee' },
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -187,5 +188,67 @@ describe('AdminController', () => {
       controller.deleteTopic('program-1', 'subject-1'),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(coursesService.deleteSubjectInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('delegates getOverviewReport to AdminReportService for admin and staff roles', async () => {
+    const report = {
+      generatedAt: '2026-12-14T02:00:00.000Z',
+      scope: { portalName: 'Admin', isFullAdmin: true },
+      summary: { totalReviewees: 5 },
+      programs: [],
+      payments: { totalRevenuePhp: 1500 },
+      support: null,
+      activityTrend: [],
+    };
+    const adminReportService = {
+      getOverviewReport: vi.fn().mockResolvedValue(report),
+    };
+    const staffRole = {
+      id: 'role-1',
+      name: 'Instructor',
+      programScope: 'all',
+      programIds: [],
+      capabilities: ['content.view'],
+      navigationOrder: [],
+      navigation: [],
+    };
+    const authorizationService = {
+      getPortalAccess: vi.fn().mockResolvedValue({
+        capabilities: ['content.view'],
+        staffRoles: [staffRole],
+      }),
+    };
+    const controller = new AdminController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      null,
+      adminReportService as never,
+      authorizationService as never,
+    );
+
+    await expect(
+      controller.getOverviewReport({
+        user: { id: 'u1', role: 'admin' },
+      } as never),
+    ).resolves.toEqual(report);
+    expect(adminReportService.getOverviewReport).toHaveBeenCalledWith();
+
+    await controller.getOverviewReport(
+      { user: { id: 'u2', role: 'reviewee' } } as never,
+      'role-1',
+    );
+    expect(adminReportService.getOverviewReport).toHaveBeenCalledWith({
+      staffRole,
+    });
+
+    await expect(
+      controller.getOverviewReport(
+        { user: { id: 'u2', role: 'reviewee' } } as never,
+        'missing-role',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

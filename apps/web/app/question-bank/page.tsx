@@ -83,10 +83,20 @@ export default function QuestionBankPage() {
                   key={q.id}
                   className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2"
                 >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-accent">
-                      #{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-accent">
+                        #{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
+                      </span>
+                      {(q.tags ?? []).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
                     <Link
                       href="/practice"
                       className="font-semibold text-accent hover:underline"
@@ -97,6 +107,12 @@ export default function QuestionBankPage() {
                   <p className="text-sm font-medium text-ink">
                     <MathText text={q.prompt} />
                   </p>
+                  {q.diagramSvg && (
+                    <div
+                      className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                      dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
+                    />
+                  )}
                 </div>
               ))
             )}

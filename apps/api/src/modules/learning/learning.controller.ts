@@ -23,10 +23,12 @@ import {
   SessionGuard,
 } from '../auth/session.guard.js';
 import {
+  ActivateLessonFlashcardsDto,
   CheckPracticeDto,
   CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
   LearningOverviewDto,
+  LessonFlashcardDto,
   PracticeResultDto,
   ReviewFlashcardDto,
   StreakDto,
@@ -98,6 +100,32 @@ export class LearningController {
       req.user.id,
       programId,
       query ?? '',
+    );
+  }
+
+  // route: GET /learning/lessons/:lessonId/flashcards -> SessionGuard -> LessonFlashcardDto[]
+  @Get('lessons/:lessonId/flashcards')
+  @ApiOkResponse({ type: [LessonFlashcardDto] })
+  getLessonFlashcards(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<LessonFlashcardDto[]> {
+    return this.learningService.getLessonFlashcards(req.user.id, lessonId);
+  }
+
+  // route: POST /learning/lessons/:lessonId/flashcards/activate -> SessionGuard -> LessonFlashcardDto[]
+  @Post('lessons/:lessonId/flashcards/activate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: [LessonFlashcardDto] })
+  activateLessonFlashcards(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: ActivateLessonFlashcardsDto,
+  ): Promise<LessonFlashcardDto[]> {
+    return this.learningService.activateLessonFlashcards(
+      req.user.id,
+      lessonId,
+      dto.flashcardIds,
     );
   }
 

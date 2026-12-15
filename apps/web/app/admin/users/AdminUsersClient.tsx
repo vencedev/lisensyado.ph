@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/lib/api";
 
-const ROLES = ["reviewee", "instructor", "admin"] as const;
+const ROLES = ["reviewee", "admin"] as const;
 const MAX_SELECTED_USERS = 100;
 type Role = (typeof ROLES)[number];
 
@@ -23,8 +23,36 @@ export default function AdminUsersClient() {
     },
   });
 
-  const { data: users = [], isLoading } = useQuery({
+  const { data: portalAccess, isError: portalAccessError } = useQuery({
+    queryKey: ["auth", "portal-access"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Failed to load portal access");
+      return res.data;
+    },
+  });
+  const capabilities = portalAccess?.capabilities ?? [];
+  const isAdmin = me?.role === "admin";
+  const canViewUsers =
+    isAdmin ||
+    capabilities.includes("users.view") ||
+    capabilities.includes("users.manage_sessions");
+  const canManageSessions =
+    isAdmin || capabilities.includes("users.manage_sessions");
+  const canViewProgramChanges =
+    isAdmin ||
+    capabilities.includes("program_changes.view") ||
+    capabilities.includes("program_changes.decide");
+  const canDecideProgramChanges =
+    isAdmin || capabilities.includes("program_changes.decide");
+
+  const {
+    data: users = [],
+    isLoading,
+    isError: usersError,
+  } = useQuery({
     queryKey: ["admin", "users"],
+    enabled: canViewUsers,
     queryFn: async () => {
       const res = await api.GET("/admin/users");
       if (res.error) throw new Error("Failed to load users");
@@ -32,8 +60,12 @@ export default function AdminUsersClient() {
     },
   });
 
-  const { data: programChangeRequests = [] } = useQuery({
+  const {
+    data: programChangeRequests = [],
+    isError: programChangeRequestsError,
+  } = useQuery({
     queryKey: ["admin", "program-change-requests"],
+    enabled: canViewProgramChanges,
     queryFn: async () => {
       const res = await api.GET("/admin/program-change-requests");
       if (res.error) throw new Error("Failed to load Program change requests");
@@ -129,116 +161,148 @@ export default function AdminUsersClient() {
       u.fullName.toLowerCase().includes(search.toLowerCase()),
   );
 
+  if (portalAccessError) {
+    return (
+      <p role="alert" className="rounded-2xl bg-surface p-6 text-sm text-red-700">
+        Portal permissions could not be loaded. Refresh and try again.
+      </p>
+    );
+  }
+
   return (
     <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-lg font-bold text-ink">
           Users &amp; Role Assignment
         </h1>
-        <input
+        {canViewUsers && <input
           type="search"
           placeholder="Search name or email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs text-ink"
-        />
+        />}
       </div>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-        <div>
-          <h2 className="text-sm font-bold text-ink">
-            Program Change Requests
-          </h2>
-          <p className="mt-1 text-xs text-ink-secondary">
-            Pending requests do not affect the Reviewee until approved.
-          </p>
-        </div>
-        {requestFeedback && (
-          <p role="status" className="text-xs text-ink-secondary">
-            {requestFeedback}
-          </p>
-        )}
-        {programChangeRequests.filter((request) => request.status === "pending").length === 0 ? (
-          <p className="text-xs text-ink-muted">No pending Program change requests.</p>
-        ) : (
-          <div className="space-y-2">
-            {programChangeRequests
-              .filter((request) => request.status === "pending")
-              .map((request) => (
-                <div
-                  key={request.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-3"
-                >
-                  <div className="text-xs text-ink-secondary">
-                    <p className="font-semibold text-ink">
-                      {request.userFullName} · {request.userEmail}
-                    </p>
-                    <p className="mt-1">
-                      {request.currentProgramCode} - {request.currentProgramName}
-                      {" → "}
-                      {request.requestedProgramCode} - {request.requestedProgramName}
-                    </p>
-                    <p className="mt-1">
-                      Target exam date: {request.targetExamDate}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={approveProgramChange.isPending}
-                      onClick={() => approveProgramChange.mutate(request.id)}
-                      className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={rejectProgramChange.isPending}
-                      onClick={() => {
-                        const reason = window.prompt("Optional rejection reason:");
-                        if (reason !== null) {
-                          rejectProgramChange.mutate({
-                            requestId: request.id,
-                            reason: reason.trim() || undefined,
-                          });
-                        }
-                      }}
-                      className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                </div>
-              ))}
+      {canViewProgramChanges && (
+        <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              Program Change Requests
+            </h2>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Pending requests do not affect the Reviewee until approved.
+            </p>
           </div>
-        )}
-      </section>
+          {requestFeedback && (
+            <p role="status" className="text-xs text-ink-secondary">
+              {requestFeedback}
+            </p>
+          )}
+          {programChangeRequestsError ? (
+            <p role="alert" className="text-xs text-red-700">
+              Program change requests could not be loaded.
+            </p>
+          ) : programChangeRequests.filter(
+            (request) => request.status === "pending",
+          ).length === 0 ? (
+            <p className="text-xs text-ink-muted">
+              No pending Program change requests.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {programChangeRequests
+                .filter((request) => request.status === "pending")
+                .map((request) => (
+                  <div
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-3"
+                  >
+                    <div className="text-xs text-ink-secondary">
+                      <p className="font-semibold text-ink">
+                        {request.userFullName} · {request.userEmail}
+                      </p>
+                      <p className="mt-1">
+                        {request.currentProgramCode} -{" "}
+                        {request.currentProgramName}
+                        {" → "}
+                        {request.requestedProgramCode} -{" "}
+                        {request.requestedProgramName}
+                      </p>
+                      <p className="mt-1">
+                        Target exam date: {request.targetExamDate}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      {canDecideProgramChanges && (
+                        <button
+                          type="button"
+                          disabled={approveProgramChange.isPending}
+                          onClick={() =>
+                            approveProgramChange.mutate(request.id)
+                          }
+                          className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                      )}
+                      {canDecideProgramChanges && (
+                        <button
+                          type="button"
+                          disabled={rejectProgramChange.isPending}
+                          onClick={() => {
+                            const reason = window.prompt(
+                              "Optional rejection reason:",
+                            );
+                            if (reason !== null) {
+                              rejectProgramChange.mutate({
+                                requestId: request.id,
+                                reason: reason.trim() || undefined,
+                              });
+                            }
+                          }}
+                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"
+                        >
+                          Reject
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs text-ink-secondary">
-          {selectedUserIds.length} selected (max {MAX_SELECTED_USERS})
-        </span>
-        <button
-          type="button"
-          disabled={
-            selectedUserIds.length === 0 || updateMultipleSessionLogin.isPending
-          }
-          onClick={() => updateMultipleSessionLogin.mutate(true)}
-          className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-        >
-          Enable multi-device login
-        </button>
-        <button
-          type="button"
-          disabled={
-            selectedUserIds.length === 0 || updateMultipleSessionLogin.isPending
-          }
-          onClick={() => updateMultipleSessionLogin.mutate(false)}
-          className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-        >
-          Disable multi-device login
-        </button>
-      </div>
+      {canManageSessions && canViewUsers && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs text-ink-secondary">
+            {selectedUserIds.length} selected (max {MAX_SELECTED_USERS})
+          </span>
+          <button
+            type="button"
+            disabled={
+              selectedUserIds.length === 0 ||
+              updateMultipleSessionLogin.isPending
+            }
+            onClick={() => updateMultipleSessionLogin.mutate(true)}
+            className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
+          >
+            Enable multi-device login
+          </button>
+          <button
+            type="button"
+            disabled={
+              selectedUserIds.length === 0 ||
+              updateMultipleSessionLogin.isPending
+            }
+            onClick={() => updateMultipleSessionLogin.mutate(false)}
+            className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
+          >
+            Disable multi-device login
+          </button>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="text-xs text-red-700">
@@ -246,7 +310,16 @@ export default function AdminUsersClient() {
         </p>
       )}
 
-      {isLoading ? (
+      {!canViewUsers ? (
+        <p className="text-xs text-ink-secondary">
+          You can review Program change requests but do not have permission to
+          view the full User directory.
+        </p>
+      ) : usersError ? (
+        <p role="alert" className="text-xs text-red-700">
+          The User directory could not be loaded.
+        </p>
+      ) : isLoading ? (
         <p className="text-xs text-ink-secondary">Loading users...</p>
       ) : (
         <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-canvas">
@@ -259,50 +332,56 @@ export default function AdminUsersClient() {
               >
                 <div>
                   <label className="mb-1 flex items-center gap-2 text-ink-secondary">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${u.email}`}
-                      disabled={
-                        !selectedUserIds.includes(u.id) &&
-                        selectedUserIds.length >= MAX_SELECTED_USERS
-                      }
-                      checked={selectedUserIds.includes(u.id)}
-                      onChange={(e) =>
-                        setSelectedUserIds((current) =>
-                          e.target.checked
-                            ? [...current, u.id]
-                            : current.filter((id) => id !== u.id),
-                        )
-                      }
-                    />
+                    {canManageSessions && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${u.email}`}
+                        disabled={
+                          !selectedUserIds.includes(u.id) &&
+                          selectedUserIds.length >= MAX_SELECTED_USERS
+                        }
+                        checked={selectedUserIds.includes(u.id)}
+                        onChange={(e) =>
+                          setSelectedUserIds((current) =>
+                            e.target.checked
+                              ? [...current, u.id]
+                              : current.filter((id) => id !== u.id),
+                          )
+                        }
+                      />
+                    )}
                     <span>
                       {u.fullName} {isSelf ? "(you)" : ""}
                     </span>
                   </label>
                   <div className="text-ink-muted">{u.email}</div>
-                  <div className="mt-1 text-[10px] text-ink-secondary">
-                    Multi-device login:{" "}
-                    {u.allowMultipleSessions ? "Enabled" : "Disabled"}
-                  </div>
+                  {canManageSessions && (
+                    <div className="mt-1 text-[10px] text-ink-secondary">
+                      Multi-device login:{" "}
+                      {u.allowMultipleSessions ? "Enabled" : "Disabled"}
+                    </div>
+                  )}
                 </div>
-                <select
-                  aria-label={`Role for ${u.email}`}
-                  disabled={isSelf || updateRole.isPending}
-                  value={u.role}
-                  onChange={(e) =>
-                    updateRole.mutate({
-                      userId: u.id,
-                      role: e.target.value as Role,
-                    })
-                  }
-                  className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-60"
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                {isAdmin && (
+                  <select
+                    aria-label={`Role for ${u.email}`}
+                    disabled={isSelf || updateRole.isPending}
+                    value={u.role}
+                    onChange={(e) =>
+                      updateRole.mutate({
+                        userId: u.id,
+                        role: e.target.value as Role,
+                      })
+                    }
+                    className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-60"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             );
           })}

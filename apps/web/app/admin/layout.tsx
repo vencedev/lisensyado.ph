@@ -11,9 +11,51 @@ import {
   MailIcon,
   BookOpenIcon,
 } from "pulsoicon-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { api } from "@/lib/api";
+import {
+  REVIEWEE_PORTAL_ID,
+  storeActivePortal,
+  useActivePortalId,
+} from "@/lib/active-portal";
+import type { components } from "@/lib/api.types";
 import { THEMES } from "@/lib/theme";
+
+type PortalAccess = components["schemas"]["UserPortalAccessDto"];
+type StaffPortal = NonNullable<PortalAccess["staffRoles"]>[number];
+const EMPTY_STAFF_PORTALS: StaffPortal[] = [];
+const ADMIN_NAVIGATION_ORDER = [
+  "/admin",
+  "/admin/payments",
+  "/admin/messages",
+  "/admin/content",
+  "/admin/users",
+  "/admin/leaderboards",
+  "/admin/roles",
+];
+
+function PortalIcon({ href, size }: { href: string; size: number }) {
+  if (href.endsWith("/payments")) return <BankCard2Icon size={size} />;
+  if (href.endsWith("/messages")) return <MailIcon size={size} />;
+  if (href.endsWith("/content")) return <BookOpenIcon size={size} />;
+  if (href.endsWith("/leaderboards")) return <AwardIcon size={size} />;
+  return <BadgeCheckIcon size={size} />;
+}
+
+function shortLabel(href: string, label: string) {
+  if (href.endsWith("/payments")) return "Payments";
+  if (href.endsWith("/messages")) return "Messages";
+  if (href.endsWith("/content")) return "Materials";
+  if (href.endsWith("/leaderboards")) return "Boards";
+  if (href.endsWith("/users")) return "Users";
+  return label;
+}
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -32,6 +74,39 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       return res.data ?? null;
     },
   });
+
+  const {
+    data: portalAccess,
+    isLoading: isPortalAccessLoading,
+    isError: isPortalAccessError,
+  } = useQuery({
+    queryKey: ["auth", "portal-access"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error || !res.data) {
+        throw new Error("Unable to load portal access");
+      }
+      return res.data;
+    },
+  });
+
+  const canManageStaffRoles = user?.role === "admin";
+  const {
+    data: capabilities,
+    isLoading: areCapabilitiesLoading,
+    isError: areCapabilitiesError,
+  } = useQuery({
+    queryKey: ["admin", "staff-role-capabilities"],
+    enabled: canManageStaffRoles,
+    queryFn: async () => {
+      const res = await api.GET("/admin/staff-roles/capabilities");
+      if (res.error) throw new Error("Unable to load Staff Role capabilities");
+      return res.data ?? [];
+    },
+  });
+
+  const selectedPortalId = useActivePortalId();
 
   const logout = useMutation({
     mutationFn: async () => {
@@ -64,23 +139,161 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     };
   }, [isCollapsed]);
 
-  if (isLoading) {
+  const rolePortals = portalAccess?.staffRoles ?? EMPTY_STAFF_PORTALS;
+  const portalChoices = useMemo(
+    () => [
+      ...(user?.role === "admin"
+        ? [
+            {
+              id: "admin",
+              name: "Admin",
+            },
+          ]
+        : []),
+      ...rolePortals
+        .filter((role): role is StaffPortal & { id: string; name: string } =>
+          Boolean(role.id && role.name),
+        )
+        .map((role) => ({ id: role.id, name: role.name })),
+      ...(user?.role === "admin" || rolePortals.length > 0
+        ? [{ id: REVIEWEE_PORTAL_ID, name: "Reviewee" }]
+        : []),
+    ],
+    [rolePortals, user?.role],
+  );
+  const activePortalId =
+    (selectedPortalId !== REVIEWEE_PORTAL_ID
+      ? portalChoices.find((portal) => portal.id === selectedPortalId)?.id
+      : undefined) ??
+    (user?.role === "admin" ? "admin" : (portalChoices[0]?.id ?? ""));
+  const activeRolePortal =
+    activePortalId === "admin"
+      ? null
+      : rolePortals.find((role) => role.id === activePortalId);
+  const activePortalCapabilities = useMemo(
+    () =>
+      activePortalId === "admin"
+        ? (portalAccess?.capabilities ?? [])
+        : (activeRolePortal?.capabilities ?? []),
+    [activePortalId, activeRolePortal, portalAccess],
+  );
+  const navItems = useMemo(() => {
+    const portalNavigation =
+      activePortalId === "admin"
+        ? [
+            { href: "/admin", navigationLabel: "Overview" },
+            ...(user?.role === "admin"
+              ? [{ href: "/admin/roles", navigationLabel: "Roles & Access" }]
+              : []),
+            ...(capabilities ?? [])
+              .filter((capability) =>
+                activePortalCapabilities.includes(capability.key),
+              )
+              .map(({ href, navigationLabel }) => ({
+                href,
+                navigationLabel,
+              })),
+          ].map(({ href, navigationLabel }) => ({
+            href,
+            label: navigationLabel,
+          }))
+        : [
+            { href: "/admin", label: "Overview" },
+            ...(activeRolePortal?.navigation ?? []).filter(
+              (item): item is { href: string; label: string } =>
+                Boolean(item.href && item.label),
+            ),
+          ];
+    const seenNavigation = new Set<string>();
+    return portalNavigation
+      .filter((item) => {
+        if (seenNavigation.has(item.href)) return false;
+        seenNavigation.add(item.href);
+        return true;
+      })
+      .map(({ href, label }) => ({
+        href,
+        label,
+        shortLabel: shortLabel(href, label),
+      }))
+      .sort((left, right) => {
+        if (activePortalId !== "admin") return 0;
+        return (
+          ADMIN_NAVIGATION_ORDER.indexOf(left.href) -
+          ADMIN_NAVIGATION_ORDER.indexOf(right.href)
+        );
+      });
+  }, [
+    activePortalCapabilities,
+    activePortalId,
+    activeRolePortal,
+    capabilities,
+    user?.role,
+  ]);
+  const mobileNavItems = navItems.slice(0, 4);
+  const mobileMoreItems = navItems.slice(3);
+
+  useEffect(() => {
+    if (
+      portalAccess &&
+      selectedPortalId &&
+      !portalChoices.some((item) => item.id === selectedPortalId)
+    ) {
+      storeActivePortal(activePortalId);
+    }
+  }, [activePortalId, portalAccess, portalChoices, selectedPortalId]);
+
+  useEffect(() => {
+    if (
+      isLoading ||
+      isPortalAccessLoading ||
+      areCapabilitiesLoading ||
+      !portalAccess ||
+      navItems.length === 0
+    ) {
+      return;
+    }
+    const canOpenCurrentPath = navItems.some(
+      (item) =>
+        pathname === item.href ||
+        (item.href !== "/admin" && pathname.startsWith(`${item.href}/`)),
+    );
+    if (!canOpenCurrentPath) router.replace(navItems[0].href);
+  }, [
+    areCapabilitiesLoading,
+    isLoading,
+    isPortalAccessLoading,
+    navItems,
+    pathname,
+    portalAccess,
+    router,
+  ]);
+
+  if (
+    isLoading ||
+    isPortalAccessLoading ||
+    (canManageStaffRoles && areCapabilitiesLoading)
+  ) {
     return (
       <main className="min-h-screen flex items-center justify-center p-6">
-        <p className="text-sm text-ink-secondary">Checking admin access...</p>
+        <p className="text-sm text-ink-secondary">Checking portal access...</p>
       </main>
     );
   }
 
-  if (!user || user.role !== "admin") {
+  if (!user || isPortalAccessError) {
     return (
       <main className="min-h-screen flex items-center justify-center p-6">
         <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
           <h1 className="font-display text-xl font-bold text-ink">
-            Admin access required
+            {isPortalAccessError
+              ? "Unable to load portal access"
+              : "Sign-in required"}
           </h1>
           <p className="text-sm text-ink-secondary">
-            You must be signed in as an Admin to view this area.
+            {isPortalAccessError
+              ? "Please refresh and try again."
+              : "Sign in to continue to the staff portal."}
           </p>
           <Link
             href="/"
@@ -93,46 +306,53 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  const navItems = [
-    {
-      href: "/admin/payments",
-      label: "Payment Proofs",
-      shortLabel: "Payments",
-      Icon: BankCard2Icon,
-    },
-    {
-      href: "/admin/messages",
-      label: "Messages",
-      shortLabel: "Messages",
-      Icon: MailIcon,
-    },
-    {
-      href: "/admin/content",
-      label: "Review Materials",
-      shortLabel: "Materials",
-      Icon: BookOpenIcon,
-    },
-    {
-      href: "/admin/users",
-      label: "Users & Roles",
-      shortLabel: "Users",
-      Icon: BadgeCheckIcon,
-    },
-    {
-      href: "/admin/leaderboards",
-      label: "Leaderboards",
-      shortLabel: "Boards",
-      Icon: AwardIcon,
-    },
-  ];
+  if (user.role !== "admin" && rolePortals.length === 0) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6">
+        <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
+          <h1 className="font-display text-xl font-bold text-ink">
+            Staff portal access required
+          </h1>
+          <p className="text-sm text-ink-secondary">
+            You must have an active Staff Role to view this area.
+          </p>
+          <Link
+            href="/"
+            className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
+          >
+            Back to Reviewee App
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (areCapabilitiesError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6">
+        <p role="alert" className="text-sm text-ink-secondary">
+          Unable to load portal navigation. Please refresh and try again.
+        </p>
+      </main>
+    );
+  }
 
   const theme = THEMES.light;
-  const mobileNavItems = navItems.slice(0, 3);
-  const mobileMoreItems = navItems.slice(3);
+  const activePortalName =
+    portalChoices.find((portal) => portal.id === activePortalId)?.name ??
+    "Staff";
 
   function signOut() {
     logout.mutate();
     setIsMobileNavExpanded(false);
+  }
+
+  function changePortal(portalId: string) {
+    storeActivePortal(portalId);
+    setIsMobileNavExpanded(false);
+    if (portalId === REVIEWEE_PORTAL_ID) {
+      router.push("/");
+    }
   }
 
   return (
@@ -188,8 +408,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
         <div className="flex w-full flex-col items-center gap-6">
           <Link
-            href="/admin/payments"
-            title={isCollapsed ? "Lisensyado Admin" : undefined}
+            href={navItems[0]?.href ?? "/admin"}
+            title={isCollapsed ? `Lisensyado ${activePortalName}` : undefined}
             className={`flex h-9 w-full items-center overflow-hidden ${
               isCollapsed ? "justify-center" : "justify-start gap-2.5 px-2"
             }`}
@@ -207,7 +427,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               }}
             >
               <span className="block text-xs font-bold text-ink">
-                Lisensyado Admin
+                Lisensyado {activePortalName}
               </span>
               <span className="block max-w-[190px] truncate text-[10px] text-ink-muted">
                 {user.email}
@@ -216,11 +436,14 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </Link>
 
           <nav
-            aria-label="Admin"
+            aria-label={`${activePortalName} navigation`}
             className="flex w-full flex-col items-center gap-2"
           >
-            {navItems.map(({ href, label, Icon }) => {
-              const active = pathname.startsWith(href);
+            {navItems.map(({ href, label }) => {
+                const active =
+                  href === "/admin"
+                    ? pathname === href
+                    : pathname === href || pathname.startsWith(`${href}/`);
               return (
                 <Link
                   key={href}
@@ -240,7 +463,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                       : "w-full gap-3 px-3.5"
                   }`}
                 >
-                  <Icon size={19} className="shrink-0" />
+                  <span className="shrink-0">
+                    <PortalIcon href={href} size={19} />
+                  </span>
                   <span
                     aria-hidden={isCollapsed}
                     className="overflow-hidden truncate transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
@@ -293,7 +518,40 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </button>
       </aside>
 
-      <main className="flex-1 min-w-0">{children}</main>
+      <main className="flex-1 min-w-0">
+        {portalChoices.length > 1 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-surface px-4 py-3 shadow-sm">
+            <div>
+              <p className="text-xs font-bold text-ink">
+                {activePortalId === "admin"
+                  ? "Active: Admin"
+                  : `Active: ${activePortalName}`}
+              </p>
+              {user.role === "admin" && activePortalId !== "admin" && (
+                <p className="mt-1 text-[11px] text-ink-secondary">
+                  Previewing this Staff Role. Admin access remains unchanged.
+                </p>
+              )}
+            </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+              <span>Portal</span>
+              <select
+                aria-label="Choose staff portal"
+                value={activePortalId}
+                onChange={(event) => changePortal(event.target.value)}
+                className="rounded-lg border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
+              >
+                {portalChoices.map((portal) => (
+                  <option key={portal.id} value={portal.id}>
+                    {portal.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        {children}
+      </main>
 
       <div className="md:hidden fixed bottom-3 left-3 right-3 z-40">
         {isMobileNavExpanded && (
@@ -308,8 +566,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             }}
             className="mb-2 grid grid-cols-2 gap-1.5 rounded-[22px] border p-2"
           >
-            {mobileMoreItems.map(({ href, label, Icon }) => {
-              const active = pathname.startsWith(href);
+            {mobileMoreItems.map(({ href, label }) => {
+              const active =
+                href === "/admin"
+                  ? pathname === href
+                  : pathname === href || pathname.startsWith(`${href}/`);
               return (
                 <Link
                   key={href}
@@ -322,7 +583,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                   }}
                   className="flex min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold"
                 >
-                  <Icon size={16} className="shrink-0" />
+                  <span className="shrink-0">
+                    <PortalIcon href={href} size={16} />
+                  </span>
                   <span className="truncate">{label}</span>
                 </Link>
               );
@@ -338,7 +601,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </div>
         )}
         <nav
-          aria-label="Admin mobile navigation"
+          aria-label={`${activePortalName} mobile navigation`}
           style={{
             backgroundColor: theme.sidebar,
             borderColor: theme.border,
@@ -346,8 +609,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           }}
           className="flex items-center rounded-[22px] border px-1.5 py-2"
         >
-          {mobileNavItems.map(({ href, shortLabel, Icon }) => {
-            const active = pathname.startsWith(href);
+          {mobileNavItems.map(({ href, shortLabel }) => {
+            const active =
+              href === "/admin"
+                ? pathname === href
+                : pathname === href || pathname.startsWith(`${href}/`);
             return (
               <Link
                 key={href}
@@ -359,7 +625,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 }}
                 className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold sm:text-[11px]"
               >
-                <Icon size={18} />
+                <PortalIcon href={href} size={18} />
                 <span className="truncate">{shortLabel}</span>
               </Link>
             );

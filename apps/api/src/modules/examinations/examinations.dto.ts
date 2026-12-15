@@ -79,6 +79,9 @@ export class ExamAttemptItemDto {
   @ApiProperty()
   prompt!: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  diagramSvg!: string | null;
+
   @ApiProperty({ type: [String] })
   choices!: string[];
 

@@ -24,6 +24,11 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
+import {
+  storeActivePortal,
+  storePreviewProgramId,
+} from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import { MathText } from "@/components/content/MathText";
 import { THEMES } from "@/lib/theme";
@@ -81,6 +86,16 @@ function WorkspaceShellInner({
       const res = await api.GET("/auth/me");
       if (res.error) return null;
       return res.data ?? null;
+    },
+  });
+
+  const { data: portalAccess } = useQuery({
+    queryKey: ["auth", "portal-access"],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Unable to load portal access");
+      return res.data;
     },
   });
 
@@ -145,16 +160,21 @@ function WorkspaceShellInner({
       window.removeEventListener("lisensyado:session-ended", handleSessionEnded);
   }, [queryClient, router]);
 
-  const { data: registrations = [] } = useQuery({
-    queryKey: ["programs", "registrations"],
-    enabled: Boolean(user && user.role !== "admin"),
-    queryFn: async () => {
-      const res = await api.GET("/programs/registrations");
-      return res.data ?? [];
-    },
-  });
-
-  const primaryProgram = registrations[0];
+  const {
+    primaryProgram,
+    availablePrograms,
+    isPreviewMode,
+  } = usePrimaryProgram();
+  const isStaffOrAdmin =
+    user?.role === "admin" || (portalAccess?.staffRoles.length ?? 0) > 0;
+  const returnPortalId =
+    user?.role === "admin"
+      ? "admin"
+      : (portalAccess?.staffRoles[0]?.id ?? "admin");
+  const returnPortalLabel =
+    user?.role === "admin"
+      ? "Admin"
+      : (portalAccess?.staffRoles[0]?.name ?? "Staff");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("lisensyado_theme");
@@ -377,7 +397,8 @@ function WorkspaceShellInner({
       active: pathname.startsWith("/billing"),
     },
     ...(hasMounted &&
-    (user?.role === "instructor" || user?.role === "admin")
+    (user?.role === "admin" ||
+      portalAccess?.capabilities.includes("content.manage"))
       ? [
           {
             href: "/instructor",
@@ -620,6 +641,49 @@ function WorkspaceShellInner({
         </aside>
 
         <main className="flex-1 min-w-0 flex flex-col gap-5">
+          {hasMounted && isStaffOrAdmin && (
+            <div
+              style={{
+                backgroundColor: theme.sidebar,
+                borderColor: theme.border,
+              }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold text-accent">
+                  Previewing Reviewee portal
+                </span>
+                {isPreviewMode && availablePrograms.length > 0 && (
+                  <label className="flex items-center gap-2 text-ink-secondary">
+                    <span>Program</span>
+                    <select
+                      aria-label="Preview program"
+                      value={primaryProgram?.programId ?? ""}
+                      onChange={(e) => storePreviewProgramId(e.target.value)}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 text-xs text-ink"
+                    >
+                      {availablePrograms.map((program) => (
+                        <option key={program.id} value={program.id}>
+                          {program.code} · {program.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  storeActivePortal(returnPortalId);
+                  router.push("/admin");
+                }}
+                className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-accent cursor-pointer"
+              >
+                Return to {returnPortalLabel} portal →
+              </button>
+            </div>
+          )}
+
           {/* TopHeader Pill */}
           <header
             style={{

@@ -132,7 +132,7 @@ export class CreateLessonVideoDto {
 }
 
 export class ImportEmbeddedLessonDocumentDto {
-  @ApiProperty({ type: Object })
+  @ApiProperty({ type: 'object', additionalProperties: true })
   @IsDefined()
   @IsObject()
   document!: Record<string, unknown>;
@@ -144,6 +144,26 @@ export class EmbeddedLessonDocumentImportDto {
 
   @ApiProperty({ type: [String] })
   warnings!: string[];
+
+  @ApiProperty()
+  questionCount!: number;
+
+  @ApiProperty()
+  flashcardCount!: number;
+}
+
+export class EmbeddedLessonDocumentPreviewDto {
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  document!: Record<string, unknown>;
+
+  @ApiProperty({ type: [String] })
+  warnings!: string[];
+
+  @ApiProperty()
+  questionCount!: number;
+
+  @ApiProperty()
+  flashcardCount!: number;
 }
 
 export class AuthoringQuestionDto {

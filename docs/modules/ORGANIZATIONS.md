@@ -46,7 +46,10 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 ## Open decisions
 
 - [ ] Single-tenant vs multi-tenant rules
-- [ ] Role model and permission granularity
+- [ ] Review Center-specific role model and permission granularity. Platform
+  staff roles are global and are defined in
+  [Platform Staff Portals](../specifications/features/FEAT-platform-staff-portals.md);
+  they do not establish Review Center roles.
 - [ ] Ownership transfer and organization deletion
 
 ## Implementation notes

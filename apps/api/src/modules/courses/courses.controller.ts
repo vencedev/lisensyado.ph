@@ -22,7 +22,7 @@ import {
   type AuthenticatedRequest,
   SessionGuard,
 } from '../auth/session.guard.js';
-import { RequireRoles, RolesGuard } from '../auth/roles.guard.js';
+import { RequireCapabilities, RolesGuard } from '../auth/roles.guard.js';
 import {
   CreateProgramDto,
   RequestProgramChangeDto,
@@ -51,7 +51,7 @@ export class CoursesController {
 
   @Post()
   @UseGuards(SessionGuard, RolesGuard)
-  @RequireRoles('admin')
+  @RequireCapabilities('courses.manage_programs')
   @ApiCookieAuth('session')
   @ApiCreatedResponse({ type: ProgramDto })
   createProgram(@Body() dto: CreateProgramDto): Promise<ProgramDto> {
@@ -61,7 +61,7 @@ export class CoursesController {
   // route: POST /programs/:programId/subjects -> Admin -> create Subject -> 201 SubjectDto
   @Post(':programId/subjects')
   @UseGuards(SessionGuard, RolesGuard)
-  @RequireRoles('admin')
+  @RequireCapabilities('courses.manage_topics')
   @ApiCookieAuth('session')
   @ApiCreatedResponse({ type: SubjectDto })
   createSubject(
@@ -74,7 +74,7 @@ export class CoursesController {
   // route: PATCH /programs/:programId/subjects/:subjectId -> Admin -> update Topic details -> 200 SubjectDto
   @Patch(':programId/subjects/:subjectId')
   @UseGuards(SessionGuard, RolesGuard)
-  @RequireRoles('admin')
+  @RequireCapabilities('courses.manage_topics')
   @ApiCookieAuth('session')
   @ApiOkResponse({ type: SubjectDto })
   updateSubject(

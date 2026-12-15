@@ -4,11 +4,25 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "@/lib/api.types";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
+import { AI_MASTER_PROMPT } from "@/lib/ai-master-prompt";
+import { buildEmbeddedLessonHtml } from "@/lib/embedded-lesson-html";
+import { useActivePortalId } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 
 type AuthoringSubject = components["schemas"]["AuthoringSubjectDto"];
 type AuthoringLesson = components["schemas"]["AuthoringLessonDto"];
+type EmbeddedLessonImportPreview =
+  components["schemas"]["EmbeddedLessonDocumentPreviewDto"];
+type EmbeddedLessonImportPreviewState = {
+  lessonId: string;
+  sourceJson: string;
+  result: EmbeddedLessonImportPreview;
+};
 type TopicNode = AuthoringSubject & { children: TopicNode[] };
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
 
 function buildTopicTree(subjects: AuthoringSubject[]): TopicNode[] {
   const nodes: TopicNode[] = subjects.map((subject) => ({
@@ -49,6 +63,7 @@ function findTopicPath(topics: TopicNode[], topicId: string): TopicNode[] {
 
 export default function AdminContentClient() {
   const queryClient = useQueryClient();
+  const activePortalId = useActivePortalId();
   const [selectedProgramId, setSelectedProgramId] = useState("");
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [selectedLessonId, setSelectedLessonId] = useState("");
@@ -67,11 +82,15 @@ export default function AdminContentClient() {
   const [lessonBody, setLessonBody] = useState("");
   const [lessonDocumentJson, setLessonDocumentJson] = useState("");
   const [lessonJsonFileName, setLessonJsonFileName] = useState("");
+  const [lessonActionLesson, setLessonActionLesson] =
+    useState<AuthoringLesson | null>(null);
   const [isLessonPreviewOpen, setIsLessonPreviewOpen] = useState(false);
-  const [previewDocument, setPreviewDocument] = useState<{
-    title?: unknown;
-    blocks?: unknown[];
-  } | null>(null);
+  const [previewTab, setPreviewTab] = useState<"reader" | "html">("html");
+  const [stagedPreviewTab, setStagedPreviewTab] = useState<"reader" | "html">(
+    "html",
+  );
+  const [previewDocument, setPreviewDocument] =
+    useState<EmbeddedLessonImportPreviewState | null>(null);
   const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [isFreePreview, setIsFreePreview] = useState(false);
   const [isAddProgramOpen, setIsAddProgramOpen] = useState(false);
@@ -80,44 +99,41 @@ export default function AdminContentClient() {
   const [programDescription, setProgramDescription] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const aiMasterPrompt = `You are converting source lesson material into Lisensyado's Embedded Lesson Document JSON format.
+  const portalAccess = useQuery({
+    queryKey: ["auth", "portal-access"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Unable to load portal access.");
+      return res.data;
+    },
+  });
+  const meQuery = useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/me");
+      if (res.error) throw new Error("Unable to load your account.");
+      return res.data;
+    },
+  });
+  const activeStaffRole =
+    portalAccess.data?.staffRoles.find(
+      (role) => role.id === activePortalId,
+    ) ??
+    (meQuery.data?.role === "admin"
+      ? undefined
+      : portalAccess.data?.staffRoles[0]);
+  const capabilities =
+    activeStaffRole?.capabilities ??
+    (meQuery.data?.role === "admin"
+      ? (portalAccess.data?.capabilities ?? [])
+      : []);
+  const canManagePrograms = capabilities.includes("courses.manage_programs");
+  const canManageTopics = capabilities.includes("courses.manage_topics");
+  const canManageContent = capabilities.includes("content.manage");
+  const canViewContent =
+    canManageContent || capabilities.includes("content.view");
 
-Return only valid JSON. Do not wrap the response in Markdown fences or add prose outside the JSON.
-
-Use this exact top-level shape:
-{
-  "title": "Lesson title",
-  "blocks": [
-    { "id": "optional-stable-id", "type": "heading", "level": 2, "text": "..." }
-  ]
-}
-
-Supported block types and fields:
-- heading: level (1-6), text
-- paragraph: text
-- list: ordered (boolean), items (array of strings)
-- table: headers (array of strings), rows (array of arrays of strings)
-- math: latex (string), display (boolean)
-- image: url (HTTPS URL), alt (string), caption (optional string)
-- callout: tone (string), text
-- code: language (string), text
-- video: url (HTTPS URL), title (optional string)
-- columns: columns (array of strings)
-- diagram: svg (string), alt (string), caption (optional string)
-
-Rules:
-1. Preserve the lesson's meaning and reading order.
-2. Use stable IDs such as "section-1", "beam-equation", or "example-2" when possible.
-3. Convert equations to LaTeX strings. Inline LaTeX may use \\(...\\) and display LaTeX may use \\[...\\].
-4. Convert tables to headers and rows; keep all cells concise.
-5. Convert unsupported layouts into the nearest supported block.
-6. Do not invent facts, references, answers, or citations.
-7. For external images/videos, require HTTPS URLs. For technical diagrams, schematics, cross-sections, or charts embedded in the source PDF, reconstruct them as clean, self-contained inline SVG strings inside a "diagram" block with accurate labels and dimensions.
-8. If source text is ambiguous or likely incomplete, preserve the intended meaning and add a warning in a top-level "warnings" array.
-9. Never use "diagramId" or reference an SVG from outside the JSON. Every technical diagram must include its complete inline "svg" string.
-
-Tailor the following source material into Lisensyado JSON:
-`;
+  const aiMasterPrompt = AI_MASTER_PROMPT;
 
   const { data: programs = [], isLoading: programsLoading } = useQuery({
     queryKey: ["programs"],
@@ -127,6 +143,15 @@ Tailor the following source material into Lisensyado JSON:
       return res.data ?? [];
     },
   });
+  const visiblePrograms =
+    activeStaffRole?.programScope === "selected"
+      ? programs.filter((program) =>
+          activeStaffRole.programIds.includes(program.id),
+        )
+      : programs;
+  const canCreateProgram =
+    canManagePrograms && activeStaffRole?.programScope !== "selected";
+
   const createProgram = useMutation({
     mutationFn: async () => {
       const res = await api.POST("/programs", {
@@ -151,8 +176,16 @@ Tailor the following source material into Lisensyado JSON:
       void queryClient.invalidateQueries({ queryKey: ["programs"] });
     },
   });
-  const programId = selectedProgramId;
-  const activeProgram = programs.find((program) => program.id === programId);
+  const programId = visiblePrograms.some(
+    (program) => program.id === selectedProgramId,
+  )
+    ? selectedProgramId
+    : visiblePrograms.length === 1
+      ? visiblePrograms[0].id
+      : "";
+  const activeProgram = visiblePrograms.find(
+    (program) => program.id === programId,
+  );
 
   const {
     data: authoring,
@@ -240,24 +273,6 @@ Tailor the following source material into Lisensyado JSON:
     }
   }
 
-  function previewLessonJson() {
-    try {
-      const parsed = JSON.parse(lessonDocumentJson) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        setFeedback("The imported JSON must be an object.");
-        return;
-      }
-      const source = parsed as { title?: unknown; blocks?: unknown[] };
-      setPreviewDocument({
-        title: typeof source.title === "string" ? source.title : "",
-        blocks: Array.isArray(source.blocks) ? source.blocks : [],
-      });
-      setFeedback("Preview ready. Review the JSON before publishing.");
-    } catch {
-      setFeedback("The selected text is not valid JSON.");
-    }
-  }
-
   const createLesson = useMutation({
     mutationFn: async () => {
       if (!activeSubject) throw new Error("Select a Subject first.");
@@ -335,17 +350,27 @@ Tailor the following source material into Lisensyado JSON:
   const importDocument = useMutation({
     mutationFn: async () => {
       if (!activeLesson) throw new Error("Select a lesson first.");
+      if (
+        !previewDocument ||
+        previewDocument.lessonId !== activeLesson.id ||
+        previewDocument.sourceJson !== lessonDocumentJson
+      ) {
+        throw new Error("Preview this Lesson's current JSON before publishing.");
+      }
       let document: unknown;
       try {
         document = JSON.parse(lessonDocumentJson);
       } catch {
         throw new Error("JSON could not be parsed.");
       }
+      if (!isJsonObject(document)) {
+        throw new Error("The imported JSON must be an object.");
+      }
       const res = await api.POST(
         "/content/lessons/{lessonId}/embedded-document",
         {
           params: { path: { lessonId: activeLesson.id } },
-          body: { document: document as never },
+          body: { document },
         },
       );
       if (res.error || !res.data) {
@@ -363,11 +388,11 @@ Tailor the following source material into Lisensyado JSON:
       return res.data;
     },
     onSuccess: (result) => {
-      setFeedback(
-        result.warnings?.length
-          ? `Document imported with warnings: ${result.warnings.join(" ")}`
-          : "Embedded lesson document imported.",
-      );
+      const distribution = `${result.questionCount} Question Bank/Practice question${result.questionCount === 1 ? "" : "s"} and ${result.flashcardCount} Flash Card${result.flashcardCount === 1 ? "" : "s"} distributed.`;
+      setFeedback([
+        `Embedded lesson document imported. ${distribution}`,
+        ...(result.warnings ?? []),
+      ].join(" "));
       void refreshAuthoring();
     },
     onError: (error) =>
@@ -377,6 +402,94 @@ Tailor the following source material into Lisensyado JSON:
           : "Unable to import document.",
       ),
   });
+
+  const previewImport = useMutation({
+    mutationFn: async ({
+      lessonId,
+      sourceJson,
+    }: {
+      lessonId: string;
+      sourceJson: string;
+    }) => {
+      let document: unknown;
+      try {
+        document = JSON.parse(sourceJson);
+      } catch {
+        throw new Error("The selected text is not valid JSON.");
+      }
+      if (!isJsonObject(document)) {
+        throw new Error("The imported JSON must be an object.");
+      }
+      const res = await api.POST(
+        "/content/lessons/{lessonId}/embedded-document/preview",
+        {
+          params: { path: { lessonId } },
+          body: { document },
+        },
+      );
+      if (res.error || !res.data) {
+        const responseError = (res as unknown as {
+          error?: { message?: string | string[] };
+        }).error;
+        const message = Array.isArray(responseError?.message)
+          ? responseError.message.join(" ")
+          : responseError?.message;
+        throw new Error(message || "Unable to preview the embedded lesson document.");
+      }
+      return { lessonId, sourceJson, result: res.data };
+    },
+    onSuccess: (preview) => {
+      setPreviewDocument(preview);
+      setFeedback(
+        `Preview ready. ${preview.result.questionCount} question${preview.result.questionCount === 1 ? "" : "s"} and ${preview.result.flashcardCount} flashcard${preview.result.flashcardCount === 1 ? "" : "s"} will be distributed.`,
+      );
+    },
+    onError: (error) =>
+      setFeedback(
+        error instanceof Error ? error.message : "Unable to preview import.",
+      ),
+  });
+
+  const loadSavedDocument = useMutation({
+    mutationFn: async (lessonId: string) => {
+      const res = await api.GET(
+        "/content/lessons/{lessonId}/embedded-document",
+        { params: { path: { lessonId } } },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to load the saved lesson document.");
+      }
+      const json = JSON.stringify(res.data, null, 2);
+      if (!json) throw new Error("The saved lesson document is unreadable.");
+      return json;
+    },
+    onSuccess: (json) => {
+      setLessonDocumentJson(json);
+      setLessonJsonFileName("");
+      setPreviewDocument(null);
+      setFeedback(
+        "Loaded the saved JSON. Use the AI Master Prompt to draft source-grounded flashcards, then preview and publish.",
+      );
+    },
+    onError: (error) =>
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Unable to load the saved lesson document.",
+      ),
+  });
+
+  function previewLessonJson() {
+    if (!activeLesson) {
+      setFeedback("Select a lesson first.");
+      return;
+    }
+    setPreviewDocument(null);
+    previewImport.mutate({
+      lessonId: activeLesson.id,
+      sourceJson: lessonDocumentJson,
+    });
+  }
 
   const deleteLesson = useMutation({
     mutationFn: async (lessonId: string) => {
@@ -539,14 +652,14 @@ Tailor the following source material into Lisensyado JSON:
     topicLessons[0] ??
     null;
 
-  const topicLessonCards = activeSubject
+  const topicLessonCards = activeSubject && canViewContent
     ? topicLessons.map((lesson) => (
         <div key={lesson.id} className="relative min-h-36">
           <button
             type="button"
             onClick={() => {
               setSelectedLessonId(lesson.id);
-              setIsLessonPreviewOpen(true);
+              setLessonActionLesson(lesson);
             }}
             aria-pressed={activeLesson?.id === lesson.id}
             className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border p-4 pt-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
@@ -563,7 +676,7 @@ Tailor the following source material into Lisensyado JSON:
               {lesson.title}
             </span>
           </button>
-          <div className="absolute right-2 top-2 flex items-center gap-1">
+          {canManageContent && <div className="absolute right-2 top-2 flex items-center gap-1">
             <button
               type="button"
               aria-label={`Edit lesson ${lesson.title}`}
@@ -587,10 +700,17 @@ Tailor the following source material into Lisensyado JSON:
             >
               Delete
             </button>
-          </div>
+          </div>}
         </div>
       ))
     : [];
+
+  const currentPreview =
+    previewDocument &&
+    previewDocument.lessonId === activeLesson?.id &&
+    previewDocument.sourceJson === lessonDocumentJson
+      ? previewDocument.result
+      : null;
 
   return (
     <div className="space-y-5">
@@ -634,6 +754,11 @@ Tailor the following source material into Lisensyado JSON:
           <p className="mt-1 text-xs text-ink-muted">
             Select a Program to manage its Topics and lessons.
           </p>
+          {activeStaffRole?.programScope === "selected" && (
+            <p className="mt-1 text-xs text-ink-muted">
+              Showing Programs assigned to the {activeStaffRole.name} portal.
+            </p>
+          )}
         </div>
         {programId && (
           <button
@@ -645,14 +770,19 @@ Tailor the following source material into Lisensyado JSON:
             }}
             className="text-xs font-semibold text-accent hover:underline"
           >
-            All Programs
+            Available Programs
           </button>
         )}
         {programsLoading ? (
           <p className="text-sm text-ink-muted">Loading programs...</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {(programId ? programs.filter((program) => program.id === programId) : programs).map((program) => {
+          visiblePrograms.length === 0 ? (
+            <p className="text-sm text-ink-muted">
+              No Programs are assigned to this portal.
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(programId ? visiblePrograms.filter((program) => program.id === programId) : visiblePrograms).map((program) => {
               const isSelected = program.id === programId;
               return (
                 <article
@@ -732,7 +862,8 @@ Tailor the following source material into Lisensyado JSON:
                                     {authoring?.lessons.filter((lesson) => lesson.subjectId === subject.id).length ?? 0} lessons
                                   </span>
                                 </button>
-                                <div className="mt-2 flex flex-wrap items-center gap-2">
+                                {(canManageTopics || canManageContent) && <div className="mt-2 flex flex-wrap items-center gap-2">
+                                  {canManageTopics && <>
                                   <button
                                     type="button"
                                     aria-label={`Edit topic ${subject.code}`}
@@ -741,6 +872,8 @@ Tailor the following source material into Lisensyado JSON:
                                   >
                                     Edit topic
                                   </button>
+                                  </>}
+                                  {canManageTopics && <>
                                   <button
                                     type="button"
                                     aria-label={`Delete topic ${subject.code}`}
@@ -750,11 +883,13 @@ Tailor the following source material into Lisensyado JSON:
                                   >
                                     Delete topic
                                   </button>
-                                </div>
+                                  </>}
+                                </div>}
                               </div>
                             ))}
                             {topicLessonCards}
-                            <button
+                            {(canManageTopics ||
+                              (activeSubject && canManageContent)) && <button
                               type="button"
                               aria-label="Add new card"
                               onClick={() => {
@@ -766,7 +901,7 @@ Tailor the following source material into Lisensyado JSON:
                             >
                               <span aria-hidden="true" className="text-3xl leading-none">+</span>
                               <span className="mt-2">Add new card</span>
-                            </button>
+                            </button>}
                           </div>
                         </>
                       )}
@@ -775,7 +910,7 @@ Tailor the following source material into Lisensyado JSON:
                 </article>
               );
             })}
-            {!programId && <button
+            {!programId && canCreateProgram && <button
               type="button"
               aria-label="Add new program"
               onClick={() => setIsAddProgramOpen(true)}
@@ -784,7 +919,8 @@ Tailor the following source material into Lisensyado JSON:
               <span aria-hidden="true" className="text-3xl leading-none">+</span>
               <span className="mt-2">Add new card</span>
             </button>}
-          </div>
+            </div>
+          )
         )}
       </section>
 
@@ -985,8 +1121,11 @@ Tailor the following source material into Lisensyado JSON:
       </section>
 
       <div className="space-y-5">
-          {activeLesson && (
-            <section className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm">
+          {activeLesson && canManageContent && (
+            <section
+              id="embedded-json-import"
+              className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm"
+            >
               <div>
                 <h2 className="font-display text-base font-bold text-ink">
                   Embedded document for {activeLesson.title}
@@ -1022,6 +1161,16 @@ Tailor the following source material into Lisensyado JSON:
                     }
                     className="block w-full text-xs text-ink-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-surface-soft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
                   />
+                  <button
+                    type="button"
+                    onClick={() => loadSavedDocument.mutate(activeLesson.id)}
+                    disabled={loadSavedDocument.isPending}
+                    className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {loadSavedDocument.isPending
+                      ? "Loading saved JSON..."
+                      : "Load saved JSON"}
+                  </button>
                   {lessonJsonFileName && (
                     <p className="text-xs text-ink-muted">
                       Loaded: {lessonJsonFileName}
@@ -1034,7 +1183,7 @@ Tailor the following source material into Lisensyado JSON:
                     setLessonDocumentJson(event.target.value);
                     setPreviewDocument(null);
                   }}
-                  placeholder={'{"title":"Beam basics","blocks":[{"type":"heading","text":"Introduction"}]}'}
+                  placeholder={'{"title":"Beam basics","blocks":[{"type":"heading","text":"Introduction"}],"questions":[],"flashcards":[]}'}
                   aria-label="Embedded lesson JSON"
                   className="min-h-52 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 font-mono text-xs text-ink"
                 />
@@ -1042,15 +1191,20 @@ Tailor the following source material into Lisensyado JSON:
                   <button
                     type="button"
                     onClick={previewLessonJson}
-                    disabled={!lessonDocumentJson.trim()}
+                    disabled={
+                      !lessonDocumentJson.trim() ||
+                      previewImport.isPending
+                    }
                     className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Preview JSON
+                    {previewImport.isPending ? "Validating..." : "Preview JSON"}
                   </button>
                   <button
                     type="submit"
                     disabled={
                       !lessonDocumentJson.trim() ||
+                      !currentPreview ||
+                      previewImport.isPending ||
                       importDocument.isPending
                     }
                     className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
@@ -1061,29 +1215,108 @@ Tailor the following source material into Lisensyado JSON:
                   </button>
                 </div>
               </form>
-              {previewDocument && (
+              {currentPreview && (
                 <section
                   aria-label="Imported JSON preview"
                   className="rounded-2xl border border-accent/30 bg-canvas p-4"
                 >
-                  <div className="mb-3">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-                      Staged preview
-                    </p>
-                    <h3 className="mt-1 text-sm font-bold text-ink">
-                      {typeof previewDocument.title === "string" &&
-                      previewDocument.title
-                        ? previewDocument.title
-                        : "Imported lesson"}
-                    </h3>
+                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                        Staged preview
+                      </p>
+                      <h3 className="mt-1 text-sm font-bold text-ink">
+                        {typeof currentPreview.document.title === "string" &&
+                        currentPreview.document.title
+                          ? currentPreview.document.title
+                          : "Imported lesson"}
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-surface p-1 text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setStagedPreviewTab("html")}
+                          className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                            stagedPreviewTab === "html"
+                              ? "bg-accent text-white"
+                              : "text-ink-secondary hover:text-ink"
+                          }`}
+                        >
+                          HTML Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStagedPreviewTab("reader")}
+                          className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                            stagedPreviewTab === "reader"
+                              ? "bg-accent text-white"
+                              : "text-ink-secondary hover:text-ink"
+                          }`}
+                        >
+                          Reader
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const html = buildEmbeddedLessonHtml(
+                            currentPreview.document,
+                            `${activeLesson.subjectCode} · Staged HTML Preview`,
+                          );
+                          const blob = new Blob([html], { type: "text/html" });
+                          const url = URL.createObjectURL(blob);
+                          window.open(url, "_blank", "noopener,noreferrer");
+                        }}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                      >
+                        Open HTML Preview ↗
+                      </button>
+                    </div>
                   </div>
-                  <EmbeddedLessonReader
-                    lessonId={activeLesson.id}
-                    programId={programId}
-                    initialDocument={previewDocument}
-                    previewMode
-                    authoringPreview
-                  />
+                  <div className="mb-3">
+                    <p className="mt-2 text-xs text-ink-secondary">
+                      {currentPreview.questionCount} Question Bank/Practice
+                      question{currentPreview.questionCount === 1 ? "" : "s"}{" "}
+                      and {currentPreview.flashcardCount} Flash Card
+                      {currentPreview.flashcardCount === 1 ? "" : "s"} will be
+                      distributed to this Lesson&apos;s Subject and inherit its
+                      free-preview setting.
+                      {activeLesson.isFreePreview
+                        ? " They will be available in free preview."
+                        : " This Lesson is subscription-only; these items will not appear in a free Reviewee preview."}
+                    </p>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Re-imports update matching item IDs; items omitted from
+                      later JSON are not automatically deleted.
+                    </p>
+                    {currentPreview.warnings.length > 0 && (
+                      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-800">
+                        {currentPreview.warnings.map((warning, index) => (
+                          <li key={`${index}-${warning}`}>{warning}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {stagedPreviewTab === "html" ? (
+                    <iframe
+                      title={`Staged HTML preview for ${activeLesson.title}`}
+                      srcDoc={buildEmbeddedLessonHtml(
+                        currentPreview.document,
+                        `${activeLesson.subjectCode} · Staged HTML Preview`,
+                      )}
+                      sandbox="allow-scripts allow-same-origin"
+                      className="h-[70vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
+                    />
+                  ) : (
+                    <EmbeddedLessonReader
+                      lessonId={activeLesson.id}
+                      programId={programId}
+                      initialDocument={currentPreview.document}
+                      previewMode
+                      authoringPreview
+                    />
+                  )}
                 </section>
               )}
 
@@ -1137,61 +1370,92 @@ Tailor the following source material into Lisensyado JSON:
           )}
       </div>
 
-      {isLessonPreviewOpen && previewLesson && (
+      {lessonActionLesson && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              setIsLessonPreviewOpen(false);
+              setLessonActionLesson(null);
             }
           }}
         >
           <section
             role="dialog"
             aria-modal="true"
-            aria-labelledby="lesson-card-preview-title"
-            className="max-h-[96vh] w-[calc(100vw-2rem)] max-w-[1800px] overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-xl"
+            aria-labelledby="lesson-action-dialog-title"
+            className="w-full max-w-md space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-xl"
           >
-            <div className="mb-4 flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-                  {previewLesson.subjectCode}
-                  {previewLesson.isFreePreview
-                    ? " · FREE PREVIEW"
-                    : " · SUBSCRIPTION"}
-                </p>
-                <h2
-                  id="lesson-card-preview-title"
-                  className="mt-1 font-display text-xl font-bold text-ink"
-                >
-                  {previewLesson.title}
-                </h2>
-                {previewLesson.summary && (
-                  <p className="mt-1 text-sm text-ink-secondary">
-                    {previewLesson.summary}
-                  </p>
-                )}
-              </div>
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                {lessonActionLesson.subjectCode}
+                {lessonActionLesson.isFreePreview
+                  ? " · FREE PREVIEW"
+                  : " · SUBSCRIPTION"}
+              </p>
+              <h2
+                id="lesson-action-dialog-title"
+                className="mt-1 font-display text-lg font-bold text-ink"
+              >
+                {lessonActionLesson.title}
+              </h2>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Choose whether to view the lesson preview or import its embedded JSON document.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
-                aria-label="Close lesson preview"
-                onClick={() => setIsLessonPreviewOpen(false)}
-                className="shrink-0 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm font-semibold text-ink hover:bg-surface-soft"
+                onClick={() => {
+                  setSelectedLessonId(lessonActionLesson.id);
+                  setLessonActionLesson(null);
+                  setPreviewTab("html");
+                  setIsLessonPreviewOpen(true);
+                }}
+                className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
               >
-                Close
+                View preview
+              </button>
+              {canManageContent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = lessonActionLesson.id;
+                    setSelectedLessonId(targetId);
+                    setLessonActionLesson(null);
+                    setTimeout(() => {
+                      document
+                        .getElementById("embedded-json-import")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 50);
+                  }}
+                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs font-bold text-ink hover:border-accent cursor-pointer"
+                >
+                  Import embedded JSON
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLessonActionLesson(null)}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-surface-soft cursor-pointer"
+              >
+                Cancel
               </button>
             </div>
-            <EmbeddedLessonReader
-              lessonId={previewLesson.id}
-              programId={programId}
-              previewMode
-              authoringPreview
-            />
           </section>
         </div>
       )}
 
-      {isAddProgramOpen && (
+      {isLessonPreviewOpen && previewLesson && (
+        <LessonPreviewDialog
+          lesson={previewLesson}
+          programId={programId}
+          previewTab={previewTab}
+          onChangeTab={setPreviewTab}
+          onClose={() => setIsLessonPreviewOpen(false)}
+        />
+      )}
+
+      {isAddProgramOpen && canManagePrograms && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
@@ -1266,7 +1530,7 @@ Tailor the following source material into Lisensyado JSON:
         </div>
       )}
 
-      {isCreateActionOpen && (
+      {isCreateActionOpen && (canManageTopics || canManageContent) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
@@ -1292,7 +1556,7 @@ Tailor the following source material into Lisensyado JSON:
                 activeSubject ? "sm:grid-cols-2" : "sm:grid-cols-1"
               }`}
             >
-              <button
+              {canManageTopics && <button
                 type="button"
                 onClick={() => {
                   setIsCreateActionOpen(false);
@@ -1307,8 +1571,8 @@ Tailor the following source material into Lisensyado JSON:
                 className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 text-left font-semibold text-ink hover:border-accent"
               >
                 {activeSubject ? "Create a topic" : "Create a root Topic"}
-              </button>
-              {activeSubject && (
+              </button>}
+              {activeSubject && canManageContent && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1337,7 +1601,7 @@ Tailor the following source material into Lisensyado JSON:
         </div>
       )}
 
-      {isCreateLessonOpen && activeSubject && (
+      {isCreateLessonOpen && activeSubject && canManageContent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
@@ -1455,7 +1719,7 @@ Tailor the following source material into Lisensyado JSON:
         </div>
       )}
 
-      {topicToDelete && (
+      {topicToDelete && canManageTopics && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
@@ -1501,7 +1765,7 @@ Tailor the following source material into Lisensyado JSON:
         </div>
       )}
 
-      {isAddTopicOpen && (
+      {isAddTopicOpen && canManageTopics && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           onKeyDown={(event) => {
@@ -1647,6 +1911,148 @@ Tailor the following source material into Lisensyado JSON:
         </div>
       )}
 
+    </div>
+  );
+}
+
+function LessonPreviewDialog({
+  lesson,
+  programId,
+  previewTab,
+  onChangeTab,
+  onClose,
+}: {
+  lesson: AuthoringLesson;
+  programId: string;
+  previewTab: "reader" | "html";
+  onChangeTab: (tab: "reader" | "html") => void;
+  onClose: () => void;
+}) {
+  const savedDocQuery = useQuery({
+    queryKey: ["content", "lesson-document", lesson.id],
+    enabled: previewTab === "html",
+    queryFn: async () => {
+      const res = await api.GET("/learning/lessons/{lessonId}/document", {
+        params: { path: { lessonId: lesson.id } },
+      });
+      if (res.error || !res.data) return null;
+      return res.data;
+    },
+  });
+
+  const htmlPreview = savedDocQuery.data
+    ? buildEmbeddedLessonHtml(
+        savedDocQuery.data,
+        `${lesson.subjectCode} · Embedded Lesson Preview`,
+      )
+    : "";
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lesson-card-preview-title"
+        className="max-h-[96vh] w-[calc(100vw-2rem)] max-w-[1800px] overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-xl"
+      >
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+              {lesson.subjectCode}
+              {lesson.isFreePreview ? " · FREE PREVIEW" : " · SUBSCRIPTION"}
+            </p>
+            <h2
+              id="lesson-card-preview-title"
+              className="mt-1 font-display text-xl font-bold text-ink"
+            >
+              {lesson.title}
+            </h2>
+            {lesson.summary && (
+              <p className="mt-1 text-sm text-ink-secondary">
+                {lesson.summary}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => onChangeTab("reader")}
+                className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                  previewTab === "reader"
+                    ? "bg-accent text-white"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                Reader
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeTab("html")}
+                className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                  previewTab === "html"
+                    ? "bg-accent text-white"
+                    : "text-ink-secondary hover:text-ink"
+                }`}
+              >
+                HTML Preview
+              </button>
+            </div>
+            {previewTab === "html" && htmlPreview && (
+              <button
+                type="button"
+                onClick={() => {
+                  const blob = new Blob([htmlPreview], { type: "text/html" });
+                  const url = URL.createObjectURL(blob);
+                  window.open(url, "_blank", "noopener,noreferrer");
+                }}
+                className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+              >
+                Open in new tab ↗
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Close lesson preview"
+              onClick={onClose}
+              className="shrink-0 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm font-semibold text-ink hover:bg-surface-soft cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+
+        {previewTab === "reader" ? (
+          <EmbeddedLessonReader
+            lessonId={lesson.id}
+            programId={programId}
+            previewMode
+            authoringPreview
+          />
+        ) : savedDocQuery.isLoading ? (
+          <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">
+            Loading embedded HTML preview...
+          </p>
+        ) : !htmlPreview ? (
+          <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">
+            No embedded JSON document has been imported for this lesson yet.
+          </p>
+        ) : (
+          <iframe
+            title={`HTML preview for ${lesson.title}`}
+            srcDoc={htmlPreview}
+            sandbox="allow-scripts allow-same-origin"
+            className="h-[78vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
+          />
+        )}
+      </section>
     </div>
   );
 }

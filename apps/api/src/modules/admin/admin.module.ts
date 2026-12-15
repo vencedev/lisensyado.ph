@@ -3,8 +3,11 @@ import { AuthModule } from '../auth/auth.module.js';
 import { ContentModule } from '../content/content.module.js';
 import { CoursesModule } from '../courses/courses.module.js';
 import { ExaminationsModule } from '../examinations/examinations.module.js';
+import { LearningModule } from '../learning/learning.module.js';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { ProgressModule } from '../progress/progress.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { AdminReportService } from './admin-report.service.js';
 import { AdminController } from './admin.controller.js';
 
 @Module({
@@ -15,7 +18,10 @@ import { AdminController } from './admin.controller.js';
     ExaminationsModule,
     CoursesModule,
     ContentModule,
+    LearningModule,
+    PaymentsModule,
   ],
   controllers: [AdminController],
+  providers: [AdminReportService],
 })
 export class AdminModule {}

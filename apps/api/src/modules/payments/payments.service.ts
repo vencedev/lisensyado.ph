@@ -22,6 +22,7 @@ import {
   supportThreads,
   users,
 } from '../../db/schema.js';
+import { AuthorizationService } from '../auth/authorization.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import type {
   AdminPaymentProofDto,
@@ -43,6 +44,7 @@ export class PaymentsService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly storage: StorageService,
+    private readonly authorizationService: AuthorizationService,
     @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
@@ -51,6 +53,44 @@ export class PaymentsService {
       throw new ServiceUnavailableException('Database is not configured');
     }
     return this.db;
+  }
+
+  private async assertCapability(
+    userId: string,
+    role: string,
+    capability:
+      | 'payments.view_proofs'
+      | 'payments.review_proofs'
+      | 'support.view_threads'
+      | 'support.reply',
+  ): Promise<void> {
+    if (
+      !(await this.authorizationService.hasAllCapabilities(userId, role, [
+        capability,
+      ]))
+    ) {
+      throw new ForbiddenException(`Missing ${capability} capability`);
+    }
+  }
+
+  private async assertAnyCapability(
+    userId: string,
+    role: string,
+    capabilities:
+      | readonly ['payments.view_proofs', 'payments.review_proofs']
+      | readonly ['support.view_threads', 'support.reply'],
+  ): Promise<void> {
+    if (
+      !(await this.authorizationService.hasAnyCapability(
+        userId,
+        role,
+        capabilities,
+      ))
+    ) {
+      throw new ForbiddenException(
+        `Missing one of the required capabilities: ${capabilities.join(', ')}`,
+      );
+    }
   }
 
   async hasActiveEntitlement(
@@ -138,7 +178,9 @@ export class PaymentsService {
     return thread.id;
   }
 
-  private async loadThreadMessages(threadId: string): Promise<SupportThreadDto> {
+  private async loadThreadMessages(
+    threadId: string,
+  ): Promise<SupportThreadDto> {
     const rows = await this.requireDb()
       .select({
         id: supportMessages.id,
@@ -189,7 +231,7 @@ export class PaymentsService {
       await tx.insert(supportMessages).values({
         threadId,
         senderUserId: userId,
-        senderRole: role === 'admin' ? 'admin' : 'reviewee',
+        senderRole: role === 'reviewee' ? 'reviewee' : 'admin',
         body,
       });
       await tx
@@ -278,10 +320,14 @@ export class PaymentsService {
     });
   }
 
-  async listAdminProofs(role: string): Promise<AdminPaymentProofDto[]> {
-    if (role !== 'admin') {
-      throw new ForbiddenException('Admin role required');
-    }
+  async listAdminProofs(
+    userId: string,
+    role: string,
+  ): Promise<AdminPaymentProofDto[]> {
+    await this.assertAnyCapability(userId, role, [
+      'payments.view_proofs',
+      'payments.review_proofs',
+    ]);
 
     const rows = await this.requireDb()
       .select({
@@ -330,9 +376,11 @@ export class PaymentsService {
     decision: 'approve' | 'reject',
     note?: string,
   ): Promise<void> {
-    if (adminRole !== 'admin') {
-      throw new ForbiddenException('Admin role required');
-    }
+    await this.assertCapability(
+      adminUserId,
+      adminRole,
+      'payments.review_proofs',
+    );
 
     const db = this.requireDb();
     const outcome = await db.transaction(async (tx) => {
@@ -418,11 +466,13 @@ export class PaymentsService {
   }
 
   async listAdminThreads(
+    userId: string,
     role: string,
   ): Promise<AdminSupportThreadSummaryDto[]> {
-    if (role !== 'admin') {
-      throw new ForbiddenException('Admin role required');
-    }
+    await this.assertAnyCapability(userId, role, [
+      'support.view_threads',
+      'support.reply',
+    ]);
     const rows = await this.requireDb()
       .select({
         threadId: supportThreads.id,
@@ -443,12 +493,14 @@ export class PaymentsService {
   }
 
   async getAdminThread(
+    userId: string,
     role: string,
     threadId: string,
   ): Promise<SupportThreadDto> {
-    if (role !== 'admin') {
-      throw new ForbiddenException('Admin role required');
-    }
+    await this.assertAnyCapability(userId, role, [
+      'support.view_threads',
+      'support.reply',
+    ]);
     return this.loadThreadMessages(threadId);
   }
 
@@ -458,9 +510,7 @@ export class PaymentsService {
     threadId: string,
     body: string,
   ): Promise<void> {
-    if (role !== 'admin') {
-      throw new ForbiddenException('Admin role required');
-    }
+    await this.assertCapability(adminUserId, role, 'support.reply');
     const db = this.requireDb();
     await db.transaction(async (tx) => {
       await tx.insert(supportMessages).values({
@@ -474,5 +524,184 @@ export class PaymentsService {
         .set({ updatedAt: new Date() })
         .where(eq(supportThreads.id, threadId));
     });
+  }
+
+  async getAdminPaymentStats(): Promise<{
+    totalRevenuePhp: number;
+    activeSubscriptions: number;
+    approvedCount: number;
+    approvedPhp: number;
+    pendingCount: number;
+    pendingPhp: number;
+    rejectedCount: number;
+    rejectedPhp: number;
+    byProgram: Record<
+      string,
+      { revenuePhp: number; activeSubscriptions: number }
+    >;
+    monthlyRevenue: Record<
+      string,
+      {
+        revenuePhp: number;
+        subscriptionsCount: number;
+        approvedProofsCount: number;
+      }
+    >;
+  }> {
+    const db = this.requireDb();
+    const now = new Date();
+    const [subRows, proofRows] = await Promise.all([
+      db
+        .select({
+          programId: subscriptions.programId,
+          status: subscriptions.status,
+          endsAt: subscriptions.endsAt,
+          createdAt: subscriptions.createdAt,
+          pricePhp: subscriptionPlans.pricePhp,
+        })
+        .from(subscriptions)
+        .innerJoin(
+          subscriptionPlans,
+          eq(subscriptions.planId, subscriptionPlans.id),
+        ),
+      db
+        .select({
+          status: paymentProofs.status,
+          createdAt: paymentProofs.createdAt,
+          reviewedAt: paymentProofs.reviewedAt,
+          pricePhp: subscriptionPlans.pricePhp,
+        })
+        .from(paymentProofs)
+        .innerJoin(
+          subscriptionPlans,
+          eq(paymentProofs.planId, subscriptionPlans.id),
+        ),
+    ]);
+
+    let totalRevenuePhp = 0;
+    let activeSubscriptions = 0;
+    const byProgram: Record<
+      string,
+      { revenuePhp: number; activeSubscriptions: number }
+    > = {};
+    const monthlyRevenue: Record<
+      string,
+      {
+        revenuePhp: number;
+        subscriptionsCount: number;
+        approvedProofsCount: number;
+      }
+    > = {};
+
+    const ensureMonth = (monthKey: string) => {
+      if (!monthlyRevenue[monthKey]) {
+        monthlyRevenue[monthKey] = {
+          revenuePhp: 0,
+          subscriptionsCount: 0,
+          approvedProofsCount: 0,
+        };
+      }
+      return monthlyRevenue[monthKey];
+    };
+
+    for (const row of subRows) {
+      totalRevenuePhp += row.pricePhp;
+      const isActive = row.status === 'active' && row.endsAt > now;
+      if (isActive) activeSubscriptions += 1;
+
+      if (!byProgram[row.programId]) {
+        byProgram[row.programId] = { revenuePhp: 0, activeSubscriptions: 0 };
+      }
+      byProgram[row.programId].revenuePhp += row.pricePhp;
+      if (isActive) byProgram[row.programId].activeSubscriptions += 1;
+
+      const monthKey = row.createdAt
+        .toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+        .slice(0, 7);
+      const m = ensureMonth(monthKey);
+      m.revenuePhp += row.pricePhp;
+      m.subscriptionsCount += 1;
+    }
+
+    let approvedCount = 0;
+    let approvedPhp = 0;
+    let pendingCount = 0;
+    let pendingPhp = 0;
+    let rejectedCount = 0;
+    let rejectedPhp = 0;
+
+    for (const row of proofRows) {
+      if (row.status === 'approved') {
+        approvedCount += 1;
+        approvedPhp += row.pricePhp;
+        const refDate = row.reviewedAt ?? row.createdAt;
+        const monthKey = refDate
+          .toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+          .slice(0, 7);
+        ensureMonth(monthKey).approvedProofsCount += 1;
+      } else if (row.status === 'pending') {
+        pendingCount += 1;
+        pendingPhp += row.pricePhp;
+      } else if (row.status === 'rejected') {
+        rejectedCount += 1;
+        rejectedPhp += row.pricePhp;
+      }
+    }
+
+    return {
+      totalRevenuePhp,
+      activeSubscriptions,
+      approvedCount,
+      approvedPhp,
+      pendingCount,
+      pendingPhp,
+      rejectedCount,
+      rejectedPhp,
+      byProgram,
+      monthlyRevenue,
+    };
+  }
+
+  async getAdminSupportStats(): Promise<{
+    totalThreads: number;
+    awaitingReplyCount: number;
+    messagesLast7Days: number;
+  }> {
+    const db = this.requireDb();
+    const since7d = new Date(Date.now() - 7 * 86_400_000);
+    const [threads, messages] = await Promise.all([
+      db.select({ id: supportThreads.id }).from(supportThreads),
+      db
+        .select({
+          threadId: supportMessages.threadId,
+          senderRole: supportMessages.senderRole,
+          createdAt: supportMessages.createdAt,
+        })
+        .from(supportMessages)
+        .orderBy(desc(supportMessages.createdAt)),
+    ]);
+
+    const latestByThread = new Map<string, string>();
+    let messagesLast7Days = 0;
+
+    for (const msg of messages) {
+      if (!latestByThread.has(msg.threadId)) {
+        latestByThread.set(msg.threadId, msg.senderRole);
+      }
+      if (msg.createdAt >= since7d) {
+        messagesLast7Days += 1;
+      }
+    }
+
+    let awaitingReplyCount = 0;
+    for (const role of latestByThread.values()) {
+      if (role === 'reviewee') awaitingReplyCount += 1;
+    }
+
+    return {
+      totalThreads: threads.length,
+      awaitingReplyCount,
+      messagesLast7Days,
+    };
   }
 }

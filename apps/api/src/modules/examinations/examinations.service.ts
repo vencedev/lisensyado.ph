@@ -12,7 +12,7 @@ import {
 import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
-import { examAttemptItems, examAttempts, exams } from '../../db/schema.js';
+import { examAttemptItems, examAttempts, examQuestions, exams } from '../../db/schema.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
 import { EXAM_TYPES, type ExamType } from './examinations.constants.js';
 import { ContentService } from '../content/content.service.js';
@@ -297,9 +297,25 @@ export class ExaminationsService implements OnModuleInit {
       }
     }
 
-    const candidates = await this.contentService.listExamCandidateQuestions(
+    const allCandidates = await this.contentService.listExamCandidateQuestions(
       exam.programId,
     );
+    const linkedQuestionRows = await db
+      .select({
+        questionId: examQuestions.questionId,
+        sortOrder: examQuestions.sortOrder,
+      })
+      .from(examQuestions)
+      .where(eq(examQuestions.examId, exam.id))
+      .orderBy(asc(examQuestions.sortOrder));
+
+    const candidates =
+      linkedQuestionRows.length > 0
+        ? linkedQuestionRows
+            .map((row) => allCandidates.find((c) => c.id === row.questionId))
+            .filter((c): c is (typeof allCandidates)[number] => Boolean(c))
+        : allCandidates;
+
     if (candidates.length === 0) {
       throw new BadRequestException('Exam has no questions yet');
     }
@@ -330,6 +346,7 @@ export class ExaminationsService implements OnModuleInit {
           subjectCode: q.subjectCode,
           type: q.type,
           promptSnapshot: q.prompt,
+          diagramSvgSnapshot: q.diagramSvg,
           choicesSnapshotJson: q.choicesJson,
           answerKeySnapshot: q.answerKey,
           sortOrder: idx + 1,
@@ -402,10 +419,11 @@ export class ExaminationsService implements OnModuleInit {
         ? (JSON.parse(row.subjectBreakdownJson) as SubjectScoreDto[])
         : [],
       items: items.map((item) => ({
-        questionId: item.questionId,
+        questionId: item.questionId ?? item.id,
         subjectCode: item.subjectCode,
         type: item.type,
         prompt: item.promptSnapshot,
+        diagramSvg: item.diagramSvgSnapshot ?? null,
         choices: item.choicesSnapshotJson
           ? (JSON.parse(item.choicesSnapshotJson) as string[])
           : [],
@@ -518,5 +536,163 @@ export class ExaminationsService implements OnModuleInit {
 
     await this.queuesService?.cancelExamExpiry(attemptId);
     return this.getAttempt(userId, attemptId);
+  }
+
+  async createProgramExam(
+    programId: string,
+    input: {
+      title: string;
+      description: string;
+      durationMinutes: number;
+      examType: ExamType;
+      isFreePreview?: boolean;
+      isPublished?: boolean;
+      questionIds?: string[];
+    },
+  ): Promise<{
+    id: string;
+    title: string;
+    examType: ExamType;
+    isPublished: boolean;
+  }> {
+    const db = this.requireDb();
+    const selectedQuestionIds = [...new Set(input.questionIds ?? [])];
+    if (selectedQuestionIds.length > 0) {
+      const candidates =
+        await this.contentService.listExamCandidateQuestions(programId);
+      const validIds = new Set(candidates.map((c) => c.id));
+      const invalid = selectedQuestionIds.filter((id) => !validIds.has(id));
+      if (invalid.length > 0) {
+        throw new BadRequestException(
+          'All selected questions must belong to this Program',
+        );
+      }
+    }
+
+    const created = await db.transaction(async (tx) => {
+      const [exam] = await tx
+        .insert(exams)
+        .values({
+          programId,
+          title: input.title.trim(),
+          description: input.description.trim(),
+          durationMinutes: input.durationMinutes,
+          examType: input.examType,
+          isFreePreview: input.isFreePreview ?? false,
+          isPublished: input.isPublished ?? true,
+        })
+        .returning({
+          id: exams.id,
+          title: exams.title,
+          examType: exams.examType,
+          isPublished: exams.isPublished,
+        });
+
+      if (selectedQuestionIds.length > 0) {
+        await tx.insert(examQuestions).values(
+          selectedQuestionIds.map((questionId, index) => ({
+            examId: exam.id,
+            questionId,
+            sortOrder: index + 1,
+          })),
+        );
+      }
+      return exam;
+    });
+
+    return {
+      id: created.id,
+      title: created.title,
+      examType: EXAM_TYPES.find((type) => type === created.examType) ?? 'other',
+      isPublished: created.isPublished,
+    };
+  }
+
+  async getAdminExamStats(): Promise<{
+    examsTotalByProgram: Record<string, number>;
+    attemptsByProgram: Record<
+      string,
+      { attemptsCount: number; averageScorePct: number | null }
+    >;
+    attemptsByMonth: Record<string, number>;
+    overallAverageScorePct: number | null;
+  }> {
+    const db = this.requireDb();
+    const [examRows, attemptRows] = await Promise.all([
+      db
+        .select({
+          programId: exams.programId,
+        })
+        .from(exams)
+        .where(eq(exams.isPublished, true)),
+      db
+        .select({
+          programId: exams.programId,
+          score: examAttempts.score,
+          totalItems: examAttempts.totalItems,
+          submittedAt: examAttempts.submittedAt,
+          startedAt: examAttempts.startedAt,
+        })
+        .from(examAttempts)
+        .innerJoin(exams, eq(examAttempts.examId, exams.id))
+        .where(eq(examAttempts.status, 'submitted')),
+    ]);
+
+    const examsTotalByProgram: Record<string, number> = {};
+    for (const row of examRows) {
+      examsTotalByProgram[row.programId] =
+        (examsTotalByProgram[row.programId] ?? 0) + 1;
+    }
+
+    const progAcc = new Map<
+      string,
+      { attemptsCount: number; pctSum: number; pctCount: number }
+    >();
+    const attemptsByMonth: Record<string, number> = {};
+    let totalPctSum = 0;
+    let totalPctCount = 0;
+
+    for (const row of attemptRows) {
+      const entry = progAcc.get(row.programId) ?? {
+        attemptsCount: 0,
+        pctSum: 0,
+        pctCount: 0,
+      };
+      entry.attemptsCount += 1;
+      if (row.score !== null && row.totalItems > 0) {
+        const pct = (row.score / row.totalItems) * 100;
+        entry.pctSum += pct;
+        entry.pctCount += 1;
+        totalPctSum += pct;
+        totalPctCount += 1;
+      }
+      progAcc.set(row.programId, entry);
+
+      const refDate = row.submittedAt ?? row.startedAt;
+      const monthKey = refDate
+        .toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+        .slice(0, 7);
+      attemptsByMonth[monthKey] = (attemptsByMonth[monthKey] ?? 0) + 1;
+    }
+
+    const attemptsByProgram: Record<
+      string,
+      { attemptsCount: number; averageScorePct: number | null }
+    > = {};
+    for (const [programId, entry] of progAcc.entries()) {
+      attemptsByProgram[programId] = {
+        attemptsCount: entry.attemptsCount,
+        averageScorePct:
+          entry.pctCount > 0 ? Math.round(entry.pctSum / entry.pctCount) : null,
+      };
+    }
+
+    return {
+      examsTotalByProgram,
+      attemptsByProgram,
+      attemptsByMonth,
+      overallAverageScorePct:
+        totalPctCount > 0 ? Math.round(totalPctSum / totalPctCount) : null,
+    };
   }
 }

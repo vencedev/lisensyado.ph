@@ -102,7 +102,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
         ? "You approved a sign-in and were signed out on this device."
         : searchParams.get("error") === "login-unavailable"
           ? "Sign-in is temporarily unavailable. Please try again later."
-        : searchParams.get("error"),
+          : searchParams.get("error") === "portal-access-unavailable"
+            ? "Unable to load your portal access. Please sign in again."
+            : searchParams.get("error"),
   );
   const [isWaitingForApproval, setIsWaitingForApproval] = useState(
     searchParams.get("approval") === "1",
@@ -177,7 +179,16 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
       await queryClient.invalidateQueries({
         queryKey: ["programs", "registrations"],
       });
-      router.push(user.role === "admin" ? "/admin/payments" : "/");
+      const portalAccess = await api.GET("/auth/portal-access");
+      if (portalAccess.error || !portalAccess.data) {
+        router.replace("/login?error=portal-access-unavailable");
+        return;
+      }
+      router.push(
+        user.role === "admin" || portalAccess.data.staffRoles.length > 0
+          ? "/admin"
+          : "/",
+      );
     },
     [queryClient, router],
   );
@@ -201,7 +212,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   });
   const approvalStatus = approvalStatusQuery.data;
   const approvalOutcome =
-    approvalStatus && !isAuthUser(approvalStatus) ? approvalStatus.status : null;
+    approvalStatus && !isAuthUser(approvalStatus)
+      ? approvalStatus.status
+      : null;
   const approvalFinished = Boolean(
     approvalOutcome && approvalOutcome !== "pending",
   );
@@ -301,9 +314,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           );
         }
         if (res.response.status === 429) {
-          throw new Error(
-            "Please wait before requesting another email code.",
-          );
+          throw new Error("Please wait before requesting another email code.");
         }
         throw new Error("Unable to send an email recovery code.");
       }
@@ -390,7 +401,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           <div className="auth-hero-item space-y-3">
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
               Licensure review,{" "}
-              <span style={{ color: theme.accentSoft }}>calmly structured.</span>
+              <span style={{ color: theme.accentSoft }}>
+                calmly structured.
+              </span>
             </h1>
             <p
               className="text-sm sm:text-base max-w-md"
@@ -410,7 +423,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                   type="button"
                   onClick={() => setActiveStep(key)}
                   style={{
-                    backgroundColor: active ? theme.sidebar : "rgba(255,255,255,0.65)",
+                    backgroundColor: active
+                      ? theme.sidebar
+                      : "rgba(255,255,255,0.65)",
                     borderColor: active ? theme.accent : theme.border,
                     boxShadow: active ? theme.shadow : "none",
                   }}
@@ -418,7 +433,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                 >
                   <span
                     style={{
-                      backgroundColor: active ? theme.surfaceSoft : theme.canvas,
+                      backgroundColor: active
+                        ? theme.surfaceSoft
+                        : theme.canvas,
                       color: theme.accent,
                     }}
                     className="h-10 w-10 shrink-0 rounded-xl flex items-center justify-center"
@@ -678,8 +695,8 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                   {mutation.isPending
                     ? "Please wait..."
                     : mode === "login"
-                        ? "Sign in"
-                        : "Create account"}
+                      ? "Sign in"
+                      : "Create account"}
                 </span>
                 <ArrowRightIcon size={16} />
               </button>

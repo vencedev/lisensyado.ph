@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/portal-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AuthController_getPortalAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/register": {
         parameters: {
             query?: never;
@@ -244,6 +260,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/staff-roles/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List available Staff Role capabilities */
+        get: operations["StaffRolesController_listCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Staff Roles */
+        get: operations["StaffRolesController_listRoles"];
+        put?: never;
+        /** Create a Staff Role */
+        post: operations["StaffRolesController_createRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/{roleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Staff Role details or capabilities */
+        patch: operations["StaffRolesController_updateRole"];
+        trace?: never;
+    };
+    "/admin/staff-roles/{roleId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate a Staff Role */
+        post: operations["StaffRolesController_activateRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/{roleId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a Staff Role and remove its assignments */
+        post: operations["StaffRolesController_retireRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/{roleId}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Staff Role portal navigation order */
+        put: operations["StaffRolesController_updateLayout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users and their assigned Staff Roles */
+        get: operations["StaffRolesController_listUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a User’s Staff Role assignments */
+        put: operations["StaffRolesController_setUserRoles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/staff-roles/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent Staff Role and assignment audit events */
+        get: operations["StaffRolesController_listAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/me/profile": {
         parameters: {
             query?: never;
@@ -290,6 +460,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["UsersController_setAvatar"];
+        trace?: never;
+    };
+    "/admin/overview/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminController_getOverviewReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/users": {
@@ -466,6 +652,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["AdminController_updateExamType"];
+        trace?: never;
+    };
+    "/admin/programs/{programId}/exams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminController_createProgramExam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/progress/programs/{programId}": {
@@ -708,6 +910,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/lessons/{lessonId}/flashcards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_getLessonFlashcards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/lessons/{lessonId}/flashcards/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningController_activateLessonFlashcards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/lessons/{lessonId}/complete": {
         parameters: {
             query?: never;
@@ -846,6 +1080,22 @@ export interface paths {
         get: operations["ContentController_getEmbeddedLessonDocument"];
         put?: never;
         post: operations["ContentController_importEmbeddedLessonDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/embedded-document/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_previewEmbeddedLessonDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1240,6 +1490,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        UserPortalAccessDto: {
+            capabilities: string[];
+            staffRoles: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                capabilities: string[];
+                /** @enum {string} */
+                programScope: "all" | "selected";
+                programIds: string[];
+                navigationOrder: string[];
+                navigation: {
+                    href: string;
+                    label: string;
+                }[];
+            }[];
+        };
         RegisterDto: {
             /** @example reviewee@lisensyado.ph */
             email: string;
@@ -1252,8 +1519,11 @@ export interface components {
             email: string;
             fullName: string;
             nickname: string | null;
-            /** @example reviewee */
-            role: string;
+            /**
+             * @example reviewee
+             * @enum {string}
+             */
+            role: "reviewee" | "admin";
             targetExamDate: string | null;
             avatarUrl: string | null;
         };
@@ -1299,6 +1569,80 @@ export interface components {
             /** Format: uuid */
             challengeId: string;
         };
+        CapabilityDto: {
+            key: string;
+            name: string;
+            description: string;
+            group: string;
+            href: string;
+            navigationLabel: string;
+        };
+        StaffRoleDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            programScope: "all" | "selected";
+            programIds: string[];
+            /** @enum {string} */
+            status: "draft" | "active" | "retired";
+            capabilities: string[];
+            navigationOrder: string[];
+            assignedUserCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CreateStaffRoleDto: {
+            name: string;
+            description?: string;
+            /** @enum {string} */
+            programScope: "all" | "selected";
+            programIds: string[];
+        };
+        UpdateStaffRoleDto: {
+            name?: string;
+            description?: string | null;
+            capabilities?: ("users.view" | "users.manage_sessions" | "program_changes.view" | "program_changes.decide" | "courses.manage_programs" | "courses.manage_topics" | "content.view" | "content.manage" | "leaderboards.view" | "leaderboards.manage_schedule" | "exams.manage_classifications" | "exams.manage_mock_boards" | "payments.view_proofs" | "payments.review_proofs" | "support.view_threads" | "support.reply")[];
+            /** @enum {string} */
+            programScope?: "all" | "selected";
+            programIds?: string[];
+        };
+        UpdateStaffRoleLayoutDto: {
+            navigationOrder: string[];
+        };
+        StaffRoleUserDto: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            fullName: string;
+            role: string;
+            staffRoleIds: string[];
+        };
+        SetStaffRoleAssignmentsDto: {
+            staffRoleIds: string[];
+        };
+        StaffRoleAuditDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            actorUserId: string;
+            /** Format: uuid */
+            staffRoleId: string | null;
+            /** Format: uuid */
+            targetUserId: string | null;
+            action: string;
+            beforeJson: {
+                [key: string]: unknown;
+            } | null;
+            afterJson: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
         UpdateUserProfileDto: {
             /** @example Juan Dela Cruz */
             fullName: string;
@@ -1330,12 +1674,106 @@ export interface components {
         SetProfileImageDto: {
             objectKey: string;
         };
+        AdminReportVisibleSectionsDto: {
+            programs: boolean;
+            exams: boolean;
+            payments: boolean;
+            users: boolean;
+            support: boolean;
+        };
+        AdminReportScopeDto: {
+            portalName: string;
+            isFullAdmin: boolean;
+            /** @enum {string} */
+            programScope: "all" | "selected";
+            programIds: string[];
+            visibleSections: components["schemas"]["AdminReportVisibleSectionsDto"];
+        };
+        AdminOverviewSummaryDto: {
+            totalReviewees: number;
+            newRevieweesLast30Days: number;
+            activeRevieweesLast7Days: number;
+            activePrograms: number;
+            totalPrograms: number;
+            totalLessonsCompleted: number;
+            totalExamAttemptsSubmitted: number;
+            averageExamScorePct: number | null;
+            totalRevenuePhp: number;
+            activeSubscriptions: number;
+            pendingPaymentProofs: number;
+            pendingPaymentValuePhp: number;
+        };
+        AdminProgramReportDto: {
+            /** Format: uuid */
+            programId: string;
+            code: string;
+            name: string;
+            isActive: boolean;
+            enrolledReviewees: number;
+            activeSubscribers: number;
+            revenuePhp: number;
+            subjectsCount: number;
+            lessonsTotal: number;
+            questionsTotal: number;
+            flashcardsTotal: number;
+            examsTotal: number;
+            lessonCompletionsCount: number;
+            avgLessonCompletionPct: number;
+            flashcardReviewsCount: number;
+            examAttemptsCount: number;
+            averageExamScorePct: number | null;
+            readinessIndexPct: number;
+        };
+        AdminMonthlyRevenueDto: {
+            /** @example 2026-12 */
+            month: string;
+            /** @example Dec */
+            label: string;
+            revenuePhp: number;
+            subscriptionsCount: number;
+            approvedProofsCount: number;
+        };
+        AdminPaymentsReportDto: {
+            totalRevenuePhp: number;
+            activeSubscriptions: number;
+            approvedCount: number;
+            approvedPhp: number;
+            pendingCount: number;
+            pendingPhp: number;
+            rejectedCount: number;
+            rejectedPhp: number;
+            monthlyRevenue: components["schemas"]["AdminMonthlyRevenueDto"][];
+        };
+        AdminSupportReportDto: {
+            totalThreads: number;
+            awaitingReplyCount: number;
+            messagesLast7Days: number;
+        };
+        AdminMonthlyActivityDto: {
+            /** @example 2026-12 */
+            month: string;
+            /** @example Dec */
+            label: string;
+            newReviewees: number;
+            lessonCompletions: number;
+            examAttempts: number;
+        };
+        AdminOverviewReportDto: {
+            generatedAt: string;
+            scope: components["schemas"]["AdminReportScopeDto"];
+            summary: components["schemas"]["AdminOverviewSummaryDto"];
+            programs: components["schemas"]["AdminProgramReportDto"][];
+            payments: components["schemas"]["AdminPaymentsReportDto"] | null;
+            support: components["schemas"]["AdminSupportReportDto"] | null;
+            activityTrend: components["schemas"]["AdminMonthlyActivityDto"][];
+        };
         AdminUserDto: {
             id: string;
             email: string;
             fullName: string;
             nickname: string | null;
-            role: string;
+            /** @enum {string} */
+            role: "reviewee" | "admin";
             allowMultipleSessions: boolean;
             targetExamDate: string | null;
         };
@@ -1365,7 +1803,7 @@ export interface components {
         };
         UpdateUserRoleDto: {
             /** @enum {string} */
-            role: "reviewee" | "instructor" | "admin";
+            role: "reviewee" | "admin";
         };
         LeaderboardSeasonDto: {
             /** Format: uuid */
@@ -1399,6 +1837,21 @@ export interface components {
         UpdateExamTypeDto: {
             /** @enum {string} */
             examType: "other" | "mock_board" | "evaluation";
+        };
+        CreateAdminExamDto: {
+            title: string;
+            description: string;
+            durationMinutes: number;
+            /**
+             * @default mock_board
+             * @enum {string}
+             */
+            examType: "other" | "mock_board" | "evaluation";
+            /** @default false */
+            isFreePreview: boolean;
+            /** @default true */
+            isPublished: boolean;
+            questionIds?: string[];
         };
         SubjectProgressDto: {
             subjectCode: string;
@@ -1541,10 +1994,17 @@ export interface components {
         };
         PracticeQuestionDto: {
             id: string;
+            /** Format: uuid */
+            subjectId: string;
             subjectCode: string;
+            /** Format: uuid */
+            sourceLessonId: string | null;
+            lessonTitle: string | null;
             /** @enum {string} */
             type: "mcq" | "numerical";
             prompt: string;
+            diagramSvg: string | null;
+            tags: string[];
             choices: string[];
         };
         FlashcardDto: {
@@ -1569,6 +2029,19 @@ export interface components {
             selectedText?: string;
             markdown?: string;
             color?: string;
+        };
+        LessonFlashcardDto: {
+            /** Format: uuid */
+            id: string;
+            subjectCode: string;
+            front: string;
+            back: string;
+            isFreePreview: boolean;
+            activated: boolean;
+            sourceItemId: string | null;
+        };
+        ActivateLessonFlashcardsDto: {
+            flashcardIds: string[];
         };
         CheckPracticeDto: {
             /** Format: uuid */
@@ -1656,11 +2129,23 @@ export interface components {
             bodyMarkdown: string;
         };
         ImportEmbeddedLessonDocumentDto: {
-            document: Record<string, never>;
+            document: {
+                [key: string]: unknown;
+            };
+        };
+        EmbeddedLessonDocumentPreviewDto: {
+            document: {
+                [key: string]: unknown;
+            };
+            warnings: string[];
+            questionCount: number;
+            flashcardCount: number;
         };
         EmbeddedLessonDocumentImportDto: {
             objectKey: string;
             warnings: string[];
+            questionCount: number;
+            flashcardCount: number;
         };
         LessonMaterialUploadRequestDto: {
             /** @enum {string} */
@@ -1808,6 +2293,7 @@ export interface components {
             /** @enum {string} */
             type: "mcq" | "numerical";
             prompt: string;
+            diagramSvg: string | null;
             choices: string[];
             selectedAnswer: string | null;
             isCorrect: boolean | null;
@@ -1872,6 +2358,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    AuthController_getPortalAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPortalAccessDto"];
+                };
             };
         };
     };
@@ -2222,6 +2727,222 @@ export interface operations {
             };
         };
     };
+    StaffRolesController_listCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityDto"][];
+                };
+            };
+        };
+    };
+    StaffRolesController_listRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"][];
+                };
+            };
+        };
+    };
+    StaffRolesController_createRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStaffRoleDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_updateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStaffRoleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_activateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_retireRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_updateLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStaffRoleLayoutDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleUserDto"][];
+                };
+            };
+        };
+    };
+    StaffRolesController_setUserRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStaffRoleAssignmentsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleUserDto"];
+                };
+            };
+        };
+    };
+    StaffRolesController_listAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleAuditDto"][];
+                };
+            };
+        };
+    };
     UsersController_updateProfile: {
         parameters: {
             query?: never;
@@ -2287,6 +3008,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+        };
+    };
+    AdminController_getOverviewReport: {
+        parameters: {
+            query?: {
+                staffRoleId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverviewReportDto"];
                 };
             };
         };
@@ -2533,6 +3275,31 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateExamTypeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminExamClassificationDto"];
+                };
+            };
+        };
+    };
+    AdminController_createProgramExam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAdminExamDto"];
             };
         };
         responses: {
@@ -2937,6 +3704,52 @@ export interface operations {
             };
         };
     };
+    LearningController_getLessonFlashcards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonFlashcardDto"][];
+                };
+            };
+        };
+    };
+    LearningController_activateLessonFlashcards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateLessonFlashcardsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonFlashcardDto"][];
+                };
+            };
+        };
+    };
     LearningController_completeLesson: {
         parameters: {
             query?: never;
@@ -3170,6 +3983,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbeddedLessonDocumentImportDto"];
+                };
+            };
+        };
+    };
+    ContentController_previewEmbeddedLessonDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportEmbeddedLessonDocumentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddedLessonDocumentPreviewDto"];
                 };
             };
         };

@@ -58,6 +58,14 @@ text remains plain text.
 - Admin/Instructor previews fetch Embedded Lesson Documents through the
   role-protected Content API; Reviewee reads remain entitlement-checked through
   the Learning API.
+- Embedded Lesson JSON may carry structured Practice Questions and Flashcards.
+  When used with an external AI assistant, the optional AI Master Prompt can
+  derive source-grounded Flashcards and structure explicit practice problems
+  as Questions; authors preview and publish all items. The API validates and
+  upserts structured items by source Lesson/item identity. Items belong to
+  the Lesson's Subject and inherit its free-preview setting. Questions join
+  the existing Program Question Bank/Practice pool and Formal Exam candidate
+  pool; cards join the Program Flashcards pool.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -79,6 +87,9 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
   lesson revision or change its Subject, free-preview setting, attachments, or
   Embedded Lesson Document.
 - [x] Media storage/provider: S3-compatible object storage (Cloudflare R2 / local dev adapter) via presigned URLs
+- [x] Imported structured content lifecycle: source-grounded cards and explicit
+  practice questions are previewed before publish, then upserted into existing
+  Program learning pools.
 - [ ] Review/approval workflow
 
 ## Implementation notes

@@ -193,6 +193,13 @@ function ExamAttemptInner() {
                       <MathText text={item.prompt} />
                     </p>
 
+                    {item.diagramSvg && (
+                      <div
+                        className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                        dangerouslySetInnerHTML={{ __html: item.diagramSvg }}
+                      />
+                    )}
+
                     {item.type === "mcq" ? (
                       <div className="grid gap-2 sm:grid-cols-2">
                         {item.choices.map((choice) => (

@@ -5,12 +5,28 @@ import { api } from "@/lib/api";
 
 export default function AdminPaymentsClient() {
   const queryClient = useQueryClient();
+  const { data: portalAccess } = useQuery({
+    queryKey: ["auth", "portal-access"],
+    queryFn: async () => {
+      const res = await api.GET("/auth/portal-access");
+      if (res.error) throw new Error("Unable to load portal access");
+      return res.data;
+    },
+  });
+  const capabilities = portalAccess?.capabilities ?? [];
+  const canReview = capabilities.includes("payments.review_proofs");
 
-  const { data: proofs = [], isLoading } = useQuery({
+  const {
+    data: proofs = [],
+    isLoading,
+    isError,
+  } = useQuery({
     queryKey: ["payments", "admin", "proofs"],
+    enabled: Boolean(portalAccess),
     refetchInterval: 5000,
     queryFn: async () => {
       const res = await api.GET("/payments/admin/proofs");
+      if (res.error) throw new Error("Unable to load Payment Proofs");
       return res.data ?? [];
     },
   });
@@ -43,6 +59,10 @@ export default function AdminPaymentsClient() {
       </h1>
       {isLoading ? (
         <p className="text-xs text-ink-secondary">Loading payment proofs...</p>
+      ) : isError ? (
+        <p role="alert" className="text-xs text-red-700">
+          Payment Proofs could not be loaded. Refresh and try again.
+        </p>
       ) : proofs.length === 0 ? (
         <p className="text-xs text-ink-secondary">No payment proofs yet.</p>
       ) : (
@@ -72,7 +92,7 @@ export default function AdminPaymentsClient() {
                   />
                 </a>
               )}
-              {proof.status === "pending" && (
+              {canReview && proof.status === "pending" && (
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -101,6 +121,11 @@ export default function AdminPaymentsClient() {
                     Reject
                   </button>
                 </div>
+              )}
+              {reviewProof.isError && (
+                <p role="alert" className="text-xs text-red-700">
+                  {reviewProof.error.message}
+                </p>
               )}
             </div>
           ))}

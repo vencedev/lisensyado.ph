@@ -148,6 +148,41 @@
       "when": 1797125773673,
       "tag": "0020_redundant_randall",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797204724673,
+      "tag": "0021_powerful_speed_demon",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797207258897,
+      "tag": "0022_powerful_dexter_bennett",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797209014860,
+      "tag": "0023_sudden_prism",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797223372640,
+      "tag": "0024_mixed_gauntlet",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797306979133,
+      "tag": "0025_marvelous_blizzard",
+      "breakpoints": true
     }
   ]
 }

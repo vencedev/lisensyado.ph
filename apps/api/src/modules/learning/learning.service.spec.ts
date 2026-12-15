@@ -170,6 +170,72 @@ describe('LearningService', () => {
       service.checkPracticeAnswer('u1', 'q2', 'A'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('excludes unactivated lesson-imported flashcards from program overview until activated', async () => {
+    let selectCount = 0;
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: async () => {
+            selectCount += 1;
+            // 1: lessonCompletions, 2: flashcardReviews, 3: userActivatedFlashcards
+            if (selectCount === 3) return [{ flashcardId: 'fc-imported-active' }];
+            return [];
+          },
+        }),
+      }),
+    };
+    const contentService = {
+      listProgramTopicTree: vi.fn().mockResolvedValue([]),
+      listProgramLessons: vi.fn().mockResolvedValue([]),
+      listProgramQuestions: vi.fn().mockResolvedValue([]),
+      listProgramFlashcards: vi.fn().mockResolvedValue([
+        {
+          id: 'fc-manual',
+          subjectCode: 'CE',
+          front: 'Manual card',
+          back: 'Always visible',
+          isFreePreview: true,
+          sourceLessonId: null,
+        },
+        {
+          id: 'fc-imported-inactive',
+          subjectCode: 'CE',
+          front: 'Imported inactive',
+          back: 'Hidden until activated',
+          isFreePreview: true,
+          sourceLessonId: 'lesson-1',
+        },
+        {
+          id: 'fc-imported-active',
+          subjectCode: 'CE',
+          front: 'Imported active',
+          back: 'Visible after activation',
+          isFreePreview: true,
+          sourceLessonId: 'lesson-1',
+        },
+      ]),
+      listLessonMaterials: vi.fn().mockResolvedValue(new Map()),
+    };
+    const coursesService = {
+      listProgramTopicTree: vi.fn().mockResolvedValue([]),
+    };
+    const paymentsService = {
+      hasActiveEntitlement: vi.fn().mockResolvedValue(false),
+    };
+    const service = new LearningService(
+      db as never,
+      contentService as never,
+      coursesService as never,
+      paymentsService as never,
+    );
+
+    const overview = await service.getProgramOverview('u1', 'p1');
+    expect(overview.flashcards.map((c) => c.id)).toEqual([
+      'fc-manual',
+      'fc-imported-active',
+    ]);
+  });
 });
 
 describe('computeStreak', () => {

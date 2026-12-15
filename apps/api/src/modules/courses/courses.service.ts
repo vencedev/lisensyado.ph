@@ -746,4 +746,57 @@ export class CoursesService {
     await this.usersService.setTargetExamDate(userId, targetExamDate);
     return this.listMyRegistrations(userId);
   }
+
+  async getProgramCatalogStats(): Promise<
+    Array<{
+      id: string;
+      code: string;
+      name: string;
+      isActive: boolean;
+      enrolledReviewees: number;
+      subjectsCount: number;
+    }>
+  > {
+    const db = this.requireDb();
+    const [programRows, regRows, subjectRows] = await Promise.all([
+      db
+        .select({
+          id: programs.id,
+          code: programs.code,
+          name: programs.name,
+          isActive: programs.isActive,
+        })
+        .from(programs)
+        .orderBy(asc(programs.code)),
+      db
+        .select({
+          programId: programRegistrations.programId,
+        })
+        .from(programRegistrations),
+      db
+        .select({
+          programId: subjects.programId,
+        })
+        .from(subjects),
+    ]);
+
+    const regCounts = new Map<string, number>();
+    for (const row of regRows) {
+      regCounts.set(row.programId, (regCounts.get(row.programId) ?? 0) + 1);
+    }
+
+    const subjectCounts = new Map<string, number>();
+    for (const row of subjectRows) {
+      subjectCounts.set(
+        row.programId,
+        (subjectCounts.get(row.programId) ?? 0) + 1,
+      );
+    }
+
+    return programRows.map((p) => ({
+      ...p,
+      enrolledReviewees: regCounts.get(p.id) ?? 0,
+      subjectsCount: subjectCounts.get(p.id) ?? 0,
+    }));
+  }
 }

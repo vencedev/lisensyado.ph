@@ -29,6 +29,32 @@
         ]
       }
     },
+    "/auth/portal-access": {
+      "get": {
+        "operationId": "AuthController_getPortalAccess",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPortalAccessDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/register": {
       "post": {
         "operationId": "AuthController_register",
@@ -503,6 +529,401 @@
         ]
       }
     },
+    "/admin/staff-roles/capabilities": {
+      "get": {
+        "operationId": "StaffRolesController_listCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List available Staff Role capabilities",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles": {
+      "get": {
+        "operationId": "StaffRolesController_listRoles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffRoleDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List Staff Roles",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "StaffRolesController_createRole",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Create a Staff Role",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/{roleId}": {
+      "patch": {
+        "operationId": "StaffRolesController_updateRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffRoleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Update Staff Role details or capabilities",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/{roleId}/activate": {
+      "post": {
+        "operationId": "StaffRolesController_activateRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Activate a Staff Role",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/{roleId}/retire": {
+      "post": {
+        "operationId": "StaffRolesController_retireRole",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Retire a Staff Role and remove its assignments",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/{roleId}/layout": {
+      "put": {
+        "operationId": "StaffRolesController_updateLayout",
+        "parameters": [
+          {
+            "name": "roleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStaffRoleLayoutDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set Staff Role portal navigation order",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/users": {
+      "get": {
+        "operationId": "StaffRolesController_listUsers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffRoleUserDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List Users and their assigned Staff Roles",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/users/{userId}": {
+      "put": {
+        "operationId": "StaffRolesController_setUserRoles",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStaffRoleAssignmentsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleUserDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Replace a User’s Staff Role assignments",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/staff-roles/audit": {
+      "get": {
+        "operationId": "StaffRolesController_listAudit",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StaffRoleAuditDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List recent Staff Role and assignment audit events",
+        "tags": [
+          "staff-roles"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
     "/users/me/profile": {
       "patch": {
         "operationId": "UsersController_updateProfile",
@@ -611,6 +1032,41 @@
         ]
       }
     },
+    "/admin/overview/report": {
+      "get": {
+        "operationId": "AdminController_getOverviewReport",
+        "parameters": [
+          {
+            "name": "staffRoleId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverviewReportDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/users": {
       "get": {
         "operationId": "AdminController_listUsers",
@@ -637,6 +1093,10 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-any-required-capabilities": [
+          "users.view",
+          "users.manage_sessions"
         ]
       }
     },
@@ -666,6 +1126,10 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-any-required-capabilities": [
+          "program_changes.view",
+          "program_changes.decide"
         ]
       }
     },
@@ -701,6 +1165,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "program_changes.decide"
         ]
       }
     },
@@ -746,6 +1213,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "program_changes.decide"
         ]
       }
     },
@@ -785,6 +1255,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "users.manage_sessions"
         ]
       }
     },
@@ -824,6 +1297,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "courses.manage_topics"
         ]
       }
     },
@@ -869,6 +1345,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -904,6 +1383,11 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-any-required-capabilities": [
+          "leaderboards.view",
+          "leaderboards.manage_schedule",
+          "exams.manage_classifications"
         ]
       }
     },
@@ -949,6 +1433,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "leaderboards.manage_schedule"
         ]
       }
     },
@@ -994,6 +1481,9 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "leaderboards.manage_schedule"
         ]
       }
     },
@@ -1039,6 +1529,58 @@
         ],
         "tags": [
           "admin"
+        ],
+        "x-required-capabilities": [
+          "exams.manage_classifications"
+        ]
+      }
+    },
+    "/admin/programs/{programId}/exams": {
+      "post": {
+        "operationId": "AdminController_createProgramExam",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminExamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamClassificationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-any-required-capabilities": [
+          "exams.manage_mock_boards",
+          "exams.manage_classifications"
         ]
       }
     },
@@ -1109,6 +1651,9 @@
         ],
         "tags": [
           "progress"
+        ],
+        "x-required-roles": [
+          "reviewee"
         ]
       }
     },
@@ -1167,6 +1712,9 @@
         ],
         "tags": [
           "programs"
+        ],
+        "x-required-capabilities": [
+          "courses.manage_programs"
         ]
       }
     },
@@ -1212,6 +1760,9 @@
         ],
         "tags": [
           "programs"
+        ],
+        "x-required-capabilities": [
+          "courses.manage_topics"
         ]
       }
     },
@@ -1265,6 +1816,9 @@
         ],
         "tags": [
           "programs"
+        ],
+        "x-required-capabilities": [
+          "courses.manage_topics"
         ]
       }
     },
@@ -1688,6 +2242,92 @@
         ]
       }
     },
+    "/learning/lessons/{lessonId}/flashcards": {
+      "get": {
+        "operationId": "LearningController_getLessonFlashcards",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LessonFlashcardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/lessons/{lessonId}/flashcards/activate": {
+      "post": {
+        "operationId": "LearningController_activateLessonFlashcards",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateLessonFlashcardsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LessonFlashcardDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
     "/learning/lessons/{lessonId}/complete": {
       "post": {
         "operationId": "LearningController_completeLesson",
@@ -1881,6 +2521,15 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-any-required-capabilities": [
+          "content.view",
+          "content.manage",
+          "courses.manage_topics",
+          "courses.manage_programs"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -1917,6 +2566,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -1955,6 +2610,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       },
       "delete": {
@@ -1981,6 +2642,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2016,6 +2683,13 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-any-required-capabilities": [
+          "content.view",
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       },
       "post": {
@@ -2059,6 +2733,63 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/embedded-document/preview": {
+      "post": {
+        "operationId": "ContentController_previewEmbeddedLessonDocument",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEmbeddedLessonDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddedLessonDocumentPreviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2104,6 +2835,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2149,6 +2886,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2194,6 +2937,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2222,6 +2971,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2258,6 +3013,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2286,6 +3047,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2322,6 +3089,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2350,6 +3123,12 @@
         ],
         "tags": [
           "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
         ]
       }
     },
@@ -2561,6 +3340,10 @@
         ],
         "tags": [
           "payments"
+        ],
+        "x-any-required-capabilities": [
+          "payments.view_proofs",
+          "payments.review_proofs"
         ]
       }
     },
@@ -2599,6 +3382,9 @@
         ],
         "tags": [
           "payments"
+        ],
+        "x-required-capabilities": [
+          "payments.review_proofs"
         ]
       }
     },
@@ -2628,6 +3414,10 @@
         ],
         "tags": [
           "payments"
+        ],
+        "x-any-required-capabilities": [
+          "support.view_threads",
+          "support.reply"
         ]
       }
     },
@@ -2663,6 +3453,10 @@
         ],
         "tags": [
           "payments"
+        ],
+        "x-any-required-capabilities": [
+          "support.view_threads",
+          "support.reply"
         ]
       }
     },
@@ -2701,6 +3495,9 @@
         ],
         "tags": [
           "payments"
+        ],
+        "x-required-capabilities": [
+          "support.reply"
         ]
       }
     },
@@ -2910,6 +3707,89 @@
       }
     },
     "schemas": {
+      "UserPortalAccessDto": {
+        "type": "object",
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "staffRoles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "capabilities",
+                "programScope",
+                "programIds",
+                "navigationOrder",
+                "navigation"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "programScope": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "selected"
+                  ]
+                },
+                "programIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "navigationOrder": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "navigation": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "href",
+                      "label"
+                    ],
+                    "properties": {
+                      "href": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "capabilities",
+          "staffRoles"
+        ]
+      },
       "RegisterDto": {
         "type": "object",
         "properties": {
@@ -2950,6 +3830,10 @@
           },
           "role": {
             "type": "string",
+            "enum": [
+              "reviewee",
+              "admin"
+            ],
             "example": "reviewee"
           },
           "targetExamDate": {
@@ -3105,6 +3989,312 @@
           "challengeId"
         ]
       },
+      "CapabilityDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string"
+          },
+          "navigationLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "group",
+          "href",
+          "navigationLabel"
+        ]
+      },
+      "StaffRoleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "programScope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "selected"
+            ]
+          },
+          "programIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "retired"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "navigationOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "assignedUserCount": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "programScope",
+          "programIds",
+          "status",
+          "capabilities",
+          "navigationOrder",
+          "assignedUserCount",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateStaffRoleDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 250
+          },
+          "programScope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "selected"
+            ]
+          },
+          "programIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "programScope",
+          "programIds"
+        ]
+      },
+      "UpdateStaffRoleDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 250,
+            "nullable": true
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "users.view",
+                "users.manage_sessions",
+                "program_changes.view",
+                "program_changes.decide",
+                "courses.manage_programs",
+                "courses.manage_topics",
+                "content.view",
+                "content.manage",
+                "leaderboards.view",
+                "leaderboards.manage_schedule",
+                "exams.manage_classifications",
+                "exams.manage_mock_boards",
+                "payments.view_proofs",
+                "payments.review_proofs",
+                "support.view_threads",
+                "support.reply"
+              ]
+            }
+          },
+          "programScope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "selected"
+            ]
+          },
+          "programIds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "UpdateStaffRoleLayoutDto": {
+        "type": "object",
+        "properties": {
+          "navigationOrder": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "navigationOrder"
+        ]
+      },
+      "StaffRoleUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "staffRoleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "fullName",
+          "role",
+          "staffRoleIds"
+        ]
+      },
+      "SetStaffRoleAssignmentsDto": {
+        "type": "object",
+        "properties": {
+          "staffRoleIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "staffRoleIds"
+        ]
+      },
+      "StaffRoleAuditDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actorUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffRoleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "targetUserId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "action": {
+            "type": "string"
+          },
+          "beforeJson": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "afterJson": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "actorUserId",
+          "staffRoleId",
+          "targetUserId",
+          "action",
+          "beforeJson",
+          "afterJson",
+          "createdAt"
+        ]
+      },
       "UpdateUserProfileDto": {
         "type": "object",
         "properties": {
@@ -3217,6 +4407,381 @@
           "objectKey"
         ]
       },
+      "AdminReportVisibleSectionsDto": {
+        "type": "object",
+        "properties": {
+          "programs": {
+            "type": "boolean"
+          },
+          "exams": {
+            "type": "boolean"
+          },
+          "payments": {
+            "type": "boolean"
+          },
+          "users": {
+            "type": "boolean"
+          },
+          "support": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "programs",
+          "exams",
+          "payments",
+          "users",
+          "support"
+        ]
+      },
+      "AdminReportScopeDto": {
+        "type": "object",
+        "properties": {
+          "portalName": {
+            "type": "string"
+          },
+          "isFullAdmin": {
+            "type": "boolean"
+          },
+          "programScope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "selected"
+            ]
+          },
+          "programIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "visibleSections": {
+            "$ref": "#/components/schemas/AdminReportVisibleSectionsDto"
+          }
+        },
+        "required": [
+          "portalName",
+          "isFullAdmin",
+          "programScope",
+          "programIds",
+          "visibleSections"
+        ]
+      },
+      "AdminOverviewSummaryDto": {
+        "type": "object",
+        "properties": {
+          "totalReviewees": {
+            "type": "number"
+          },
+          "newRevieweesLast30Days": {
+            "type": "number"
+          },
+          "activeRevieweesLast7Days": {
+            "type": "number"
+          },
+          "activePrograms": {
+            "type": "number"
+          },
+          "totalPrograms": {
+            "type": "number"
+          },
+          "totalLessonsCompleted": {
+            "type": "number"
+          },
+          "totalExamAttemptsSubmitted": {
+            "type": "number"
+          },
+          "averageExamScorePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalRevenuePhp": {
+            "type": "number"
+          },
+          "activeSubscriptions": {
+            "type": "number"
+          },
+          "pendingPaymentProofs": {
+            "type": "number"
+          },
+          "pendingPaymentValuePhp": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "totalReviewees",
+          "newRevieweesLast30Days",
+          "activeRevieweesLast7Days",
+          "activePrograms",
+          "totalPrograms",
+          "totalLessonsCompleted",
+          "totalExamAttemptsSubmitted",
+          "averageExamScorePct",
+          "totalRevenuePhp",
+          "activeSubscriptions",
+          "pendingPaymentProofs",
+          "pendingPaymentValuePhp"
+        ]
+      },
+      "AdminProgramReportDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "enrolledReviewees": {
+            "type": "number"
+          },
+          "activeSubscribers": {
+            "type": "number"
+          },
+          "revenuePhp": {
+            "type": "number"
+          },
+          "subjectsCount": {
+            "type": "number"
+          },
+          "lessonsTotal": {
+            "type": "number"
+          },
+          "questionsTotal": {
+            "type": "number"
+          },
+          "flashcardsTotal": {
+            "type": "number"
+          },
+          "examsTotal": {
+            "type": "number"
+          },
+          "lessonCompletionsCount": {
+            "type": "number"
+          },
+          "avgLessonCompletionPct": {
+            "type": "number"
+          },
+          "flashcardReviewsCount": {
+            "type": "number"
+          },
+          "examAttemptsCount": {
+            "type": "number"
+          },
+          "averageExamScorePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "readinessIndexPct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "programId",
+          "code",
+          "name",
+          "isActive",
+          "enrolledReviewees",
+          "activeSubscribers",
+          "revenuePhp",
+          "subjectsCount",
+          "lessonsTotal",
+          "questionsTotal",
+          "flashcardsTotal",
+          "examsTotal",
+          "lessonCompletionsCount",
+          "avgLessonCompletionPct",
+          "flashcardReviewsCount",
+          "examAttemptsCount",
+          "averageExamScorePct",
+          "readinessIndexPct"
+        ]
+      },
+      "AdminMonthlyRevenueDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "label": {
+            "type": "string",
+            "example": "Dec"
+          },
+          "revenuePhp": {
+            "type": "number"
+          },
+          "subscriptionsCount": {
+            "type": "number"
+          },
+          "approvedProofsCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "month",
+          "label",
+          "revenuePhp",
+          "subscriptionsCount",
+          "approvedProofsCount"
+        ]
+      },
+      "AdminPaymentsReportDto": {
+        "type": "object",
+        "properties": {
+          "totalRevenuePhp": {
+            "type": "number"
+          },
+          "activeSubscriptions": {
+            "type": "number"
+          },
+          "approvedCount": {
+            "type": "number"
+          },
+          "approvedPhp": {
+            "type": "number"
+          },
+          "pendingCount": {
+            "type": "number"
+          },
+          "pendingPhp": {
+            "type": "number"
+          },
+          "rejectedCount": {
+            "type": "number"
+          },
+          "rejectedPhp": {
+            "type": "number"
+          },
+          "monthlyRevenue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminMonthlyRevenueDto"
+            }
+          }
+        },
+        "required": [
+          "totalRevenuePhp",
+          "activeSubscriptions",
+          "approvedCount",
+          "approvedPhp",
+          "pendingCount",
+          "pendingPhp",
+          "rejectedCount",
+          "rejectedPhp",
+          "monthlyRevenue"
+        ]
+      },
+      "AdminSupportReportDto": {
+        "type": "object",
+        "properties": {
+          "totalThreads": {
+            "type": "number"
+          },
+          "awaitingReplyCount": {
+            "type": "number"
+          },
+          "messagesLast7Days": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "totalThreads",
+          "awaitingReplyCount",
+          "messagesLast7Days"
+        ]
+      },
+      "AdminMonthlyActivityDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "label": {
+            "type": "string",
+            "example": "Dec"
+          },
+          "newReviewees": {
+            "type": "number"
+          },
+          "lessonCompletions": {
+            "type": "number"
+          },
+          "examAttempts": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "month",
+          "label",
+          "newReviewees",
+          "lessonCompletions",
+          "examAttempts"
+        ]
+      },
+      "AdminOverviewReportDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AdminReportScopeDto"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdminOverviewSummaryDto"
+          },
+          "programs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminProgramReportDto"
+            }
+          },
+          "payments": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminPaymentsReportDto"
+              }
+            ]
+          },
+          "support": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSupportReportDto"
+              }
+            ]
+          },
+          "activityTrend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminMonthlyActivityDto"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "scope",
+          "summary",
+          "programs",
+          "payments",
+          "support",
+          "activityTrend"
+        ]
+      },
       "AdminUserDto": {
         "type": "object",
         "properties": {
@@ -3234,7 +4799,11 @@
             "nullable": true
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "reviewee",
+              "admin"
+            ]
           },
           "allowMultipleSessions": {
             "type": "boolean"
@@ -3359,7 +4928,6 @@
             "type": "string",
             "enum": [
               "reviewee",
-              "instructor",
               "admin"
             ]
           }
@@ -3476,6 +5044,52 @@
         },
         "required": [
           "examType"
+        ]
+      },
+      "CreateAdminExamDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 3
+          },
+          "description": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 600
+          },
+          "examType": {
+            "type": "string",
+            "enum": [
+              "other",
+              "mock_board",
+              "evaluation"
+            ],
+            "default": "mock_board"
+          },
+          "isFreePreview": {
+            "type": "boolean",
+            "default": false
+          },
+          "isPublished": {
+            "type": "boolean",
+            "default": true
+          },
+          "questionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "durationMinutes"
         ]
       },
       "SubjectProgressDto": {
@@ -4041,8 +5655,21 @@
           "id": {
             "type": "string"
           },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "subjectCode": {
             "type": "string"
+          },
+          "sourceLessonId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "lessonTitle": {
+            "type": "string",
+            "nullable": true
           },
           "type": {
             "type": "string",
@@ -4054,6 +5681,16 @@
           "prompt": {
             "type": "string"
           },
+          "diagramSvg": {
+            "type": "string",
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "choices": {
             "type": "array",
             "items": {
@@ -4063,9 +5700,14 @@
         },
         "required": [
           "id",
+          "subjectId",
           "subjectCode",
+          "sourceLessonId",
+          "lessonTitle",
           "type",
           "prompt",
+          "diagramSvg",
+          "tags",
           "choices"
         ]
       },
@@ -4165,6 +5807,58 @@
         },
         "required": [
           "kind"
+        ]
+      },
+      "LessonFlashcardDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "front": {
+            "type": "string"
+          },
+          "back": {
+            "type": "string"
+          },
+          "isFreePreview": {
+            "type": "boolean"
+          },
+          "activated": {
+            "type": "boolean"
+          },
+          "sourceItemId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "subjectCode",
+          "front",
+          "back",
+          "isFreePreview",
+          "activated",
+          "sourceItemId"
+        ]
+      },
+      "ActivateLessonFlashcardsDto": {
+        "type": "object",
+        "properties": {
+          "flashcardIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "flashcardIds"
         ]
       },
       "CheckPracticeDto": {
@@ -4509,11 +6203,39 @@
         "type": "object",
         "properties": {
           "document": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
           "document"
+        ]
+      },
+      "EmbeddedLessonDocumentPreviewDto": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "questionCount": {
+            "type": "number"
+          },
+          "flashcardCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "document",
+          "warnings",
+          "questionCount",
+          "flashcardCount"
         ]
       },
       "EmbeddedLessonDocumentImportDto": {
@@ -4527,11 +6249,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "questionCount": {
+            "type": "number"
+          },
+          "flashcardCount": {
+            "type": "number"
           }
         },
         "required": [
           "objectKey",
-          "warnings"
+          "warnings",
+          "questionCount",
+          "flashcardCount"
         ]
       },
       "LessonMaterialUploadRequestDto": {
@@ -5088,6 +6818,10 @@
           "prompt": {
             "type": "string"
           },
+          "diagramSvg": {
+            "type": "string",
+            "nullable": true
+          },
           "choices": {
             "type": "array",
             "items": {
@@ -5112,6 +6846,7 @@
           "subjectCode",
           "type",
           "prompt",
+          "diagramSvg",
           "choices",
           "selectedAnswer",
           "isCorrect",
