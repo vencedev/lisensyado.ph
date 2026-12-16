@@ -10,7 +10,10 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { LessonMaterialDto } from '../content/content.dto.js';
+import {
+  DetailedSolutionDto,
+  LessonMaterialDto,
+} from '../content/content.dto.js';
 import { SubjectTreeDto } from '../courses/courses.dto.js';
 
 export class LessonDto {
@@ -34,6 +37,21 @@ export class LessonDto {
 
   @ApiProperty()
   isFreePreview!: boolean;
+
+  @ApiProperty()
+  estimatedMinutes!: number;
+
+  @ApiProperty({ default: 0 })
+  practiceAttemptsCount!: number;
+
+  @ApiProperty({ default: 0 })
+  practiceBestPercentage!: number;
+
+  @ApiProperty({ default: false })
+  practicePerfected!: boolean;
+
+  @ApiProperty({ default: 0 })
+  practiceQuestionCount!: number;
 
   @ApiProperty()
   locked!: boolean;
@@ -144,6 +162,9 @@ export class PracticeQuestionDto {
   @ApiProperty({ type: String, nullable: true })
   diagramSvg!: string | null;
 
+  @ApiProperty({ default: 'medium', enum: ['easy', 'medium', 'hard'] })
+  difficulty!: 'easy' | 'medium' | 'hard';
+
   @ApiProperty({ type: [String] })
   tags!: string[];
 
@@ -186,8 +207,14 @@ export class FlashcardDto {
   @ApiProperty()
   id!: string;
 
+  @ApiProperty({ format: 'uuid' })
+  subjectId!: string;
+
   @ApiProperty()
   subjectCode!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  sourceLessonId!: string | null;
 
   @ApiProperty()
   front!: string;
@@ -197,6 +224,54 @@ export class FlashcardDto {
 
   @ApiProperty({ type: String, nullable: true })
   lastRating!: string | null;
+}
+
+export class LearningTrailEntryDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  lessonId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  subjectCode!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lessonTitle!: string | null;
+
+  @ApiProperty({
+    enum: [
+      'lesson_opened',
+      'lesson_completed',
+      'practice_submitted',
+      'practice_perfected',
+    ],
+  })
+  eventType!:
+    | 'lesson_opened'
+    | 'lesson_completed'
+    | 'practice_submitted'
+    | 'practice_perfected';
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty()
+  isRead!: boolean;
+
+  @ApiProperty()
+  createdAt!: string;
+}
+
+export class LearningNotificationsDto {
+  @ApiProperty()
+  unreadCount!: number;
+
+  @ApiProperty({ type: [LearningTrailEntryDto] })
+  items!: LearningTrailEntryDto[];
 }
 
 export class LearningOverviewDto {
@@ -211,6 +286,12 @@ export class LearningOverviewDto {
 
   @ApiProperty({ type: [FlashcardDto] })
   flashcards!: FlashcardDto[];
+
+  @ApiProperty({ type: [LearningTrailEntryDto] })
+  recentTrail!: LearningTrailEntryDto[];
+
+  @ApiProperty({ default: 0 })
+  unreadNotificationsCount!: number;
 }
 
 export class CheckPracticeDto {
@@ -233,6 +314,26 @@ export class PracticeResultDto {
 
   @ApiProperty()
   explanation!: string;
+
+  @ApiPropertyOptional({ type: DetailedSolutionDto, nullable: true })
+  detailedSolution?: DetailedSolutionDto | null;
+}
+
+export class QuestionSolutionDto {
+  @ApiProperty({ format: 'uuid' })
+  questionId!: string;
+
+  @ApiProperty()
+  correctAnswer!: string;
+
+  @ApiProperty()
+  explanation!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  diagramSvg!: string | null;
+
+  @ApiProperty({ type: DetailedSolutionDto, nullable: true })
+  detailedSolution!: DetailedSolutionDto | null;
 }
 
 export class ReviewFlashcardDto {
@@ -258,4 +359,115 @@ export class StreakDto {
 
   @ApiProperty()
   checkedInToday!: boolean;
+}
+
+export class LessonPracticeQuestionDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  type!: string;
+
+  @ApiProperty({ enum: ['easy', 'medium', 'hard'] })
+  difficulty!: 'easy' | 'medium' | 'hard';
+
+  @ApiProperty()
+  prompt!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  diagramSvg!: string | null;
+
+  @ApiProperty({ type: [String] })
+  choices!: string[];
+}
+
+export class LessonPracticeProgressDto {
+  @ApiProperty()
+  attemptsCount!: number;
+
+  @ApiProperty()
+  bestScore!: number;
+
+  @ApiProperty()
+  totalQuestions!: number;
+
+  @ApiProperty()
+  bestPercentage!: number;
+
+  @ApiProperty()
+  perfected!: boolean;
+}
+
+export class LessonPracticeSetDto {
+  @ApiProperty({ format: 'uuid' })
+  lessonId!: string;
+
+  @ApiProperty()
+  lessonTitle!: string;
+
+  @ApiProperty()
+  subjectCode!: string;
+
+  @ApiProperty({ type: [LessonPracticeQuestionDto] })
+  questions!: LessonPracticeQuestionDto[];
+
+  @ApiProperty({ type: LessonPracticeProgressDto })
+  progress!: LessonPracticeProgressDto;
+}
+
+export class LessonPracticeAnswerDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  questionId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  answer!: string;
+}
+
+export class SubmitLessonPracticeDto {
+  @ApiProperty({ type: [LessonPracticeAnswerDto] })
+  @IsArray()
+  answers!: LessonPracticeAnswerDto[];
+}
+
+export class LessonPracticeItemResultDto {
+  @ApiProperty({ format: 'uuid' })
+  questionId!: string;
+
+  @ApiProperty({ enum: ['easy', 'medium', 'hard'] })
+  difficulty!: 'easy' | 'medium' | 'hard';
+
+  @ApiProperty()
+  correct!: boolean;
+
+  @ApiProperty()
+  correctAnswer!: string;
+
+  @ApiProperty()
+  explanation!: string;
+
+  @ApiProperty({ type: DetailedSolutionDto, nullable: true })
+  detailedSolution!: DetailedSolutionDto | null;
+}
+
+export class LessonPracticeSubmitResultDto {
+  @ApiProperty()
+  score!: number;
+
+  @ApiProperty()
+  totalQuestions!: number;
+
+  @ApiProperty()
+  percentage!: number;
+
+  @ApiProperty()
+  perfected!: boolean;
+
+  @ApiProperty({ type: LessonPracticeProgressDto })
+  progress!: LessonPracticeProgressDto;
+
+  @ApiProperty({ type: [LessonPracticeItemResultDto] })
+  results!: LessonPracticeItemResultDto[];
 }

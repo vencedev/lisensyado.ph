@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -80,6 +81,11 @@ export class UpdateSubjectDto {
   @IsString()
   @MaxLength(2000)
   description!: string;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID()
+  parentId?: string | null;
 }
 
 export class ProgramDto {
@@ -94,6 +100,15 @@ export class ProgramDto {
 
   @ApiProperty()
   description!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  examGuidelines!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  examCoverage!: string | null;
+
+  @ApiProperty({ type: 'object', additionalProperties: true, nullable: true })
+  examProgram!: Record<string, unknown> | null;
 
   @ApiProperty({ type: [SubjectDto] })
   subjects!: SubjectDto[];
@@ -118,6 +133,38 @@ export class CreateProgramDto {
   @MinLength(2)
   @MaxLength(2000)
   description!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 8000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8000)
+  examGuidelines?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 8000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8000)
+  examCoverage?: string | null;
+}
+
+export class UpdateProgramExamInfoDto {
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 8000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8000)
+  examGuidelines?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 8000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8000)
+  examCoverage?: string | null;
+}
+
+export class ImportProgramExamJsonDto {
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  @IsObject()
+  document!: Record<string, unknown>;
 }
 
 export class RegisterProgramDto {

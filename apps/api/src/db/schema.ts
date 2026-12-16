@@ -226,6 +226,9 @@ export const programs = pgTable('programs', {
   code: text('code').notNull().unique(),
   name: text('name').notNull(),
   description: text('description').notNull(),
+  examGuidelines: text('exam_guidelines'),
+  examCoverage: text('exam_coverage'),
+  examProgramJson: text('exam_program_json'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true })
     .defaultNow()
@@ -372,6 +375,7 @@ export const lessons = pgTable('lessons', {
   bodyMarkdown: text('body_markdown').notNull(),
   documentObjectKey: text('document_object_key'),
   isFreePreview: boolean('is_free_preview').notNull().default(false),
+  estimatedMinutes: integer('estimated_minutes').notNull().default(20),
   sortOrder: integer('sort_order').notNull().default(0),
 });
 
@@ -444,9 +448,11 @@ export const questions = pgTable(
     prompt: text('prompt').notNull(),
     diagramSvg: text('diagram_svg'),
     tagsJson: text('tags_json'),
+    difficulty: text('difficulty').notNull().default('medium'), // 'easy' | 'medium' | 'hard'
     choicesJson: text('choices_json'), // JSON string[] for mcq
     answerKey: text('answer_key').notNull(),
     explanation: text('explanation').notNull(),
+    detailedSolutionJson: text('detailed_solution_json'),
     isFreePreview: boolean('is_free_preview').notNull().default(false),
     version: integer('version').notNull().default(1),
     sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
@@ -529,6 +535,55 @@ export const lessonCompletions = pgTable(
     ),
   ],
 );
+
+export const lessonPracticeProgress = pgTable(
+  'lesson_practice_progress',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    attemptsCount: integer('attempts_count').notNull().default(0),
+    bestScore: integer('best_score').notNull().default(0),
+    totalQuestions: integer('total_questions').notNull().default(0),
+    bestPercentage: integer('best_percentage').notNull().default(0),
+    perfected: boolean('perfected').notNull().default(false),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('lesson_practice_progress_user_lesson_idx').on(
+      table.userId,
+      table.lessonId,
+    ),
+  ],
+);
+
+export const learningTrailEvents = pgTable('learning_trail_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  programId: uuid('program_id')
+    .notNull()
+    .references(() => programs.id, { onDelete: 'cascade' }),
+  lessonId: uuid('lesson_id').references(() => lessons.id, {
+    onDelete: 'cascade',
+  }),
+  subjectCode: text('subject_code'),
+  lessonTitle: text('lesson_title'),
+  eventType: text('event_type').notNull(), // 'lesson_opened' | 'lesson_completed' | 'practice_submitted' | 'practice_perfected'
+  title: text('title').notNull(),
+  message: text('message').notNull(),
+  isRead: boolean('is_read').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
 
 export const flashcardReviews = pgTable(
   'flashcard_reviews',
@@ -635,6 +690,8 @@ export const examAttemptItems = pgTable(
     diagramSvgSnapshot: text('diagram_svg_snapshot'),
     choicesSnapshotJson: text('choices_snapshot_json'),
     answerKeySnapshot: text('answer_key_snapshot').notNull(),
+    explanationSnapshot: text('explanation_snapshot'),
+    detailedSolutionSnapshotJson: text('detailed_solution_snapshot_json'),
     sortOrder: integer('sort_order').notNull(),
     selectedAnswer: text('selected_answer'),
     isCorrect: boolean('is_correct'),
@@ -745,6 +802,90 @@ export const studyCheckins = pgTable(
     uniqueIndex('study_checkins_user_date_idx').on(
       table.userId,
       table.checkinDate,
+    ),
+  ],
+);
+
+export const studySubjectTargets = pgTable(
+  'study_subject_targets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    subjectCode: text('subject_code').notNull(),
+    weeklyTargetMinutes: integer('weekly_target_minutes').notNull().default(180),
+    targetMasteryPct: integer('target_mastery_pct').notNull().default(80),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('study_subject_targets_user_program_subject_idx').on(
+      table.userId,
+      table.programId,
+      table.subjectCode,
+    ),
+  ],
+);
+
+export const studyPlanItems = pgTable(
+  'study_plan_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    subjectCode: text('subject_code').notNull(),
+    title: text('title').notNull(),
+    itemType: text('item_type').notNull().default('lesson'), // 'lesson' | 'practice' | 'flashcards' | 'mock_exam'
+    scheduledDate: text('scheduled_date').notNull(), // YYYY-MM-DD (UTC+8)
+    targetMinutes: integer('target_minutes').notNull().default(45),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    isAutoGenerated: boolean('is_auto_generated').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('study_plan_items_user_program_date_idx').on(
+      table.userId,
+      table.programId,
+      table.scheduledDate,
+    ),
+  ],
+);
+
+export const studySessions = pgTable(
+  'study_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    subjectCode: text('subject_code').notNull(),
+    activityType: text('activity_type').notNull().default('lesson'), // 'lesson' | 'practice' | 'flashcards' | 'mock_exam'
+    durationMinutes: integer('duration_minutes').notNull(),
+    notes: text('notes'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('study_sessions_user_program_completed_idx').on(
+      table.userId,
+      table.programId,
+      table.completedAt,
     ),
   ],
 );

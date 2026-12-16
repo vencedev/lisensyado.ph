@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { CalendarLeaf } from "@/components/dashboard/CalendarLeaf";
 import { DailyStreakCard } from "@/components/dashboard/DailyStreakCard";
+import { PrayerOfTheDayModal } from "@/components/dashboard/PrayerOfTheDayModal";
 import { QuestionOfTheDayCard } from "@/components/dashboard/QuestionOfTheDayCard";
 import { StudyBentoGrid } from "@/components/dashboard/StudyBentoGrid";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
@@ -276,25 +277,50 @@ export default function Home() {
   const lessons = overview?.lessons ?? [];
   const completedLessons = lessons.filter((l) => l.completed).length;
   const totalLessons = lessons.length;
+  const perfectedPracticeCount = lessons.filter((l) => l.practicePerfected).length;
+  const remainingMinutes = lessons
+    .filter((l) => !l.completed)
+    .reduce((sum, l) => sum + (l.estimatedMinutes ?? 20), 0);
 
-  const subjectMap = new Map<string, { done: number; total: number }>();
+  const lessonMastery = (l: (typeof lessons)[number]) =>
+    Math.round(((l.completed ? 100 : 0) + (l.practiceBestPercentage ?? 0)) / 2);
+
+  const masteryPct =
+    totalLessons > 0
+      ? Math.round(
+          lessons.reduce((sum, l) => sum + lessonMastery(l), 0) / totalLessons,
+        )
+      : 0;
+
+  const subjectMap = new Map<string, { sum: number; total: number }>();
   for (const l of lessons) {
-    const prev = subjectMap.get(l.subjectCode) ?? { done: 0, total: 0 };
+    const prev = subjectMap.get(l.subjectCode) ?? { sum: 0, total: 0 };
     subjectMap.set(l.subjectCode, {
-      done: prev.done + (l.completed ? 1 : 0),
+      sum: prev.sum + lessonMastery(l),
       total: prev.total + 1,
     });
   }
   const subjectStats = Array.from(subjectMap.entries()).map(([code, c]) => ({
     code,
-    pct: c.total > 0 ? Math.round((c.done / c.total) * 100) : 0,
+    pct: c.total > 0 ? Math.round(c.sum / c.total) : 0,
   }));
 
   const activeSubs = subscriptions.filter((s) => s.status === "active");
-  const qotd = overview?.practiceQuestions[0];
+  const practiceQuestions = overview?.practiceQuestions ?? [];
+  const now = new Date();
+  const dayOfYear = Math.floor(
+    (Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) -
+      Date.UTC(now.getUTCFullYear(), 0, 0)) /
+      86_400_000,
+  );
+  const qotd =
+    practiceQuestions.length > 0
+      ? practiceQuestions[dayOfYear % practiceQuestions.length]
+      : undefined;
 
   return (
     <WorkspaceShell title="Overview">
+      <PrayerOfTheDayModal userId={user.id} theme={theme} />
       <div ref={containerRef}>
         {/* Top Row: RoadmapCountdownCard + DailyStreakCard */}
         <section className="dash-reveal w-full grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-5 items-stretch">
@@ -410,6 +436,10 @@ export default function Home() {
           programCode={primaryProgram.code}
           completedLessons={completedLessons}
           totalLessons={totalLessons}
+          perfectedPracticeCount={perfectedPracticeCount}
+          masteryPct={masteryPct}
+          remainingMinutes={remainingMinutes}
+          recentTrail={overview?.recentTrail ?? []}
           subjectStats={subjectStats}
           practiceCount={overview?.practiceQuestions.length ?? 0}
           flashcardCount={overview?.flashcards.length ?? 0}

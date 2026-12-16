@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MathText } from "@/components/content/MathText";
+import { ExamRequirementsCard } from "@/components/exams/ExamRequirementsCard";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
@@ -11,6 +12,16 @@ import { api } from "@/lib/api";
 export default function MockExamsPage() {
   const router = useRouter();
   const { programId, isLoading: progLoading } = usePrimaryProgram();
+
+  const { data: programs = [] } = useQuery({
+    queryKey: ["programs"],
+    queryFn: async () => {
+      const res = await api.GET("/programs");
+      if (res.error) return [];
+      return res.data ?? [];
+    },
+  });
+  const activeProgram = programs.find((p) => p.id === programId) ?? null;
 
   const { data: examsData, isLoading } = useQuery({
     queryKey: ["exams", "program", programId],
@@ -41,6 +52,14 @@ export default function MockExamsPage() {
     <WorkspaceShell title="Mock Exams">
       <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-6">
         <h2 className="text-xl font-bold text-ink">Formal Mock Exams</h2>
+
+        {activeProgram && (
+          <ExamRequirementsCard
+            examGuidelines={activeProgram.examGuidelines}
+            examCoverage={activeProgram.examCoverage}
+            examProgram={activeProgram.examProgram}
+          />
+        )}
 
         {(progLoading || isLoading) && (
           <p className="text-sm text-ink-secondary">Loading exams...</p>

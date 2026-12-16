@@ -13,7 +13,7 @@ export default function OnboardingPage() {
   const queryClient = useQueryClient();
   const theme = THEMES.light;
 
-  const [selectedProgramIds, setSelectedProgramIds] = useState<string[]>([]);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
   const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
   const [error, setError] = useState<string | null>(null);
 
@@ -52,11 +52,11 @@ export default function OnboardingPage() {
 
   const submitMutation = useMutation({
     mutationFn: async () => {
-      if (selectedProgramIds.length === 0) {
-        throw new Error("Please select at least one program");
+      if (!selectedProgramId) {
+        throw new Error("Please select a program");
       }
       const res = await api.POST("/programs/onboarding", {
-        body: { programIds: selectedProgramIds, targetExamDate },
+        body: { programIds: [selectedProgramId], targetExamDate },
       });
       if (res.error) throw new Error("Failed to save program registration");
     },
@@ -71,12 +71,6 @@ export default function OnboardingPage() {
       setError(err instanceof Error ? err.message : "Failed to save setup");
     },
   });
-
-  function toggleProgram(id: string) {
-    setSelectedProgramIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -125,7 +119,7 @@ export default function OnboardingPage() {
               Complete Your Registration
             </h1>
             <p className="text-xs text-ink-secondary">
-              Choose your licensure program(s) and target exam schedule.
+              Choose your licensure program and target exam schedule.
             </p>
           </div>
         </div>
@@ -141,8 +135,8 @@ export default function OnboardingPage() {
 
         <form onSubmit={onSubmit} className="space-y-5">
           <OnboardingSelector
-            selectedProgramIds={selectedProgramIds}
-            onToggleProgram={toggleProgram}
+            selectedProgramId={selectedProgramId}
+            onSelectProgram={setSelectedProgramId}
             targetExamDate={targetExamDate}
             onChangeExamDate={setTargetExamDate}
           />

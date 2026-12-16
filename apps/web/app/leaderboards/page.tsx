@@ -1,26 +1,36 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import Link from "next/link";
+import { useState } from "react";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
+import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
 type LeaderboardEntry = components["schemas"]["LeaderboardEntryDto"];
-type BoardKey = "averageExamScore" | "readiness" | "examActivity";
+type BoardKey = "xp" | "averageExamScore" | "readiness" | "examActivity";
+type PeriodKey = "season" | "weekly" | "monthly";
+type ScopeKey = "program" | "global";
 
 const BOARDS: Array<{ key: BoardKey; label: string }> = [
+  { key: "xp", label: "XP Rankings" },
   { key: "averageExamScore", label: "Average Score" },
   { key: "readiness", label: "Readiness" },
   { key: "examActivity", label: "Exam Activity" },
 ];
 
+const PERIODS: Array<{ key: PeriodKey; label: string }> = [
+  { key: "season", label: "Full Season" },
+  { key: "monthly", label: "Monthly" },
+  { key: "weekly", label: "Weekly" },
+];
+
 function formatMetric(board: BoardKey, value: number): string {
-  return board === "examActivity"
-    ? `${value} completed`
-    : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)}%`;
+  if (board === "xp") return `${value.toLocaleString("en-PH")} XP`;
+  if (board === "examActivity") return `${value} completed`;
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)}%`;
 }
 
 function LeaderboardRows({
@@ -33,11 +43,11 @@ function LeaderboardRows({
   if (entries.length === 0) {
     return (
       <p className="rounded-2xl bg-canvas p-5 text-sm text-ink-secondary">
-        {board === "averageExamScore"
-          ? "No eligible completed exam attempts have been recorded this season."
+        {board === "xp"
+          ? "Complete lessons, review flashcards, check in daily, or submit eligible exams to earn XP."
           : board === "readiness"
-            ? "Complete lessons, review flashcards, or submit an eligible exam to build your season readiness."
-            : "No eligible completed exam attempts have been recorded this season."}
+            ? "Complete lessons, review flashcards, or submit an eligible exam to build your readiness."
+            : "No eligible completed exam attempts have been recorded for this filter."}
       </p>
     );
   }
@@ -70,7 +80,7 @@ function LeaderboardRows({
               </span>
             )}
           </span>
-          <span className="text-right text-sm font-bold text-ink">
+          <span className="text-right text-sm font-bold text-ink tabular-nums">
             {formatMetric(board, entry.value)}
           </span>
         </li>
@@ -80,212 +90,288 @@ function LeaderboardRows({
 }
 
 export default function LeaderboardsPage() {
-  const [selectedBoard, setSelectedBoard] =
-    useState<BoardKey>("averageExamScore");
+  const [selectedBoard, setSelectedBoard] = useState<BoardKey>("xp");
+  const [period, setPeriod] = useState<PeriodKey>("season");
+  const [scope, setScope] = useState<ScopeKey>("program");
+  const [subjectCode, setSubjectCode] = useState<string>("");
 
-  const registrations = useQuery({
-    queryKey: ["programs", "registrations"],
-    queryFn: async () => {
-      const res = await api.GET("/programs/registrations");
-      if (res.error) throw new Error("Unable to load your Programs");
-      return res.data ?? [];
-    },
-  });
-  const primaryProgram = registrations.data?.[0] ?? null;
-  const programId = primaryProgram?.programId ?? "";
+  const { primaryProgram, programId, isLoading: progLoading } =
+    usePrimaryProgram();
+
   const leaderboards = useQuery({
-    queryKey: ["leaderboards", programId],
+    queryKey: ["leaderboards", programId, period, scope, subjectCode],
     enabled: Boolean(programId),
     queryFn: async () => {
       const res = await api.GET(
         "/progress/programs/{programId}/leaderboards/current",
-        { params: { path: { programId } } },
+        {
+          params: {
+            path: { programId },
+            query: {
+              period,
+              scope,
+              ...(subjectCode ? { subjectCode } : {}),
+            },
+          },
+        },
       );
       if (res.error) throw new Error("Unable to load the leaderboard");
       return res.data;
     },
   });
 
-  const selectedBoardInfo = BOARDS.find(
-    (board) => board.key === selectedBoard,
-  )!;
-  const entries = leaderboards.data?.[selectedBoard] ?? [];
+  const data = leaderboards.data;
+  const entries = data?.[selectedBoard] ?? [];
+  const personal = data?.personalSummary ?? null;
 
   return (
-    <WorkspaceShell title="Program Leaderboards">
+    <WorkspaceShell title="Leaderboards">
       <div className="space-y-5">
-        <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7">
+        <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7 space-y-4">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">
-                Your Program, your season
+                {scope === "global"
+                  ? "Global Rankings"
+                  : "Program Competition"}
               </p>
-              <h1 className="mt-2 font-display text-2xl font-extrabold text-ink">
+              <h1 className="mt-1.5 font-display text-2xl font-extrabold text-ink">
                 Leaderboards
               </h1>
               <p className="mt-1 max-w-xl text-sm text-ink-secondary">
-                Compare your season progress with Reviewees registered in the
-                same Program.
+                Track weekly, monthly, and season rankings across XP, exam
+                scores, and subject mastery.
               </p>
               {primaryProgram && (
-                <p className="mt-2 text-xs font-semibold text-ink-secondary">
+                <p className="mt-1.5 text-xs font-semibold text-ink-secondary">
                   {primaryProgram.code} · {primaryProgram.name}
                 </p>
               )}
             </div>
+
+            <div className="flex flex-wrap gap-2">
+              <div
+                role="group"
+                aria-label="Ranking scope"
+                className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold"
+              >
+                {(
+                  [
+                    ["program", "Program"],
+                    ["global", "Global"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setScope(key)}
+                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                      scope === key
+                        ? "bg-accent text-white"
+                        : "text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Competition period"
+                className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold"
+              >
+                {PERIODS.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setPeriod(p.key)}
+                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                      period === p.key
+                        ? "bg-accent text-white"
+                        : "text-ink-secondary hover:text-ink"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          {leaderboards.data?.currentSeason && (
-            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-canvas px-4 py-3 text-xs text-ink-secondary">
+
+          {data?.subjects && data.subjects.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-semibold text-ink-muted">
+                Subject:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubjectCode("")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  subjectCode === ""
+                    ? "bg-accent text-white"
+                    : "border border-[var(--border-subtle)] bg-canvas text-ink-secondary"
+                }`}
+              >
+                All Subjects
+              </button>
+              {data.subjects.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setSubjectCode(code)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                    subjectCode === code
+                      ? "bg-accent text-white"
+                      : "border border-[var(--border-subtle)] bg-canvas text-ink-secondary"
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {data?.currentSeason && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-canvas px-4 py-2.5 text-xs text-ink-secondary">
               <span>
                 Board exam:{" "}
-                <time dateTime={leaderboards.data.currentSeason.boardExamDate}>
+                <time dateTime={data.currentSeason.boardExamDate}>
                   {new Date(
-                    `${leaderboards.data.currentSeason.boardExamDate}T12:00:00`,
+                    `${data.currentSeason.boardExamDate}T12:00:00`,
                   ).toLocaleDateString()}
                 </time>
               </span>
+              {personal && (
+                <span>
+                  Participants: <strong>{personal.totalParticipants}</strong>
+                </span>
+              )}
             </div>
           )}
         </section>
 
-        {registrations.isLoading ? (
-          <div
-            aria-label="Loading Programs"
-            className="h-40 animate-pulse rounded-3xl bg-surface motion-reduce:animate-none"
-          />
-        ) : registrations.isError ? (
-          <section className="rounded-3xl border border-red-300 bg-surface p-5 text-sm text-red-700">
-            <p role="alert">Your registered Programs could not be loaded.</p>
-            <button
-              type="button"
-              onClick={() => void registrations.refetch()}
-              className="mt-3 rounded-xl border border-current px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              Try again
-            </button>
+        {personal && (
+          <section
+            aria-label="Your standing and progress"
+            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          >
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Your XP Rank
+              </p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-ink tabular-nums">
+                {personal.xpRank ? `#${personal.xpRank}` : "—"}
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {personal.xpValue.toLocaleString("en-PH")} XP earned
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Exam Score Rank
+              </p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-ink tabular-nums">
+                {personal.averageScoreRank
+                  ? `#${personal.averageScoreRank}`
+                  : "—"}
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {personal.averageScoreValue !== null
+                  ? `${personal.averageScoreValue}% avg`
+                  : "No eligible exams yet"}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Readiness Rank
+              </p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-ink tabular-nums">
+                {personal.readinessRank ? `#${personal.readinessRank}` : "—"}
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {personal.readinessValue}% overall readiness
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Exam Activity
+              </p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-ink tabular-nums">
+                {personal.examActivityRank
+                  ? `#${personal.examActivityRank}`
+                  : "—"}
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {personal.examActivityValue} completed attempt
+                {personal.examActivityValue === 1 ? "" : "s"}
+              </p>
+            </div>
           </section>
-        ) : registrations.data?.length === 0 ? (
+        )}
+
+        {progLoading || leaderboards.isLoading ? (
+          <div className="h-40 animate-pulse rounded-3xl bg-surface" />
+        ) : !programId ? (
           <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 text-sm text-ink-secondary">
             <p>You need to register for a Program before viewing its board.</p>
             <Link
               href="/onboarding"
-              className="mt-3 inline-flex rounded-xl bg-accent px-4 py-2 font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="mt-3 inline-flex rounded-xl bg-accent px-4 py-2 font-semibold text-white"
             >
               Choose a Program
             </Link>
           </section>
         ) : (
-          <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7">
-            {leaderboards.isLoading ? (
-              <div
-                aria-label="Loading leaderboard"
-                className="h-64 animate-pulse rounded-2xl bg-canvas motion-reduce:animate-none"
-              />
-            ) : leaderboards.isError ? (
-              <div className="text-sm text-red-700">
-                <p role="alert">
-                  The leaderboard could not be loaded. You may no longer be
-                  registered in this Program.
-                </p>
+          <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-7 space-y-5">
+            <div
+              role="tablist"
+              aria-label="Leaderboard categories"
+              className="flex flex-wrap gap-2"
+            >
+              {BOARDS.map((board) => (
                 <button
+                  key={board.key}
                   type="button"
-                  onClick={() => void leaderboards.refetch()}
-                  className="mt-3 rounded-xl border border-current px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+                  role="tab"
+                  aria-selected={selectedBoard === board.key}
+                  onClick={() => setSelectedBoard(board.key)}
+                  className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer ${
+                    selectedBoard === board.key
+                      ? "bg-accent text-white"
+                      : "border border-[var(--border-subtle)] bg-canvas text-ink-secondary hover:text-ink"
+                  }`}
                 >
-                  Try again
+                  {board.label}
                 </button>
-              </div>
-            ) : (
-              <>
-                <div
-                  role="tablist"
-                  aria-label="Leaderboard metric"
-                  className="flex flex-wrap gap-2"
-                >
-                  {BOARDS.map((board) => (
-                    <button
-                      key={board.key}
-                      id={`tab-${board.key}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={selectedBoard === board.key}
-                      aria-controls="leaderboard-panel"
-                      onClick={() => setSelectedBoard(board.key)}
-                      onKeyDown={(event) => {
-                        const currentIndex = BOARDS.findIndex(
-                          (item) => item.key === selectedBoard,
-                        );
-                        const nextIndex =
-                          event.key === "ArrowRight"
-                            ? (currentIndex + 1) % BOARDS.length
-                            : event.key === "ArrowLeft"
-                              ? (currentIndex - 1 + BOARDS.length) %
-                                BOARDS.length
-                              : event.key === "Home"
-                                ? 0
-                                : event.key === "End"
-                                  ? BOARDS.length - 1
-                                  : -1;
-                        if (nextIndex >= 0) {
-                          event.preventDefault();
-                          const nextBoard = BOARDS[nextIndex];
-                          setSelectedBoard(nextBoard.key);
-                          document
-                            .getElementById(`tab-${nextBoard.key}`)
-                            ?.focus();
-                        }
-                      }}
-                      className={`rounded-xl px-4 py-2.5 text-sm font-bold motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                        selectedBoard === board.key
-                          ? "bg-accent text-white"
-                          : "bg-canvas text-ink-secondary hover:text-ink"
-                      }`}
-                    >
-                      {board.label}
-                    </button>
-                  ))}
-                </div>
+              ))}
+            </div>
 
-                <div
-                  id="leaderboard-panel"
-                  role="tabpanel"
-                  aria-labelledby={`tab-${selectedBoard}`}
-                  tabIndex={0}
-                  className="mt-5"
-                >
-                  {leaderboards.data?.currentSeason ? (
-                    <>
-                      <div className="mb-4">
-                        <h2 className="text-lg font-bold text-ink">
-                          {selectedBoardInfo.label}
-                        </h2>
-                        <p className="text-xs text-ink-secondary">
-                          {selectedBoard === "averageExamScore"
-                            ? "Average percentage across submitted Mock Board and Evaluation attempts this season."
-                            : selectedBoard === "readiness"
-                              ? "Season-only lessons, flashcard reviews, and eligible exam scores."
-                              : "Submitted Mock Board and Evaluation attempts this season."}
-                        </p>
-                      </div>
-                      <LeaderboardRows
-                        entries={entries}
-                        board={selectedBoard}
-                      />
-                    </>
-                  ) : (
-                    <div className="rounded-2xl bg-canvas p-5">
-                      <h2 className="font-bold text-ink">
-                        No active exam season
-                      </h2>
-                      <p className="mt-1 text-sm text-ink-secondary">
-                        An Admin needs to schedule a board exam for this Program
-                        before seasonal rankings can appear.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
+            <LeaderboardRows entries={entries} board={selectedBoard} />
+          </section>
+        )}
+
+        {data?.fairPlayRules && data.fairPlayRules.length > 0 && (
+          <section
+            aria-label="Fair play and anti-cheating rules"
+            className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-ink">
+                Anti-Cheating &amp; Fair-Scoring Rules
+              </h2>
+              {personal && personal.flaggedAttemptsExcluded > 0 && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                  {personal.flaggedAttemptsExcluded} invalid attempt
+                  {personal.flaggedAttemptsExcluded === 1 ? "" : "s"} filtered
+                </span>
+              )}
+            </div>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-ink-secondary">
+              {data.fairPlayRules.map((rule, idx) => (
+                <li key={idx}>{rule}</li>
+              ))}
+            </ul>
           </section>
         )}
       </div>

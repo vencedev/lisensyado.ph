@@ -194,6 +194,37 @@ export function computeProgramProgress(input: {
   };
 }
 
+const FAIR_PLAY_RULES = [
+  'Only submitted Mock Board and Evaluation exam attempts count toward exam rankings.',
+  'Multi-question exam attempts submitted in under 10 seconds are excluded by anti-cheating checks.',
+  'Exam XP is deduplicated per exam (best score counts) so repeating the same exam cannot farm XP.',
+  'All XP, scores, and readiness metrics are computed server-side from verified database records.',
+];
+
+function computeCompetitionWindowStart(
+  period: 'season' | 'weekly' | 'monthly',
+  seasonStartsAt: Date,
+  now = new Date(),
+): Date {
+  if (period === 'season') return seasonStartsAt;
+  const manilaMs = now.getTime() + 8 * 60 * 60 * 1000;
+  const manilaDate = new Date(manilaMs);
+  if (period === 'monthly') {
+    return new Date(
+      Date.UTC(manilaDate.getUTCFullYear(), manilaDate.getUTCMonth(), 1) -
+        8 * 60 * 60 * 1000,
+    );
+  }
+  return new Date(
+    Date.UTC(
+      manilaDate.getUTCFullYear(),
+      manilaDate.getUTCMonth(),
+      manilaDate.getUTCDate() - 6,
+    ) -
+      8 * 60 * 60 * 1000,
+  );
+}
+
 @Injectable()
 export class ProgressService {
   constructor(
@@ -370,57 +401,126 @@ export class ProgressService {
   async getProgramLeaderboards(
     userId: string,
     programId: string,
+    options?: {
+      period?: 'season' | 'weekly' | 'monthly';
+      subjectCode?: string;
+      scope?: 'program' | 'global';
+    },
   ): Promise<ProgramLeaderboardsDto> {
+    const period = options?.period ?? 'season';
+    const scope = options?.scope ?? 'program';
+    const subjectCode = options?.subjectCode?.trim() || undefined;
+
     const program = await this.requireActiveProgram(programId);
     if (!(await this.coursesService.isRegistered(userId, programId))) {
       throw new ForbiddenException('Program registration required');
     }
+
+    const topicTree =
+      typeof this.coursesService.listProgramTopicTree === 'function'
+        ? await this.coursesService.listProgramTopicTree(programId)
+        : [];
+    const subjectsList = Array.from(
+      new Set(
+        topicTree
+          .flatMap((t) => [t, ...(t.children ?? [])])
+          .map((t) => t.code),
+      ),
+    );
+
     const season = await this.findCurrentSeason(programId);
-    if (!season) {
+    if (!season && period === 'season') {
       return {
         programId,
         programCode: program.code,
         programName: program.name,
+        period,
+        scope,
+        subjectCode: subjectCode ?? null,
+        subjects: subjectsList,
         currentSeason: null,
+        personalSummary: null,
+        fairPlayRules: FAIR_PLAY_RULES,
+        xp: [],
         averageExamScore: [],
         readiness: [],
         examActivity: [],
       };
     }
 
-    const registeredUserIds =
-      await this.coursesService.listRegisteredUserIds(programId);
-    const [profiles, activity, examStats] = await Promise.all([
-      this.usersService.listLeaderboardProfiles(registeredUserIds),
+    const since = computeCompetitionWindowStart(
+      period,
+      season?.startsAt ?? new Date(Date.now() - 30 * 86_400_000),
+    );
+
+    const participantIds =
+      scope === 'global' &&
+      typeof this.usersService.listAllActiveRevieweeIds === 'function'
+        ? await this.usersService.listAllActiveRevieweeIds()
+        : await this.coursesService.listRegisteredUserIds(programId);
+
+    const hasNewExamStats =
+      typeof this.examinationsService.getLeaderboardExamStats === 'function';
+
+    const [profiles, activity, examStatsResult] = await Promise.all([
+      this.usersService.listLeaderboardProfiles(participantIds),
       this.learningService.getProgramSeasonActivity(
         programId,
-        registeredUserIds,
-        season.startsAt,
+        participantIds,
+        since,
+        { subjectCode, globalScope: scope === 'global' },
       ),
-      this.examinationsService.getProgramSeasonExamStats(
-        programId,
-        registeredUserIds,
-        season.startsAt,
-      ),
+      hasNewExamStats
+        ? this.examinationsService.getLeaderboardExamStats(
+            programId,
+            participantIds,
+            since,
+            { subjectCode, globalScope: scope === 'global' },
+          )
+        : this.examinationsService
+            .getProgramSeasonExamStats(programId, participantIds, since)
+            .then((rows) => ({
+              users: rows.map((r) => ({
+                ...r,
+                uniqueExamsCompleted: r.completedAttempts,
+                bestExamCorrectAnswers: 0,
+              })),
+              flaggedAttemptsExcluded: 0,
+            })),
     ]);
 
     const activityByUser = new Map(
       activity.users.map((row) => [row.userId, row]),
     );
-    const examsByUser = new Map(examStats.map((row) => [row.userId, row]));
+    const examsByUser = new Map(
+      examStatsResult.users.map((row) => [row.userId, row]),
+    );
+
     const candidates = profiles.map((profile) => {
       const userActivity = activityByUser.get(profile.id);
       const userExams = examsByUser.get(profile.id);
       const lessonsCompleted = userActivity?.lessonsCompleted ?? 0;
       const flashcardsReviewed = userActivity?.flashcardsReviewed ?? 0;
+      const checkinDays = userActivity?.checkinDays ?? 0;
       const completedAttempts = userExams?.completedAttempts ?? 0;
       const averageExamPct = userExams?.averageExamPct ?? null;
+      const uniqueExamsCompleted = userExams?.uniqueExamsCompleted ?? 0;
+      const bestExamCorrectAnswers = userExams?.bestExamCorrectAnswers ?? 0;
+
+      const xp =
+        lessonsCompleted * 20 +
+        flashcardsReviewed * 5 +
+        checkinDays * 15 +
+        uniqueExamsCompleted * 50 +
+        bestExamCorrectAnswers * 5;
+
       return {
         userId: profile.id,
         displayName: profile.displayName,
         avatarUrl: profile.avatarUrl,
         hasSeasonActivity:
           lessonsCompleted + flashcardsReviewed + completedAttempts > 0,
+        xp,
         averageExamPct,
         readiness: computeSeasonReadiness({
           lessonsCompleted,
@@ -433,48 +533,85 @@ export class ProgressService {
       };
     });
 
+    const xpBoard = rankLeaderboard(
+      candidates
+        .filter((c) => c.xp > 0)
+        .map((c) => ({
+          userId: c.userId,
+          displayName: c.displayName,
+          avatarUrl: c.avatarUrl,
+          value: c.xp,
+        })),
+      userId,
+    );
+    const averageExamScoreBoard = rankLeaderboard(
+      candidates.flatMap((candidate) =>
+        candidate.averageExamPct === null
+          ? []
+          : [
+              {
+                userId: candidate.userId,
+                displayName: candidate.displayName,
+                avatarUrl: candidate.avatarUrl,
+                value: candidate.averageExamPct,
+              },
+            ],
+      ),
+      userId,
+    );
+    const readinessBoard = rankLeaderboard(
+      candidates
+        .filter((candidate) => candidate.hasSeasonActivity)
+        .map((candidate) => ({
+          userId: candidate.userId,
+          displayName: candidate.displayName,
+          avatarUrl: candidate.avatarUrl,
+          value: candidate.readiness,
+        })),
+      userId,
+    );
+    const examActivityBoard = rankLeaderboard(
+      candidates
+        .filter((candidate) => candidate.completedAttempts > 0)
+        .map((candidate) => ({
+          userId: candidate.userId,
+          displayName: candidate.displayName,
+          avatarUrl: candidate.avatarUrl,
+          value: candidate.completedAttempts,
+        })),
+      userId,
+    );
+
+    const me = candidates.find((c) => c.userId === userId);
+    const findRank = (board: LeaderboardEntryDto[]) =>
+      board.find((entry) => entry.isCurrentUser)?.rank ?? null;
+
     return {
       programId,
       programCode: program.code,
       programName: program.name,
-      currentSeason: this.toSeasonDto(season),
-      averageExamScore: rankLeaderboard(
-        candidates.flatMap((candidate) =>
-          candidate.averageExamPct === null
-            ? []
-            : [
-                {
-                  userId: candidate.userId,
-                  displayName: candidate.displayName,
-                  avatarUrl: candidate.avatarUrl,
-                  value: candidate.averageExamPct,
-                },
-              ],
-        ),
-        userId,
-      ),
-      readiness: rankLeaderboard(
-        candidates
-          .filter((candidate) => candidate.hasSeasonActivity)
-          .map((candidate) => ({
-            userId: candidate.userId,
-            displayName: candidate.displayName,
-            avatarUrl: candidate.avatarUrl,
-            value: candidate.readiness,
-          })),
-        userId,
-      ),
-      examActivity: rankLeaderboard(
-        candidates
-          .filter((candidate) => candidate.completedAttempts > 0)
-          .map((candidate) => ({
-            userId: candidate.userId,
-            displayName: candidate.displayName,
-            avatarUrl: candidate.avatarUrl,
-            value: candidate.completedAttempts,
-          })),
-        userId,
-      ),
+      period,
+      scope,
+      subjectCode: subjectCode ?? null,
+      subjects: subjectsList,
+      currentSeason: season ? this.toSeasonDto(season) : null,
+      personalSummary: {
+        totalParticipants: candidates.length,
+        xpRank: findRank(xpBoard),
+        xpValue: me?.xp ?? 0,
+        averageScoreRank: findRank(averageExamScoreBoard),
+        averageScoreValue: me?.averageExamPct ?? null,
+        readinessRank: findRank(readinessBoard),
+        readinessValue: me?.readiness ?? 0,
+        examActivityRank: findRank(examActivityBoard),
+        examActivityValue: me?.completedAttempts ?? 0,
+        flaggedAttemptsExcluded: examStatsResult.flaggedAttemptsExcluded,
+      },
+      fairPlayRules: FAIR_PLAY_RULES,
+      xp: xpBoard,
+      averageExamScore: averageExamScoreBoard,
+      readiness: readinessBoard,
+      examActivity: examActivityBoard,
     };
   }
 }

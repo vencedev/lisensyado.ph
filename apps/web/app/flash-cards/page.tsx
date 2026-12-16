@@ -1,15 +1,57 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { FlashCardsDeck } from "@/components/learning/FlashCardsDeck";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 
-export default function FlashCardsPage() {
+function FlashCardsPageContent() {
   const queryClient = useQueryClient();
-  const { programId, overview, isLoading, isError } = usePrimaryProgram();
+  const {
+    programId: primaryProgramId,
+    overview: primaryOverview,
+    isLoading: isPrimaryLoading,
+    isError: isPrimaryError,
+  } = usePrimaryProgram();
+  const searchParams = useSearchParams();
+  const requestedProgramId = searchParams.get("programId") || null;
+  const lessonId = searchParams.get("lessonId");
+  const requestedOverview = useQuery({
+    queryKey: ["learning", "overview", requestedProgramId],
+    enabled: Boolean(requestedProgramId),
+    queryFn: async () => {
+      if (!requestedProgramId) throw new Error("Program is required");
+      const res = await api.GET("/learning/programs/{programId}/overview", {
+        params: { path: { programId: requestedProgramId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to load program flash cards");
+      }
+      return res.data;
+    },
+  });
+  const programId = requestedProgramId ?? primaryProgramId;
+  const overview = requestedProgramId
+    ? requestedOverview.data ?? null
+    : primaryOverview;
+  const isLoading = requestedProgramId
+    ? requestedOverview.isLoading
+    : isPrimaryLoading;
+  const isError = requestedProgramId
+    ? requestedOverview.isError
+    : isPrimaryError;
+  const flashcards =
+    overview?.flashcards.filter(
+      (flashcard) =>
+        !lessonId || flashcard.sourceLessonId === lessonId,
+    ) ?? [];
+  const lessonTitle = overview?.lessons.find(
+    (lesson) => lesson.id === lessonId,
+  )?.title;
 
   const reviewFlashcard = useMutation({
     mutationFn: async ({
@@ -48,15 +90,45 @@ export default function FlashCardsPage() {
           </p>
         )}
         {overview && (
-          <FlashCardsDeck
-            cards={overview.flashcards}
-            isPending={reviewFlashcard.isPending}
-            onRate={(flashcardId, rating) =>
-              reviewFlashcard.mutate({ flashcardId, rating })
-            }
-          />
+          <>
+            {lessonId && (
+              <p role="status" className="mb-4 text-sm text-ink-secondary">
+                Flashcards filtered for {lessonTitle ?? "this lesson"}.
+              </p>
+            )}
+            {lessonId && flashcards.length === 0 ? (
+              <p role="status" className="text-sm text-ink-secondary">
+                No active flashcards from this lesson. Choose and activate
+                flashcards in the lesson reader to study them here.
+              </p>
+            ) : (
+              <FlashCardsDeck
+                key={`${programId}:${lessonId ?? "all"}`}
+                cards={flashcards}
+                topics={overview.topics}
+                isPending={reviewFlashcard.isPending}
+                onRate={(flashcardId, rating) =>
+                  reviewFlashcard.mutate({ flashcardId, rating })
+                }
+              />
+            )}
+          </>
         )}
       </div>
     </WorkspaceShell>
+  );
+}
+
+export default function FlashCardsPage() {
+  return (
+    <Suspense
+      fallback={
+        <WorkspaceShell title="Flash Cards">
+          <p className="text-sm text-ink-secondary">Loading flash cards...</p>
+        </WorkspaceShell>
+      }
+    >
+      <FlashCardsPageContent />
+    </Suspense>
   );
 }

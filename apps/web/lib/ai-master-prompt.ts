@@ -98,3 +98,72 @@ Strict Constraints:
 
 Tailor the following source material into Lisensyado JSON:
 `;
+
+export const EXAM_PROGRAM_AI_PROMPT = `Convert the official PRC Board Exam Program / Syllabus / Guidelines document into a single valid JSON object matching the exact Lisensyado Exam Program schema below.
+
+RULES:
+1. Return ONLY raw valid JSON (no markdown fences, no commentary).
+2. Preserve all exact subject titles, relative weight percentages, topics, dress code, required/prohibited items, and allowed calculator models from the source document.
+3. Use 24-hour "HH:MM" strings for time_start and time_end, and "YYYY-MM-DD" strings for dates.
+4. Set is_exam_subject to true for graded exam subjects (with numeric relative_weight_percent) and false for orientation/instructions (with relative_weight_percent: null).
+5. If a section is not present in the source document, omit it or leave arrays empty rather than inventing rules.
+
+TARGET JSON SCHEMA:
+{
+  "document_metadata": {
+    "issuing_body": "Professional Regulation Commission (PRC)",
+    "regulatory_board": "Professional Regulatory Board of ...",
+    "location": "Manila, Philippines",
+    "title": "Program of the ... Licensure Examination",
+    "exam_dates": ["2026-09-26", "2026-09-27"],
+    "date_approved": "2026-06-30",
+    "signatories": {
+      "approved_by": { "name": "...", "title": "Chairperson" },
+      "certified_correct_by": { "name": "...", "title": "Chief, PRB Secretariat Division" }
+    }
+  },
+  "schedule": [
+    {
+      "day": "Saturday",
+      "date": "2026-09-26",
+      "sessions": [
+        {
+          "time_start": "07:00",
+          "time_end": "07:45",
+          "activity": "General Instructions, Filling Out of Forms, Thorough Inspection of Calculators",
+          "is_exam_subject": false,
+          "relative_weight_percent": null
+        },
+        {
+          "time_start": "08:00",
+          "time_end": "14:00",
+          "subject": "Subject Title",
+          "is_exam_subject": true,
+          "relative_weight_percent": 35,
+          "topics": ["Topic 1", "Topic 2"]
+        }
+      ]
+    }
+  ],
+  "total_relative_weight_percent": 100,
+  "general_instructions": {
+    "reporting_and_verification": ["..."],
+    "dress_code": {
+      "male": ["..."],
+      "female": ["..."]
+    },
+    "required_and_allowed_items": ["..."],
+    "exam_room_rules": ["..."],
+    "strictly_prohibited_items": ["..."]
+  },
+  "allowed_calculators": {
+    "reference": "Board Resolution No. ...",
+    "effective_starting": "...",
+    "notable_ban": "...",
+    "brands": {
+      "Casio": ["FX-95MS", "FX-100MS"],
+      "Canon": ["F-502"]
+    }
+  }
+}
+`;

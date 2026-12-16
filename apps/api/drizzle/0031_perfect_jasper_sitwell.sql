@@ -1,0 +1,1 @@
+ALTER TABLE "programs" ADD COLUMN "exam_program_json" text;

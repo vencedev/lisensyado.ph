@@ -25,6 +25,7 @@ import {
 import { RequireCapabilities, RolesGuard } from '../auth/roles.guard.js';
 import {
   CreateProgramDto,
+  ImportProgramExamJsonDto,
   RequestProgramChangeDto,
   ProgramChangeRequestDto,
   CreateSubjectDto,
@@ -33,6 +34,7 @@ import {
   ProgramRegistrationDto,
   RegisterProgramDto,
   SubjectDto,
+  UpdateProgramExamInfoDto,
   UpdateSubjectDto,
 } from './courses.dto.js';
 import { CoursesService } from './courses.service.js';
@@ -56,6 +58,32 @@ export class CoursesController {
   @ApiCreatedResponse({ type: ProgramDto })
   createProgram(@Body() dto: CreateProgramDto): Promise<ProgramDto> {
     return this.coursesService.createProgram(dto);
+  }
+
+  // route: PATCH /programs/:programId/exam-requirements -> Admin -> update exam guidelines & coverage -> 200 ProgramDto
+  @Patch(':programId/exam-requirements')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('courses.manage_programs')
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: ProgramDto })
+  updateProgramExamInfo(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: UpdateProgramExamInfoDto,
+  ): Promise<ProgramDto> {
+    return this.coursesService.updateProgramExamInfo(programId, dto);
+  }
+
+  // route: POST /programs/:programId/exam-program-json -> Admin -> import PRC exam program JSON -> 200 ProgramDto
+  @Post(':programId/exam-program-json')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('courses.manage_programs')
+  @ApiCookieAuth('session')
+  @ApiOkResponse({ type: ProgramDto })
+  importProgramExamJson(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: ImportProgramExamJsonDto,
+  ): Promise<ProgramDto> {
+    return this.coursesService.importProgramExamJson(programId, dto);
   }
 
   // route: POST /programs/:programId/subjects -> Admin -> create Subject -> 201 SubjectDto

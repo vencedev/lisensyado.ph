@@ -311,12 +311,18 @@ export function EmbeddedLessonReader({
   lessonId,
   programId,
   initialDocument,
+  searchTarget,
   previewMode = false,
   authoringPreview = false,
 }: {
   lessonId: string;
   programId: string;
   initialDocument?: { title?: unknown; blocks?: unknown[] } | null;
+  searchTarget?: {
+    lessonId: string;
+    blockId: string;
+    query: string;
+  } | null;
   previewMode?: boolean;
   authoringPreview?: boolean;
 }) {
@@ -327,10 +333,6 @@ export function EmbeddedLessonReader({
     initialDocument ?? null,
   );
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<
-    Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }>
-  >([]);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
@@ -565,17 +567,11 @@ export function EmbeddedLessonReader({
     });
   }
 
-  async function searchProgram() {
-    const result = await api.GET("/learning/programs/{programId}/search", {
-      params: { path: { programId }, query: { q: searchQuery } },
-    });
-    if (!result.error) {
-      setSearchResults((result.data ?? []) as typeof searchResults);
-    }
-  }
-
-  function highlightsForBlock(blockId: string): MathTextHighlight[] {
-    return annotations
+  function highlightsForBlock(
+    blockId: string,
+    text?: string,
+  ): MathTextHighlight[] {
+    const highlights = annotations
       .filter(
         (annotation) =>
           !annotation.unavailable &&
@@ -588,17 +584,37 @@ export function EmbeddedLessonReader({
         startOffset: annotation.startOffset!,
         endOffset: annotation.endOffset!,
       }));
+    const query = searchTarget?.query.trim();
+    if (
+      searchTarget?.lessonId === lessonId &&
+      searchTarget.blockId === blockId &&
+      typeof text === "string" &&
+      query
+    ) {
+      const startOffset = text.toLowerCase().indexOf(query.toLowerCase());
+      if (startOffset >= 0) {
+        highlights.push({
+          startOffset,
+          endOffset: startOffset + query.length,
+        });
+      }
+    }
+    return highlights;
   }
 
   function renderBlock(block: LessonBlock, index: number): ReactNode {
     const id = block.id;
+    const isSearchTarget =
+      searchTarget?.lessonId === lessonId && searchTarget.blockId === id;
     const common = {
       id,
       "data-block-id": id,
       "data-block-text":
         typeof block.text === "string" ? block.text : undefined,
       onClick: () => setSelectedBlockId(id),
-      className: "scroll-mt-24 rounded-lg outline-offset-4",
+      className: `scroll-mt-24 rounded-lg outline-offset-4 ${
+        isSearchTarget ? "ring-2 ring-amber-400 bg-amber-50/60" : ""
+      }`,
     };
     switch (block.type) {
       case "heading":
@@ -611,7 +627,7 @@ export function EmbeddedLessonReader({
             {typeof block.text === "string" ? (
               <MathText
                 text={block.text}
-                highlights={highlightsForBlock(id)}
+                highlights={highlightsForBlock(id, block.text)}
                 trackSourceOffsets
               />
             ) : (
@@ -629,7 +645,7 @@ export function EmbeddedLessonReader({
             {typeof block.text === "string" ? (
               <MathText
                 text={block.text}
-                highlights={highlightsForBlock(id)}
+                highlights={highlightsForBlock(id, block.text)}
                 trackSourceOffsets
               />
             ) : (
@@ -706,7 +722,7 @@ export function EmbeddedLessonReader({
             {typeof block.text === "string" ? (
               <MathText
                 text={block.text}
-                highlights={highlightsForBlock(id)}
+                highlights={highlightsForBlock(id, block.text)}
                 trackSourceOffsets
               />
             ) : (
@@ -916,6 +932,43 @@ export function EmbeddedLessonReader({
   }
 
   const displayedDocument = initialDocument ?? document;
+  useEffect(() => {
+    const query = searchTarget?.query.trim();
+    if (
+      !searchTarget ||
+      searchTarget.lessonId !== lessonId ||
+      !displayedDocument ||
+      !query
+    ) {
+      return;
+    }
+
+    const blocks = Array.from(
+      window.document.querySelectorAll<HTMLElement>("[data-block-id]"),
+    );
+    const normalizedQuery = query.toLowerCase();
+    const targetBlock =
+      blocks.find(
+        (block) => block.dataset.blockId === searchTarget.blockId,
+      ) ??
+      blocks.find((block) =>
+        block.textContent?.toLowerCase().includes(normalizedQuery),
+      );
+    if (!targetBlock) return;
+
+    const matchingText = Array.from(
+      targetBlock.querySelectorAll<HTMLElement>("mark"),
+    ).find((mark) =>
+      mark.textContent?.toLowerCase().includes(normalizedQuery),
+    );
+    (matchingText ?? targetBlock).scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+      block: "center",
+    });
+  }, [displayedDocument, lessonId, searchTarget]);
+
   if (error && !initialDocument)
     return <p className="text-sm text-red-700">{error}</p>;
   if (!displayedDocument)
@@ -1260,42 +1313,6 @@ export function EmbeddedLessonReader({
         </div>
       </div>
       <div className="min-w-0">
-        <form
-          className="mb-4 flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void searchProgram();
-          }}
-        >
-          <input
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search this program"
-            className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-sm"
-          />
-          <button type="submit" className="rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white">Search</button>
-        </form>
-        {searchResults.length > 0 && (
-          <div className="mb-4 space-y-2 rounded-xl border border-[var(--border-subtle)] p-3">
-            {searchResults.map((result, index) => (
-              <button
-                key={`${result.lessonId}-${result.blockId || "block"}-${index}`}
-                type="button"
-                className="block w-full text-left text-xs"
-                onClick={() => {
-                  if (result.lessonId !== lessonId) {
-                    setSavedMessage(`Result: ${result.title}`);
-                    return;
-                  }
-                  window.document.getElementById(result.blockId)?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                <strong>{result.title}</strong>
-                <span className="block text-ink-muted">{result.excerpt}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {protectStudyContent && (
           <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
             Study material copying is disabled.
@@ -1387,6 +1404,7 @@ function LessonFlashcardActivationPanel({
   const queryClient = useQueryClient();
   const [draftSelection, setDraftSelection] = useState<string[] | null>(null);
   const [activationNotice, setActivationNotice] = useState<string | null>(null);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   const cardsQuery = useQuery({
     queryKey: ["learning", "lesson-flashcards", lessonId],
@@ -1416,6 +1434,7 @@ function LessonFlashcardActivationPanel({
     },
     onSuccess: (updated) => {
       setDraftSelection(null);
+      setIsDialogOpen(false);
       const count = updated.filter((c) => c.activated).length;
       setActivationNotice(
         `${count} flashcard${count === 1 ? "" : "s"} active in your Flash Cards deck.`,
@@ -1429,6 +1448,20 @@ function LessonFlashcardActivationPanel({
     },
   });
 
+  useEffect(() => {
+    if (!isDialogOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !activateMutation.isPending) {
+        setDraftSelection(null);
+        setIsDialogOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activateMutation.isPending, isDialogOpen]);
+
   const cards = cardsQuery.data ?? [];
   if (cards.length === 0) return null;
 
@@ -1440,44 +1473,27 @@ function LessonFlashcardActivationPanel({
   return (
     <section
       aria-label="Lesson flashcards activation"
-      className="mt-5 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 sm:p-5 space-y-4"
+      className="mt-5 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-base font-bold text-ink">
-            Activate Lesson Flashcards
+            Lesson flashcards
           </h3>
           <p className="text-xs text-ink-secondary">
-            Choose which flashcards from this lesson appear in your Flash Cards
-            deck ({serverActiveCount} of {cards.length} active).
+            {serverActiveCount} of {cards.length} active in your Flash Cards
+            deck.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDraftSelection(cards.map((c) => c.id))}
-            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-          >
-            Select all
-          </button>
-          <button
-            type="button"
-            onClick={() => setDraftSelection([])}
-            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink-secondary hover:border-accent cursor-pointer"
-          >
-            Clear
-          </button>
-          <button
-            type="button"
-            disabled={activateMutation.isPending}
-            onClick={() => activateMutation.mutate(activeIds)}
-            className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
-          >
-            {activateMutation.isPending
-              ? "Saving..."
-              : `Activate Selected (${activeIds.length})`}
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isDialogOpen}
+          onClick={() => setIsDialogOpen(true)}
+          className="rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
+        >
+          Choose flashcards
+        </button>
       </div>
 
       {activationNotice && (
@@ -1486,41 +1502,140 @@ function LessonFlashcardActivationPanel({
         </p>
       )}
 
-      <div className="grid gap-2.5 sm:grid-cols-2">
-        {cards.map((card) => {
-          const checked = activeSet.has(card.id);
-          return (
-            <label
-              key={card.id}
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs transition ${
-                checked
-                  ? "border-accent bg-surface-soft/50"
-                  : "border-[var(--border-subtle)] bg-canvas"
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() => {
-                  const next = checked
-                    ? activeIds.filter((id) => id !== card.id)
-                    : [...activeIds, card.id];
-                  setDraftSelection(next);
-                }}
-                className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
-              />
-              <div className="min-w-0 space-y-1">
-                <p className="font-semibold text-ink">
-                  <MathText text={card.front} />
-                </p>
-                <p className="text-ink-secondary">
-                  <MathText text={card.back} />
-                </p>
+      {isDialogOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-3 sm:p-6"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !activateMutation.isPending
+            ) {
+              setDraftSelection(null);
+              setIsDialogOpen(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lesson-flashcards-dialog-title"
+            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-2xl"
+          >
+            <header className="space-y-3 border-b border-[var(--border-subtle)] p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2
+                    id="lesson-flashcards-dialog-title"
+                    className="font-display text-lg font-bold text-ink"
+                  >
+                    Activate Lesson Flashcards
+                  </h2>
+                  <p className="text-sm text-ink-secondary">
+                    Choose which flashcards from this lesson appear in your
+                    Flash Cards deck ({serverActiveCount} of {cards.length}{" "}
+                    active).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close flashcard selection"
+                  disabled={activateMutation.isPending}
+                  onClick={() => {
+                    setDraftSelection(null);
+                    setIsDialogOpen(false);
+                  }}
+                  className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-sm font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-60 cursor-pointer"
+                >
+                  Close
+                </button>
               </div>
-            </label>
-          );
-        })}
-      </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-semibold text-ink-secondary">
+                  {activeIds.length} selected
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDraftSelection(cards.map((c) => c.id))}
+                    className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDraftSelection([])}
+                    className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-semibold text-ink-secondary hover:border-accent cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {cards.map((card) => {
+                  const checked = activeSet.has(card.id);
+                  return (
+                    <label
+                      key={card.id}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs transition ${
+                        checked
+                          ? "border-accent bg-surface-soft/50"
+                          : "border-[var(--border-subtle)] bg-canvas"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? activeIds.filter((id) => id !== card.id)
+                            : [...activeIds, card.id];
+                          setDraftSelection(next);
+                        }}
+                        className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <p className="font-semibold text-ink">
+                          <MathText text={card.front} />
+                        </p>
+                        <p className="text-ink-secondary">
+                          <MathText text={card.back} />
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] p-4 sm:p-5">
+              <button
+                type="button"
+                disabled={activateMutation.isPending}
+                onClick={() => {
+                  setDraftSelection(null);
+                  setIsDialogOpen(false);
+                }}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-60 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={activateMutation.isPending}
+                onClick={() => activateMutation.mutate(activeIds)}
+                className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
+              >
+                {activateMutation.isPending
+                  ? "Saving..."
+                  : `Activate Selected (${activeIds.length})`}
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
     </section>
   );
 }

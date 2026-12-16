@@ -32,6 +32,7 @@ import {
 import { api } from "@/lib/api";
 import { MathText } from "@/components/content/MathText";
 import { THEMES } from "@/lib/theme";
+import { NotificationsMenu } from "./NotificationsMenu";
 import { ProfileMenu } from "./ProfileMenu";
 
 const subscribeToNoChanges = () => () => {};
@@ -390,6 +391,20 @@ function WorkspaceShellInner({
       active: pathname.startsWith("/progress"),
     },
     {
+      href: "/planner",
+      label: "Study Planner",
+      shortLabel: "Planner",
+      Icon: AlarmCheckIcon,
+      active: pathname.startsWith("/planner"),
+    },
+    {
+      href: "/leaderboards",
+      label: "Leaderboards",
+      shortLabel: "Ranks",
+      Icon: AwardIcon,
+      active: pathname.startsWith("/leaderboards"),
+    },
+    {
       href: "/billing",
       label: "Billing & Chat",
       shortLabel: "Billing",
@@ -719,6 +734,7 @@ function WorkspaceShellInner({
               </div>
 
               {headerRight}
+              {hasMounted && user && <NotificationsMenu theme={theme} />}
               {hasMounted && user && (
                 <ProfileMenu
                   user={user}

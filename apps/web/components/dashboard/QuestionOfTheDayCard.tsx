@@ -5,6 +5,14 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
 import type { ThemeTokens } from "@/lib/theme";
 
+const LETTERS = ["A", "B", "C", "D"];
+
+function stripChoicePrefix(choice: string, idx: number): string {
+  const letter = LETTERS[idx];
+  if (!letter) return choice;
+  return choice.replace(new RegExp(`^${letter}[.)]\\s+`, "i"), "");
+}
+
 export function QuestionOfTheDayCard({
   theme,
   question,
@@ -34,7 +42,6 @@ export function QuestionOfTheDayCard({
 }) {
   const noteRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState("");
-  const letters = ["A", "B", "C", "D"];
 
   useEffect(() => {
     if (!result || !noteRef.current) return;
@@ -161,10 +168,10 @@ export function QuestionOfTheDayCard({
                         border: `1px solid ${theme.border}`,
                       }}
                     >
-                      {letters[idx] ?? idx + 1}
+                      {LETTERS[idx] ?? idx + 1}
                     </span>
                     <span>
-                      <MathText text={optText} />
+                      <MathText text={stripChoicePrefix(optText, idx)} />
                     </span>
                   </button>
                 );

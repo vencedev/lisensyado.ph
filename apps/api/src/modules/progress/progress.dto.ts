@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SubjectProgressDto {
   @ApiProperty()
@@ -124,6 +124,38 @@ export class LeaderboardEntryDto {
   isCurrentUser!: boolean;
 }
 
+export class LeaderboardPersonalSummaryDto {
+  @ApiProperty()
+  totalParticipants!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  xpRank!: number | null;
+
+  @ApiProperty()
+  xpValue!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  averageScoreRank!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  averageScoreValue!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  readinessRank!: number | null;
+
+  @ApiProperty()
+  readinessValue!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  examActivityRank!: number | null;
+
+  @ApiProperty()
+  examActivityValue!: number;
+
+  @ApiProperty()
+  flaggedAttemptsExcluded!: number;
+}
+
 export class ProgramLeaderboardsDto {
   @ApiProperty({ format: 'uuid' })
   programId!: string;
@@ -134,8 +166,29 @@ export class ProgramLeaderboardsDto {
   @ApiProperty()
   programName!: string;
 
+  @ApiProperty({ enum: ['season', 'weekly', 'monthly'] })
+  period!: 'season' | 'weekly' | 'monthly';
+
+  @ApiProperty({ enum: ['program', 'global'] })
+  scope!: 'program' | 'global';
+
+  @ApiProperty({ type: String, nullable: true })
+  subjectCode!: string | null;
+
+  @ApiProperty({ type: [String] })
+  subjects!: string[];
+
   @ApiProperty({ type: LeaderboardSeasonDto, nullable: true })
   currentSeason!: LeaderboardSeasonDto | null;
+
+  @ApiPropertyOptional({ type: LeaderboardPersonalSummaryDto, nullable: true })
+  personalSummary?: LeaderboardPersonalSummaryDto | null;
+
+  @ApiProperty({ type: [String] })
+  fairPlayRules!: string[];
+
+  @ApiProperty({ type: [LeaderboardEntryDto] })
+  xp!: LeaderboardEntryDto[];
 
   @ApiProperty({ type: [LeaderboardEntryDto] })
   averageExamScore!: LeaderboardEntryDto[];

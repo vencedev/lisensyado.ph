@@ -3,10 +3,16 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiCookieAuth,
+  ApiOkResponse,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { RequireRoles, RolesGuard } from '../auth/roles.guard.js';
 import {
   type AuthenticatedRequest,
@@ -36,11 +42,24 @@ export class ProgressController {
   @Get('programs/:programId/leaderboards/current')
   @UseGuards(RolesGuard)
   @RequireRoles('reviewee')
+  @ApiQuery({ name: 'period', required: false, enum: ['season', 'weekly', 'monthly'] })
+  @ApiQuery({ name: 'scope', required: false, enum: ['program', 'global'] })
+  @ApiQuery({ name: 'subjectCode', required: false, type: String })
   @ApiOkResponse({ type: ProgramLeaderboardsDto })
   getProgramLeaderboards(
     @Req() req: AuthenticatedRequest,
     @Param('programId', ParseUUIDPipe) programId: string,
+    @Query('period') period?: 'season' | 'weekly' | 'monthly',
+    @Query('scope') scope?: 'program' | 'global',
+    @Query('subjectCode') subjectCode?: string,
   ): Promise<ProgramLeaderboardsDto> {
-    return this.progressService.getProgramLeaderboards(req.user.id, programId);
+    const safePeriod =
+      period === 'weekly' || period === 'monthly' ? period : 'season';
+    const safeScope = scope === 'global' ? 'global' : 'program';
+    return this.progressService.getProgramLeaderboards(req.user.id, programId, {
+      period: safePeriod,
+      scope: safeScope,
+      subjectCode,
+    });
   }
 }

@@ -5,13 +5,15 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, count, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, ne } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
   flashcardReviews,
   flashcards,
+  learningTrailEvents,
   lessonCompletions,
+  lessonPracticeProgress,
   lessonAnnotations,
   lessons,
   subjects,
@@ -26,9 +28,16 @@ import type {
   CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
   LessonAnnotationDto,
+  LessonDocumentSearchResultDto,
+  LearningNotificationsDto,
   LearningOverviewDto,
+  LearningTrailEntryDto,
+  LessonPracticeSetDto,
+  LessonPracticeSubmitResultDto,
+  SubmitLessonPracticeDto,
   LessonFlashcardDto,
   PracticeResultDto,
+  QuestionSolutionDto,
   StreakDto,
 } from './learning.dto.js';
 
@@ -46,6 +55,7 @@ export type ProgramSeasonActivity = {
     userId: string;
     lessonsCompleted: number;
     flashcardsReviewed: number;
+    checkinDays?: number;
   }>;
 };
 
@@ -108,6 +118,9 @@ export class LearningService {
       completions,
       reviews,
       activations,
+      practiceProgressRows,
+      trailRows,
+      unreadRows,
     ] = await Promise.all([
       this.paymentsService.hasActiveEntitlement(userId, programId),
       this.coursesService.listProgramTopicTree(programId),
@@ -129,14 +142,75 @@ export class LearningService {
         .select({ flashcardId: userActivatedFlashcards.flashcardId })
         .from(userActivatedFlashcards)
         .where(eq(userActivatedFlashcards.userId, userId)),
+      db
+        .select({
+          lessonId: lessonPracticeProgress.lessonId,
+          attemptsCount: lessonPracticeProgress.attemptsCount,
+          bestPercentage: lessonPracticeProgress.bestPercentage,
+          perfected: lessonPracticeProgress.perfected,
+          totalQuestions: lessonPracticeProgress.totalQuestions,
+        })
+        .from(lessonPracticeProgress)
+        .where(eq(lessonPracticeProgress.userId, userId)),
+      db
+        .select({
+          id: learningTrailEvents.id,
+          lessonId: learningTrailEvents.lessonId,
+          subjectCode: learningTrailEvents.subjectCode,
+          lessonTitle: learningTrailEvents.lessonTitle,
+          eventType: learningTrailEvents.eventType,
+          title: learningTrailEvents.title,
+          message: learningTrailEvents.message,
+          isRead: learningTrailEvents.isRead,
+          createdAt: learningTrailEvents.createdAt,
+        })
+        .from(learningTrailEvents)
+        .where(
+          and(
+            eq(learningTrailEvents.userId, userId),
+            eq(learningTrailEvents.programId, programId),
+          ),
+        )
+        .orderBy(desc(learningTrailEvents.createdAt))
+        .limit(6),
+      db
+        .select({ total: count() })
+        .from(learningTrailEvents)
+        .where(
+          and(
+            eq(learningTrailEvents.userId, userId),
+            eq(learningTrailEvents.isRead, false),
+            ne(learningTrailEvents.eventType, 'lesson_opened'),
+          ),
+        ),
     ]);
 
     const completedSet = new Set(completions.map((c) => c.lessonId));
     const reviewMap = new Map(reviews.map((r) => [r.flashcardId, r.rating]));
     const activatedSet = new Set(activations.map((a) => a.flashcardId));
+    const practiceMap = new Map(
+      practiceProgressRows.map((p) => [p.lessonId, p]),
+    );
+    const questionCountByLesson = new Map<string, number>();
+    const questionCountBySubject = new Map<string, number>();
+    for (const q of questions) {
+      if (q.sourceLessonId) {
+        questionCountByLesson.set(
+          q.sourceLessonId,
+          (questionCountByLesson.get(q.sourceLessonId) ?? 0) + 1,
+        );
+      }
+      questionCountBySubject.set(
+        q.subjectId,
+        (questionCountBySubject.get(q.subjectId) ?? 0) + 1,
+      );
+    }
 
     const lessonItems = lessons.map((l) => {
       const unlocked = l.isFreePreview || entitled;
+      const practice = practiceMap.get(l.id);
+      const directCount = questionCountByLesson.get(l.id) ?? 0;
+      const subjectCount = questionCountBySubject.get(l.subjectId) ?? 0;
       return {
         id: l.id,
         subjectId: l.subjectId,
@@ -145,8 +219,13 @@ export class LearningService {
         summary: l.summary,
         bodyMarkdown: unlocked ? l.bodyMarkdown : null,
         isFreePreview: l.isFreePreview,
+        estimatedMinutes: l.estimatedMinutes,
         locked: !unlocked,
         completed: completedSet.has(l.id),
+        practiceAttemptsCount: practice?.attemptsCount ?? 0,
+        practiceBestPercentage: practice?.bestPercentage ?? 0,
+        practicePerfected: practice?.perfected ?? false,
+        practiceQuestionCount: Math.min(6, Math.max(directCount, subjectCount)),
       };
     });
     const materialsByLesson = await this.contentService.listLessonMaterials(
@@ -170,6 +249,7 @@ export class LearningService {
           type: q.type,
           prompt: q.prompt,
           diagramSvg: q.diagramSvg,
+          difficulty: q.difficulty,
           tags: q.tags,
           choices: q.choices,
         })),
@@ -181,11 +261,28 @@ export class LearningService {
         )
         .map((c) => ({
           id: c.id,
+          subjectId: c.subjectId,
           subjectCode: c.subjectCode,
+          sourceLessonId: c.sourceLessonId,
           front: c.front,
           back: c.back,
           lastRating: reviewMap.get(c.id) ?? null,
         })),
+      recentTrail: trailRows.map((row) => ({
+        id: row.id,
+        lessonId: row.lessonId ?? null,
+        subjectCode: row.subjectCode ?? null,
+        lessonTitle: row.lessonTitle ?? null,
+        eventType: row.eventType as LearningTrailEntryDto['eventType'],
+        title: row.title,
+        message: row.message,
+        isRead: row.isRead,
+        createdAt:
+          row.createdAt instanceof Date
+            ? row.createdAt.toISOString()
+            : String(row.createdAt),
+      })),
+      unreadNotificationsCount: Number(unreadRows[0]?.total ?? 0),
     };
   }
 
@@ -193,22 +290,54 @@ export class LearningService {
     programId: string,
     userIds: string[],
     startedAt: Date,
+    options?: { subjectCode?: string; globalScope?: boolean },
   ): Promise<ProgramSeasonActivity> {
     const [programLessons, programFlashcards] = await Promise.all([
       this.contentService.listProgramLessons(programId),
       this.contentService.listProgramFlashcards(programId),
     ]);
 
+    const filteredLessons = options?.subjectCode
+      ? programLessons.filter((l) => l.subjectCode === options.subjectCode)
+      : programLessons;
+    const filteredCards = options?.subjectCode
+      ? programFlashcards.filter((c) => c.subjectCode === options.subjectCode)
+      : programFlashcards;
+
     if (userIds.length === 0) {
       return {
-        lessonTotal: programLessons.length,
-        flashcardTotal: programFlashcards.length,
+        lessonTotal: filteredLessons.length,
+        flashcardTotal: filteredCards.length,
         users: [],
       };
     }
 
     const db = this.requireDb();
-    const [lessonCounts, flashcardCounts] = await Promise.all([
+    const lessonFilters = [
+      inArray(lessonCompletions.userId, userIds),
+      gte(lessonCompletions.completedAt, startedAt),
+    ];
+    if (!options?.globalScope) {
+      lessonFilters.push(eq(subjects.programId, programId));
+    }
+    if (options?.subjectCode) {
+      lessonFilters.push(eq(subjects.code, options.subjectCode));
+    }
+
+    const cardFilters = [
+      inArray(flashcardReviews.userId, userIds),
+      gte(flashcardReviews.reviewedAt, startedAt),
+    ];
+    if (!options?.globalScope) {
+      cardFilters.push(eq(subjects.programId, programId));
+    }
+    if (options?.subjectCode) {
+      cardFilters.push(eq(subjects.code, options.subjectCode));
+    }
+
+    const sinceDateStr = toManilaDateStr(startedAt);
+
+    const [lessonCounts, flashcardCounts, checkinCounts] = await Promise.all([
       db
         .select({
           userId: lessonCompletions.userId,
@@ -217,13 +346,7 @@ export class LearningService {
         .from(lessonCompletions)
         .innerJoin(lessons, eq(lessonCompletions.lessonId, lessons.id))
         .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
-        .where(
-          and(
-            eq(subjects.programId, programId),
-            inArray(lessonCompletions.userId, userIds),
-            gte(lessonCompletions.completedAt, startedAt),
-          ),
-        )
+        .where(and(...lessonFilters))
         .groupBy(lessonCompletions.userId),
       db
         .select({
@@ -233,14 +356,21 @@ export class LearningService {
         .from(flashcardReviews)
         .innerJoin(flashcards, eq(flashcardReviews.flashcardId, flashcards.id))
         .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
+        .where(and(...cardFilters))
+        .groupBy(flashcardReviews.userId),
+      db
+        .select({
+          userId: studyCheckins.userId,
+          count: count(),
+        })
+        .from(studyCheckins)
         .where(
           and(
-            eq(subjects.programId, programId),
-            inArray(flashcardReviews.userId, userIds),
-            gte(flashcardReviews.reviewedAt, startedAt),
+            inArray(studyCheckins.userId, userIds),
+            gte(studyCheckins.checkinDate, sinceDateStr),
           ),
         )
-        .groupBy(flashcardReviews.userId),
+        .groupBy(studyCheckins.userId),
     ]);
 
     const completedByUser = new Map(
@@ -249,14 +379,18 @@ export class LearningService {
     const reviewedByUser = new Map(
       flashcardCounts.map((row) => [row.userId, row.count]),
     );
+    const checkinsByUser = new Map(
+      checkinCounts.map((row) => [row.userId, row.count]),
+    );
 
     return {
-      lessonTotal: programLessons.length,
-      flashcardTotal: programFlashcards.length,
+      lessonTotal: filteredLessons.length,
+      flashcardTotal: filteredCards.length,
       users: userIds.map((userId) => ({
         userId,
         lessonsCompleted: completedByUser.get(userId) ?? 0,
         flashcardsReviewed: reviewedByUser.get(userId) ?? 0,
+        checkinDays: checkinsByUser.get(userId) ?? 0,
       })),
     };
   }
@@ -376,7 +510,7 @@ export class LearningService {
     userId: string,
     programId: string,
     query: string,
-  ): Promise<Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }>> {
+  ): Promise<LessonDocumentSearchResultDto[]> {
     const trimmed = query.trim();
     if (!trimmed) return [];
     const entitled = await this.paymentsService.hasActiveEntitlement(
@@ -384,7 +518,7 @@ export class LearningService {
       programId,
     );
     const lessons = await this.contentService.listProgramLessons(programId);
-    const results: Array<{ lessonId: string; title: string; subjectCode: string; blockId: string; excerpt: string }> = [];
+    const results: LessonDocumentSearchResultDto[] = [];
     for (const lesson of lessons) {
       if (!lesson.isFreePreview && !entitled) continue;
       const document = await this.contentService.getEmbeddedLessonDocument(
@@ -411,11 +545,372 @@ export class LearningService {
     return results;
   }
 
-  async completeLesson(userId: string, lessonId: string): Promise<void> {
+  async recordLessonVisit(
+    userId: string,
+    lessonId: string,
+  ): Promise<LearningTrailEntryDto> {
+    const db = this.requireDb();
+    const [lesson] = await db
+      .select({
+        id: lessons.id,
+        title: lessons.title,
+        subjectCode: subjects.code,
+        programId: subjects.programId,
+        isFreePreview: lessons.isFreePreview,
+      })
+      .from(lessons)
+      .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lesson) {
+      throw new NotFoundException('Lesson not found');
+    }
+
+    const [latest] = await db
+      .select({
+        id: learningTrailEvents.id,
+        lessonId: learningTrailEvents.lessonId,
+        subjectCode: learningTrailEvents.subjectCode,
+        lessonTitle: learningTrailEvents.lessonTitle,
+        eventType: learningTrailEvents.eventType,
+        title: learningTrailEvents.title,
+        message: learningTrailEvents.message,
+        isRead: learningTrailEvents.isRead,
+        createdAt: learningTrailEvents.createdAt,
+      })
+      .from(learningTrailEvents)
+      .where(
+        and(
+          eq(learningTrailEvents.userId, userId),
+          eq(learningTrailEvents.lessonId, lessonId),
+          eq(learningTrailEvents.eventType, 'lesson_opened'),
+          gte(
+            learningTrailEvents.createdAt,
+            new Date(Date.now() - 10 * 60 * 1000),
+          ),
+        ),
+      )
+      .orderBy(desc(learningTrailEvents.createdAt))
+      .limit(1);
+
+    if (latest) {
+      return {
+        ...latest,
+        lessonId: latest.lessonId ?? null,
+        subjectCode: latest.subjectCode ?? null,
+        lessonTitle: latest.lessonTitle ?? null,
+        eventType: latest.eventType as LearningTrailEntryDto['eventType'],
+        createdAt:
+          latest.createdAt instanceof Date
+            ? latest.createdAt.toISOString()
+            : String(latest.createdAt),
+      };
+    }
+
+    const [inserted] = await db
+      .insert(learningTrailEvents)
+      .values({
+        userId,
+        programId: lesson.programId,
+        lessonId: lesson.id,
+        subjectCode: lesson.subjectCode,
+        lessonTitle: lesson.title,
+        eventType: 'lesson_opened',
+        title: 'Where I Left Off updated',
+        message: `Opened ${lesson.subjectCode} · ${lesson.title}`,
+        isRead: true,
+      })
+      .returning();
+
+    return {
+      id: inserted.id,
+      lessonId: inserted.lessonId ?? null,
+      subjectCode: inserted.subjectCode ?? null,
+      lessonTitle: inserted.lessonTitle ?? null,
+      eventType: inserted.eventType as LearningTrailEntryDto['eventType'],
+      title: inserted.title,
+      message: inserted.message,
+      isRead: inserted.isRead,
+      createdAt:
+        inserted.createdAt instanceof Date
+          ? inserted.createdAt.toISOString()
+          : String(inserted.createdAt),
+    };
+  }
+
+  async listNotifications(userId: string): Promise<LearningNotificationsDto> {
+    const db = this.requireDb();
+    const [items, unreadRows] = await Promise.all([
+      db
+        .select({
+          id: learningTrailEvents.id,
+          lessonId: learningTrailEvents.lessonId,
+          subjectCode: learningTrailEvents.subjectCode,
+          lessonTitle: learningTrailEvents.lessonTitle,
+          eventType: learningTrailEvents.eventType,
+          title: learningTrailEvents.title,
+          message: learningTrailEvents.message,
+          isRead: learningTrailEvents.isRead,
+          createdAt: learningTrailEvents.createdAt,
+        })
+        .from(learningTrailEvents)
+        .where(
+          and(
+            eq(learningTrailEvents.userId, userId),
+            ne(learningTrailEvents.eventType, 'lesson_opened'),
+          ),
+        )
+        .orderBy(desc(learningTrailEvents.createdAt))
+        .limit(15),
+      db
+        .select({ total: count() })
+        .from(learningTrailEvents)
+        .where(
+          and(
+            eq(learningTrailEvents.userId, userId),
+            eq(learningTrailEvents.isRead, false),
+            ne(learningTrailEvents.eventType, 'lesson_opened'),
+          ),
+        ),
+    ]);
+
+    return {
+      unreadCount: Number(unreadRows[0]?.total ?? 0),
+      items: items.map((row) => ({
+        id: row.id,
+        lessonId: row.lessonId ?? null,
+        subjectCode: row.subjectCode ?? null,
+        lessonTitle: row.lessonTitle ?? null,
+        eventType: row.eventType as LearningTrailEntryDto['eventType'],
+        title: row.title,
+        message: row.message,
+        isRead: row.isRead,
+        createdAt:
+          row.createdAt instanceof Date
+            ? row.createdAt.toISOString()
+            : String(row.createdAt),
+      })),
+    };
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
     await this.requireDb()
+      .update(learningTrailEvents)
+      .set({ isRead: true })
+      .where(
+        and(
+          eq(learningTrailEvents.userId, userId),
+          eq(learningTrailEvents.isRead, false),
+        ),
+      );
+  }
+
+  async completeLesson(userId: string, lessonId: string): Promise<void> {
+    const db = this.requireDb();
+    await db
       .insert(lessonCompletions)
       .values({ userId, lessonId })
       .onConflictDoNothing();
+
+    const [lesson] = await db
+      .select({
+        id: lessons.id,
+        title: lessons.title,
+        subjectCode: subjects.code,
+        programId: subjects.programId,
+      })
+      .from(lessons)
+      .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+
+    if (lesson) {
+      await db.insert(learningTrailEvents).values({
+        userId,
+        programId: lesson.programId,
+        lessonId: lesson.id,
+        subjectCode: lesson.subjectCode,
+        lessonTitle: lesson.title,
+        eventType: 'lesson_completed',
+        title: 'Lesson completed',
+        message: `Completed ${lesson.subjectCode} · ${lesson.title}`,
+        isRead: false,
+      });
+    }
+  }
+
+  async getLessonPracticeSet(
+    userId: string,
+    lessonId: string,
+  ): Promise<LessonPracticeSetDto> {
+    const practiceSet = await this.contentService.findLessonPracticeSet(lessonId);
+    if (!practiceSet) {
+      throw new NotFoundException('Lesson not found');
+    }
+    if (!practiceSet.isFreePreview) {
+      const entitled = await this.paymentsService.hasActiveEntitlement(
+        userId,
+        practiceSet.programId,
+      );
+      if (!entitled) {
+        throw new ForbiddenException('Active subscription required');
+      }
+    }
+    const [existing] = await this.requireDb()
+      .select({
+        attemptsCount: lessonPracticeProgress.attemptsCount,
+        bestScore: lessonPracticeProgress.bestScore,
+        totalQuestions: lessonPracticeProgress.totalQuestions,
+        bestPercentage: lessonPracticeProgress.bestPercentage,
+        perfected: lessonPracticeProgress.perfected,
+      })
+      .from(lessonPracticeProgress)
+      .where(
+        and(
+          eq(lessonPracticeProgress.userId, userId),
+          eq(lessonPracticeProgress.lessonId, lessonId),
+        ),
+      )
+      .limit(1);
+
+    return {
+      lessonId: practiceSet.lessonId,
+      lessonTitle: practiceSet.lessonTitle,
+      subjectCode: practiceSet.subjectCode,
+      questions: practiceSet.questions.map((q) => ({
+        id: q.id,
+        type: q.type,
+        difficulty: q.difficulty,
+        prompt: q.prompt,
+        diagramSvg: q.diagramSvg,
+        choices: q.choices,
+      })),
+      progress: existing ?? {
+        attemptsCount: 0,
+        bestScore: 0,
+        totalQuestions: practiceSet.questions.length,
+        bestPercentage: 0,
+        perfected: false,
+      },
+    };
+  }
+
+  async submitLessonPractice(
+    userId: string,
+    lessonId: string,
+    dto: SubmitLessonPracticeDto,
+  ): Promise<LessonPracticeSubmitResultDto> {
+    const practiceSet = await this.contentService.findLessonPracticeSet(lessonId);
+    if (!practiceSet) {
+      throw new NotFoundException('Lesson not found');
+    }
+    if (!practiceSet.isFreePreview) {
+      const entitled = await this.paymentsService.hasActiveEntitlement(
+        userId,
+        practiceSet.programId,
+      );
+      if (!entitled) {
+        throw new ForbiddenException('Active subscription required');
+      }
+    }
+
+    const answerMap = new Map(
+      dto.answers.map((a) => [a.questionId, a.answer]),
+    );
+    const results = practiceSet.questions.map((q) => {
+      const userAnswer = answerMap.get(q.id) ?? '';
+      return {
+        questionId: q.id,
+        difficulty: q.difficulty,
+        correct: userAnswer
+          ? gradeAnswer(q.type, q.answerKey, userAnswer)
+          : false,
+        correctAnswer: q.answerKey,
+        explanation: q.explanation,
+        detailedSolution: q.detailedSolution,
+      };
+    });
+
+    const totalQuestions = practiceSet.questions.length;
+    const score = results.filter((r) => r.correct).length;
+    const percentage =
+      totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
+    const perfected = totalQuestions > 0 && score === totalQuestions;
+
+    const db = this.requireDb();
+    const [existing] = await db
+      .select({
+        attemptsCount: lessonPracticeProgress.attemptsCount,
+        bestScore: lessonPracticeProgress.bestScore,
+        bestPercentage: lessonPracticeProgress.bestPercentage,
+        perfected: lessonPracticeProgress.perfected,
+      })
+      .from(lessonPracticeProgress)
+      .where(
+        and(
+          eq(lessonPracticeProgress.userId, userId),
+          eq(lessonPracticeProgress.lessonId, lessonId),
+        ),
+      )
+      .limit(1);
+
+    const nextProgress = {
+      attemptsCount: (existing?.attemptsCount ?? 0) + 1,
+      bestScore: Math.max(existing?.bestScore ?? 0, score),
+      totalQuestions,
+      bestPercentage: Math.max(existing?.bestPercentage ?? 0, percentage),
+      perfected: Boolean(existing?.perfected || perfected),
+    };
+
+    await db
+      .insert(lessonPracticeProgress)
+      .values({
+        userId,
+        lessonId,
+        attemptsCount: nextProgress.attemptsCount,
+        bestScore: nextProgress.bestScore,
+        totalQuestions: nextProgress.totalQuestions,
+        bestPercentage: nextProgress.bestPercentage,
+        perfected: nextProgress.perfected,
+        lastAttemptAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          lessonPracticeProgress.userId,
+          lessonPracticeProgress.lessonId,
+        ],
+        set: {
+          attemptsCount: nextProgress.attemptsCount,
+          bestScore: nextProgress.bestScore,
+          totalQuestions: nextProgress.totalQuestions,
+          bestPercentage: nextProgress.bestPercentage,
+          perfected: nextProgress.perfected,
+          lastAttemptAt: new Date(),
+        },
+      });
+
+    await db.insert(learningTrailEvents).values({
+      userId,
+      programId: practiceSet.programId,
+      lessonId: practiceSet.lessonId,
+      subjectCode: practiceSet.subjectCode,
+      lessonTitle: practiceSet.lessonTitle,
+      eventType: perfected ? 'practice_perfected' : 'practice_submitted',
+      title: perfected ? 'Lesson practice perfected!' : 'Practice score updated',
+      message: perfected
+        ? `Scored 100% on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`
+        : `Scored ${percentage}% (${score}/${totalQuestions}) on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`,
+      isRead: false,
+    });
+
+    return {
+      score,
+      totalQuestions,
+      percentage,
+      perfected,
+      progress: nextProgress,
+      results,
+    };
   }
 
   async checkPracticeAnswer(
@@ -440,6 +935,30 @@ export class LearningService {
       correct: gradeAnswer(q.type, q.answerKey, answer),
       correctAnswer: q.answerKey,
       explanation: q.explanation,
+      detailedSolution: q.detailedSolution,
+    };
+  }
+
+  async getQuestionSolution(
+    userId: string,
+    questionId: string,
+  ): Promise<QuestionSolutionDto> {
+    const q = await this.contentService.findQuestionAnswerKey(questionId);
+    if (!q) throw new NotFoundException('Question not found');
+    const entitled =
+      q.isFreePreview ||
+      (await this.paymentsService.hasActiveEntitlement(userId, q.programId));
+    if (!entitled) {
+      throw new ForbiddenException(
+        'Subscription required to view this detailed solution',
+      );
+    }
+    return {
+      questionId: q.id,
+      correctAnswer: q.answerKey,
+      explanation: q.explanation,
+      diagramSvg: q.diagramSvg,
+      detailedSolution: q.detailedSolution,
     };
   }
 

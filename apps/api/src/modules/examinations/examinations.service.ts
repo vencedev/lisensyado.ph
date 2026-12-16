@@ -15,7 +15,10 @@ import type { Database } from '../../db/index.js';
 import { examAttemptItems, examAttempts, examQuestions, exams } from '../../db/schema.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
 import { EXAM_TYPES, type ExamType } from './examinations.constants.js';
-import { ContentService } from '../content/content.service.js';
+import {
+  ContentService,
+  parseDetailedSolutionJson,
+} from '../content/content.service.js';
 import { gradeAnswer } from '../content/grading.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import type {
@@ -273,6 +276,139 @@ export class ExaminationsService implements OnModuleInit {
     return aggregateProgramSeasonExamStats(rows);
   }
 
+  async getLeaderboardExamStats(
+    programId: string,
+    userIds: string[],
+    since: Date,
+    options?: { subjectCode?: string; globalScope?: boolean },
+  ): Promise<{
+    users: Array<{
+      userId: string;
+      completedAttempts: number;
+      averageExamPct: number | null;
+      uniqueExamsCompleted: number;
+      bestExamCorrectAnswers: number;
+    }>;
+    flaggedAttemptsExcluded: number;
+  }> {
+    if (userIds.length === 0) {
+      return { users: [], flaggedAttemptsExcluded: 0 };
+    }
+    const filters = [
+      inArray(exams.examType, ['mock_board', 'evaluation']),
+      inArray(examAttempts.userId, userIds),
+      eq(examAttempts.status, 'submitted'),
+      gte(examAttempts.submittedAt, since),
+    ];
+    if (!options?.globalScope) {
+      filters.push(eq(exams.programId, programId));
+    }
+
+    const rows = await this.requireDb()
+      .select({
+        userId: examAttempts.userId,
+        examId: examAttempts.examId,
+        score: examAttempts.score,
+        totalItems: examAttempts.totalItems,
+        startedAt: examAttempts.startedAt,
+        submittedAt: examAttempts.submittedAt,
+        subjectBreakdownJson: examAttempts.subjectBreakdownJson,
+      })
+      .from(examAttempts)
+      .innerJoin(exams, eq(examAttempts.examId, exams.id))
+      .where(and(...filters))
+      .orderBy(asc(examAttempts.id));
+
+    const MIN_VALID_DURATION_MS = 10_000;
+    let flaggedAttemptsExcluded = 0;
+    const byUser = new Map<
+      string,
+      {
+        pctSum: number;
+        completedAttempts: number;
+        bestCorrectByExam: Map<string, number>;
+      }
+    >();
+
+    for (const row of rows) {
+      if (
+        row.totalItems > 1 &&
+        row.submittedAt &&
+        row.submittedAt.getTime() - row.startedAt.getTime() <
+          MIN_VALID_DURATION_MS
+      ) {
+        flaggedAttemptsExcluded += 1;
+        continue;
+      }
+
+      let correct = row.score ?? 0;
+      let total = row.totalItems;
+
+      if (options?.subjectCode && row.subjectBreakdownJson) {
+        try {
+          const breakdown = JSON.parse(row.subjectBreakdownJson) as Array<{
+            subjectCode: string;
+            correct: number;
+            total: number;
+          }>;
+          const sub = breakdown.find(
+            (b) => b.subjectCode === options.subjectCode,
+          );
+          if (!sub || sub.total <= 0) continue;
+          correct = sub.correct;
+          total = sub.total;
+        } catch {
+          continue;
+        }
+      }
+
+      if (total <= 0 || row.score === null) continue;
+      const pct = Math.round((correct / total) * 10000) / 100;
+
+      const entry = byUser.get(row.userId) ?? {
+        pctSum: 0,
+        completedAttempts: 0,
+        bestCorrectByExam: new Map<string, number>(),
+      };
+      entry.pctSum += pct;
+      entry.completedAttempts += 1;
+      const prevBest = entry.bestCorrectByExam.get(row.examId) ?? 0;
+      if (correct > prevBest) {
+        entry.bestCorrectByExam.set(row.examId, correct);
+      } else if (!entry.bestCorrectByExam.has(row.examId)) {
+        entry.bestCorrectByExam.set(row.examId, correct);
+      }
+      byUser.set(row.userId, entry);
+    }
+
+    const users: Array<{
+      userId: string;
+      completedAttempts: number;
+      averageExamPct: number | null;
+      uniqueExamsCompleted: number;
+      bestExamCorrectAnswers: number;
+    }> = [];
+
+    for (const [uid, entry] of byUser.entries()) {
+      let bestCorrectSum = 0;
+      for (const val of entry.bestCorrectByExam.values()) {
+        bestCorrectSum += val;
+      }
+      users.push({
+        userId: uid,
+        completedAttempts: entry.completedAttempts,
+        averageExamPct:
+          entry.completedAttempts > 0
+            ? Math.round((entry.pctSum / entry.completedAttempts) * 100) / 100
+            : null,
+        uniqueExamsCompleted: entry.bestCorrectByExam.size,
+        bestExamCorrectAnswers: bestCorrectSum,
+      });
+    }
+
+    return { users, flaggedAttemptsExcluded };
+  }
+
   async startAttempt(
     userId: string,
     examId: string,
@@ -349,6 +485,8 @@ export class ExaminationsService implements OnModuleInit {
           diagramSvgSnapshot: q.diagramSvg,
           choicesSnapshotJson: q.choicesJson,
           answerKeySnapshot: q.answerKey,
+          explanationSnapshot: q.explanation,
+          detailedSolutionSnapshotJson: q.detailedSolutionJson,
           sortOrder: idx + 1,
         })),
       );
@@ -430,6 +568,10 @@ export class ExaminationsService implements OnModuleInit {
         selectedAnswer: item.selectedAnswer,
         isCorrect: finalized ? item.isCorrect : null,
         correctAnswer: finalized ? item.answerKeySnapshot : null,
+        explanation: finalized ? (item.explanationSnapshot ?? null) : null,
+        detailedSolution: finalized
+          ? parseDetailedSolutionJson(item.detailedSolutionSnapshotJson)
+          : null,
       })),
     };
   }

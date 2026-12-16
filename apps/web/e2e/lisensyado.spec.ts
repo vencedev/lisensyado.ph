@@ -1,6 +1,493 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Lisensyado E2E journeys", () => {
+  test("registration does not display the sign-in device approval step", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          pathname === "/programs"
+            ? [
+                {
+                  id: "program-1",
+                  code: "CE",
+                  name: "Civil Engineering",
+                  subjects: [],
+                },
+              ]
+            : [],
+        ),
+      });
+    });
+
+    await page.goto("/register?approval=1");
+
+    await expect(
+      page.getByRole("heading", { name: "Create your account" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Full name")).toBeVisible();
+    await expect(page.getByText("Waiting for approval...")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Create account" }),
+    ).toBeVisible();
+  });
+
+  test("Program picker opens unselected and allows one selection", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          pathname === "/programs"
+            ? [
+                {
+                    id: "program-1",
+                    code: "CE",
+                    name: "Civil Engineering",
+                    subjects: [],
+                },
+                {
+                    id: "program-2",
+                    code: "ME",
+                    name: "Mechanical Engineering",
+                    subjects: [],
+                },
+              ]
+            : [],
+        ),
+      });
+    });
+
+    const programsLoaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/programs",
+    );
+    await page.goto("/register");
+    await programsLoaded;
+    const selectProgram = page.getByText("Select Program", { exact: true });
+    await expect(selectProgram).toBeVisible();
+    const selectProgramButton = page.getByRole("button", {
+      name: "Select Program",
+    });
+    await selectProgramButton.click();
+    await expect(
+      page.getByRole("dialog", { name: "Select Program" }),
+    ).toBeVisible();
+
+    const civilEngineering = page.getByRole("radio", {
+      name: /CE — Civil Engineering/,
+    });
+    const mechanicalEngineering = page.getByRole("radio", {
+      name: /ME — Mechanical Engineering/,
+    });
+    await expect(civilEngineering).not.toBeChecked();
+    await expect(mechanicalEngineering).not.toBeChecked();
+    await civilEngineering.click();
+    await expect(selectProgramButton).toContainText("Civil Engineering");
+    await expect(
+      page.getByRole("dialog", { name: "Select Program" }),
+    ).not.toBeVisible();
+
+    await selectProgramButton.click();
+    await expect(civilEngineering).toBeChecked();
+    await mechanicalEngineering.click();
+    await expect(selectProgramButton).toContainText("Mechanical Engineering");
+    await selectProgramButton.click();
+    await expect(civilEngineering).not.toBeChecked();
+    await expect(mechanicalEngineering).toBeChecked();
+  });
+
+  test("lesson search opens content and scopes Practice; Flash Cards popup filters Topics and review status", async ({
+    page,
+  }) => {
+    const overview = {
+      topics: [
+        {
+          id: "topic-structures",
+          parentId: null,
+          code: "STR",
+          name: "Structural Mechanics",
+          description: "",
+          sortOrder: 0,
+          children: [
+            {
+              id: "topic-beams",
+              parentId: "topic-structures",
+              code: "BM",
+              name: "Beam Analysis",
+              description: "",
+              sortOrder: 0,
+              children: [],
+            },
+            {
+              id: "topic-trusses",
+              parentId: "topic-structures",
+              code: "TR",
+              name: "Truss Analysis",
+              description: "",
+              sortOrder: 1,
+              children: [],
+            },
+          ],
+        },
+        {
+          id: "topic-other",
+          parentId: null,
+          code: "OTH",
+          name: "Other Topic",
+          description: "",
+          sortOrder: 1,
+          children: [],
+        },
+      ],
+      lessons: [
+        {
+          id: "lesson-1",
+          subjectId: "topic-beams",
+          subjectCode: "BM",
+          title: "Beam Design Fundamentals",
+          summary: "Learn beam design.",
+          bodyMarkdown: "Beam design content.",
+          isFreePreview: true,
+          locked: false,
+          completed: false,
+          materials: [],
+        },
+        {
+          id: "lesson-2",
+          subjectId: "topic-trusses",
+          subjectCode: "TR",
+          title: "Truss Design Fundamentals",
+          summary: "Learn truss design.",
+          bodyMarkdown: "Truss design content.",
+          isFreePreview: true,
+          locked: false,
+          completed: false,
+          materials: [],
+        },
+      ],
+      practiceQuestions: [
+        {
+          id: "question-1",
+          subjectId: "topic-beams",
+          subjectCode: "BM",
+          sourceLessonId: "lesson-1",
+          lessonTitle: "Beam Design Fundamentals",
+          type: "mcq",
+          prompt: "Beam question",
+          diagramSvg: null,
+          tags: [],
+          choices: ["A", "B"],
+        },
+        {
+          id: "question-2",
+          subjectId: "topic-trusses",
+          subjectCode: "TR",
+          sourceLessonId: "lesson-2",
+          lessonTitle: "Truss Design Fundamentals",
+          type: "mcq",
+          prompt: "Truss question",
+          diagramSvg: null,
+          tags: [],
+          choices: ["A", "B"],
+        },
+      ],
+      flashcards: [
+        {
+          id: "card-parent",
+          subjectId: "topic-structures",
+          subjectCode: "STR",
+          sourceLessonId: null,
+          front: "Parent card",
+          back: "Parent answer",
+          lastRating: "good",
+        },
+        {
+          id: "card-beam-1",
+          subjectId: "topic-beams",
+          subjectCode: "BM",
+          sourceLessonId: "lesson-1",
+          front: "Beam card one",
+          back: "Beam answer one",
+          lastRating: "again",
+        },
+        {
+          id: "card-beam-2",
+          subjectId: "topic-beams",
+          subjectCode: "BM",
+          sourceLessonId: "lesson-1",
+          front: "Beam card two",
+          back: "Beam answer two",
+          lastRating: null,
+        },
+        {
+          id: "card-truss",
+          subjectId: "topic-trusses",
+          subjectCode: "TR",
+          sourceLessonId: "lesson-2",
+          front: "Truss card",
+          back: "Truss answer",
+          lastRating: "hard",
+        },
+        {
+          id: "card-other",
+          subjectId: "topic-other",
+          subjectCode: "OTH",
+          sourceLessonId: null,
+          front: "Other card",
+          back: "Other answer",
+          lastRating: "easy",
+        },
+      ],
+    };
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const url = new URL(route.request().url());
+      const { pathname } = url;
+      let body: unknown = [];
+      if (pathname === "/auth/me") {
+        body = {
+          id: "reviewee-1",
+          email: "reviewee@example.test",
+          fullName: "Test Reviewee",
+          nickname: null,
+          role: "reviewee",
+        };
+      } else if (pathname === "/auth/portal-access") {
+        body = { capabilities: [], staffRoles: [] };
+      } else if (pathname === "/programs/registrations") {
+        body = [
+          {
+            programId: "program-1",
+            code: "CE",
+            name: "Civil Engineering",
+          },
+        ];
+      } else if (
+        pathname === "/learning/programs/program-1/overview"
+      ) {
+        body = overview;
+      } else if (pathname === "/learning/programs/program-1/search") {
+        body =
+          url.searchParams.get("q") === "moment"
+            ? [
+                {
+                  lessonId: "lesson-1",
+                  title: "Beam Design Fundamentals",
+                  subjectCode: "BM",
+                  blockId: "block-1",
+                  excerpt: String.raw`Moment distribution in a beam. \(M_u = \phi M_n\).`,
+                },
+              ]
+            : [];
+      } else if (pathname.endsWith("/document")) {
+        body = {
+          title: "Beam Design Fundamentals",
+          blocks: [
+            ...Array.from({ length: 30 }, (_, index) => ({
+              id: `intro-${index}`,
+              type: "paragraph",
+              text: "This introductory passage appears before the matching section and explains the lesson background in detail.",
+            })),
+            {
+              id: "block-1",
+              type: "paragraph",
+              text: String.raw`Moment distribution in a beam is used to find support moments. The factored moment is \(M_u = \phi M_n\).`,
+            },
+          ],
+        };
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    });
+
+    const overviewLoaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname ===
+      "/learning/programs/program-1/overview",
+    );
+    await page.goto("/modules");
+    await overviewLoaded;
+    await page.waitForLoadState("networkidle");
+    const search = page.getByRole("searchbox", {
+      name: "Search Topics, lessons, and content",
+    });
+    await search.fill("Structural Mechanics");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    const topicResult = page.getByRole("button", {
+      name: "Topic result: STR, Structural Mechanics",
+    });
+    await expect(topicResult).toBeVisible();
+    await topicResult.click();
+
+    await search.fill("Truss Design");
+    const suggestions = page.getByRole("region", {
+      name: "Search suggestions",
+    });
+    await expect(
+      suggestions.getByRole("button", {
+        name: "Lesson result: TR, Truss Design Fundamentals",
+      }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    const lessonResult = page.getByRole("button", {
+      name: "Lesson result: TR, Truss Design Fundamentals",
+    });
+    await expect(lessonResult).toBeVisible();
+    await lessonResult.click();
+    await expect(
+      page.getByRole("heading", { name: "Truss Design Fundamentals" }),
+    ).toBeVisible();
+
+    await search.fill("moment");
+    await expect(search).toHaveValue("moment");
+    const contentSuggestion = page
+      .getByRole("region", { name: "Search suggestions" })
+      .getByRole("button", {
+        name: "Content result: BM, Beam Design Fundamentals",
+      });
+    await expect(contentSuggestion).toBeVisible();
+    await expect(contentSuggestion.locator(".katex")).toBeVisible();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(search).toHaveValue("moment");
+    await expect(page.getByRole("button", { name: "Clear" })).toBeVisible();
+    await expect(page.getByText("Search results for “moment”")).toBeVisible();
+    const contentResult = page.getByRole("button", {
+      name: "Content result: BM, Beam Design Fundamentals",
+    });
+    await expect(contentResult).toBeVisible();
+    await contentResult.click();
+    await expect(
+      page.getByRole("heading", { name: "Beam Design Fundamentals" }),
+    ).toBeVisible();
+    const matchedBlock = page.locator('[data-block-id="block-1"]');
+    await expect(matchedBlock.locator("mark")).toHaveText("Moment");
+    await expect(matchedBlock).toBeInViewport();
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+    await expect(
+      page.getByRole("link", { name: "Go to flashcards" }),
+    ).toHaveAttribute(
+      "href",
+      "/flash-cards?lessonId=lesson-1&programId=program-1",
+    );
+    await expect(page.getByRole("searchbox")).toHaveCount(1);
+    await page.getByRole("link", { name: "Go to questions" }).click();
+    await expect(page).toHaveURL(/\/practice\?lessonId=lesson-1$/);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Questions filtered for" }),
+    ).toContainText("Beam Design Fundamentals");
+    await expect(
+      page.getByRole("button", { name: "Practice Lesson" }),
+    ).toBeVisible();
+    await expect(page.getByText("Beam question")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Truss Design Fundamentals" }),
+    ).toHaveCount(0);
+
+    await page.goto("/flash-cards");
+    await expect(page.locator(".flip-front-body h3")).toBeVisible();
+    const readDeckOrder = async (
+      cardCount = overview.flashcards.length,
+    ) => {
+      const order: string[] = [];
+      for (let index = 0; index < cardCount; index += 1) {
+        order.push(
+          (await page.locator(".flip-front-body h3").innerText()).trim(),
+        );
+        if (index < cardCount - 1) {
+          await page.getByRole("button", { name: "Next card" }).click();
+        }
+      }
+      return order;
+    };
+    const sourceOrder = overview.flashcards.map((card) => card.front);
+    const firstOrder = await readDeckOrder();
+    expect([...firstOrder].sort()).toEqual([...sourceOrder].sort());
+    expect(firstOrder).not.toEqual(sourceOrder);
+    const overviewReloaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname ===
+      "/learning/programs/program-1/overview",
+    );
+    await page.reload();
+    await overviewReloaded;
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".flip-front-body h3")).toBeVisible();
+    const secondOrder = await readDeckOrder();
+    expect([...secondOrder].sort()).toEqual([...sourceOrder].sort());
+    expect(secondOrder).not.toEqual(sourceOrder);
+
+    const filterButton = page.getByRole("button", {
+      name: "Filter flash cards",
+    });
+    await filterButton.click();
+    const filterDialog = page.getByRole("dialog", {
+      name: "Flashcard filters",
+    });
+    await expect(filterDialog).toBeVisible();
+    await expect(
+      filterDialog.getByRole("group", { name: "Review status" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(filterDialog).not.toBeVisible();
+    await expect(filterButton).toBeFocused();
+
+    await filterButton.click();
+    await page
+      .getByRole("dialog", { name: "Flashcard filters" })
+      .getByRole("group", { name: "Review status" })
+      .getByRole("button", { name: "Again" })
+      .click();
+    await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
+    await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card one");
+
+    await filterButton.click();
+    await page
+      .getByRole("dialog", { name: "Flashcard filters" })
+      .getByRole("group", { name: "Review status" })
+      .getByRole("button", { name: "Not reviewed" })
+      .click();
+    await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
+    await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card two");
+
+    await filterButton.click();
+    await page
+      .getByRole("dialog", { name: "Flashcard filters" })
+      .getByRole("group", { name: "Topics" })
+      .getByRole("button", { name: /Structural Mechanics/ })
+      .click();
+    await expect(page.getByText(/Card 1 \/ 4/)).toBeVisible();
+    await filterButton.click();
+    await page
+      .getByRole("dialog", { name: "Flashcard filters" })
+      .getByRole("group", { name: "Topics" })
+      .getByRole("button", { name: /Beam Analysis/ })
+      .click();
+    await expect(page.getByText(/Card 1 \/ 2/)).toBeVisible();
+
+    await page.goto("/flash-cards?lessonId=lesson-1&programId=program-1");
+    await expect(
+      page.getByRole("status").filter({
+        hasText: "Flashcards filtered for Beam Design Fundamentals.",
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/Card 1 \/ 2/)).toBeVisible();
+    const lessonDeckOrder = await readDeckOrder(2);
+    expect([...lessonDeckOrder].sort()).toEqual(
+      ["Beam card one", "Beam card two"].sort(),
+    );
+  });
+
   test("admin must preview imported lesson JSON before publishing", async ({
     page,
   }) => {
@@ -1706,6 +2193,109 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(page.locator(".katex-display")).toHaveCount(1);
   });
 
+  test("lesson flashcard selection opens in a popup", async ({ page }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "flashcard-popup-user",
+              email: "flashcard-popup@lisensyado.ph",
+              fullName: "Flashcard Popup",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "flashcard-popup-program",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname ===
+                  "/learning/programs/flashcard-popup-program/overview"
+                ? {
+                    lessons: [
+                      {
+                        id: "flashcard-popup-lesson",
+                        subjectCode: "MSTE",
+                        title: "Popup Test Lesson",
+                        summary: "A lesson for testing flashcard selection.",
+                        bodyMarkdown: "Test lesson content.",
+                        isFreePreview: true,
+                        locked: false,
+                        completed: false,
+                      },
+                    ],
+                    practiceQuestions: [],
+                    flashcards: [],
+                  }
+                : pathname ===
+                    "/learning/lessons/flashcard-popup-lesson/flashcards"
+                  ? [
+                      {
+                        id: "flashcard-popup-card-one",
+                        front: "What is present worth?",
+                        back: "The current value of a future cash flow.",
+                        activated: true,
+                      },
+                      {
+                        id: "flashcard-popup-card-two",
+                        front: "What is future worth?",
+                        back: "The value of a cash flow at a future date.",
+                        activated: false,
+                      },
+                    ]
+                  : [];
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/learn/flashcard-popup-program?tab=lessons");
+    await page.getByRole("button", { name: /MSTE/ }).first().click();
+    await page.getByRole("button", { name: /Popup Test Lesson/ }).click();
+
+    await page.getByRole("button", { name: "Choose flashcards" }).click();
+    const flashcardDialog = page.getByRole("dialog", {
+      name: "Activate Lesson Flashcards",
+    });
+    await expect(flashcardDialog).toBeVisible();
+    await expect(flashcardDialog.getByRole("checkbox")).toHaveCount(2);
+    await expect(
+      flashcardDialog.getByText("1 selected", { exact: true }),
+    ).toBeVisible();
+    await flashcardDialog.getByRole("checkbox").nth(1).check();
+    await expect(
+      flashcardDialog.getByText("2 selected", { exact: true }),
+    ).toBeVisible();
+    await flashcardDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(flashcardDialog).not.toBeVisible();
+
+    await page.getByRole("button", { name: "Choose flashcards" }).click();
+    await expect(
+      flashcardDialog.getByText("1 selected", { exact: true }),
+    ).toBeVisible();
+    await flashcardDialog.getByRole("button", { name: "Select all" }).click();
+    await expect(
+      flashcardDialog.getByText("2 selected", { exact: true }),
+    ).toBeVisible();
+    await flashcardDialog.getByRole("button", { name: "Clear" }).click();
+    await expect(
+      flashcardDialog.getByText("0 selected", { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(flashcardDialog).not.toBeVisible();
+  });
+
   test("unauthenticated / redirects to /login", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/login(?:\?.*)?$/);
@@ -2359,9 +2949,16 @@ test.describe("Lisensyado E2E journeys", () => {
     const uniqueEmail = `e2e_${Date.now()}@lisensyado.ph`;
 
     // 1. Register (selecting Program + Target Exam Schedule)
+    const programsLoaded = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/programs",
+    );
     await page.goto("/register");
+    await programsLoaded;
     await page.getByLabel("Full name").fill("E2E Reviewee");
-    await page.getByRole("button", { name: /CE — Civil Engineering/i }).click();
+    await page.getByText("Select Program", { exact: true }).click();
+    await page
+      .getByRole("checkbox", { name: /CE — Civil Engineering/i })
+      .check();
     await page.getByLabel("Target Exam Schedule").fill("2027-04-20");
     await page.getByLabel("Email").fill(uniqueEmail);
     await page.getByLabel("Password", { exact: true }).fill("password123");
@@ -3110,5 +3707,340 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(page.getByRole("status")).toContainText(
       "Timed Practice Score: 1 / 1 (100%)",
     );
+  });
+
+  test("leaderboards, personalized study planner, and detailed solutions work together", async ({
+    page,
+  }) => {
+    let plannerGenerated = false;
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/planner/programs/prog-ce/generate") {
+        plannerGenerated = true;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            programId: "prog-ce",
+            programCode: "CE",
+            programName: "Civil Engineering",
+            boardExamDate: "2027-04-20",
+            daysUntilExam: 125,
+            streakCount: 3,
+            consistencyPctLast7Days: 43,
+            weeklyMinutesLogged: 90,
+            weeklyMinutesTarget: 180,
+            weeklyCompletionPct: 50,
+            weakTopics: [
+              {
+                subjectCode: "ST",
+                subjectName: "Structural Engineering",
+                masteryPct: 28,
+                lessonsCompleted: 1,
+                lessonsTotal: 5,
+                examAccuracyPct: 60,
+                priority: "high",
+                reason: "Low mastery (28%) — prioritize lessons.",
+              },
+            ],
+            subjectTargets: [
+              {
+                subjectCode: "ST",
+                subjectName: "Structural Engineering",
+                weeklyTargetMinutes: 180,
+                targetMasteryPct: 80,
+                loggedMinutesThisWeek: 90,
+                masteryPct: 28,
+              },
+            ],
+            schedule: [
+              {
+                id: "plan-1",
+                subjectCode: "ST",
+                title: "Study Lesson: Beam Shear & Moment",
+                itemType: "lesson",
+                scheduledDate: "2026-12-16",
+                targetMinutes: 60,
+                completedAt: null,
+                isAutoGenerated: true,
+              },
+            ],
+            recentSessions: [],
+            recommendations: [
+              "Prioritize ST (Structural Engineering) — current mastery is 28%.",
+            ],
+          }),
+        });
+        return;
+      }
+
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "rev-1",
+              email: "rev@lisensyado.ph",
+              fullName: "Reviewee User",
+              nickname: null,
+              role: "reviewee",
+              targetExamDate: "2027-04-20",
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "prog-ce",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname === "/learning/programs/prog-ce/overview"
+                ? {
+                    topics: [],
+                    lessons: [],
+                    practiceQuestions: [],
+                    flashcards: [],
+                  }
+                : pathname ===
+                    "/progress/programs/prog-ce/leaderboards/current"
+                  ? {
+                      programId: "prog-ce",
+                      programCode: "CE",
+                      programName: "Civil Engineering",
+                      period: "weekly",
+                      scope: "global",
+                      subjectCode: null,
+                      subjects: ["MSTE", "ST"],
+                      currentSeason: {
+                        id: "s1",
+                        boardExamDate: "2027-04-20",
+                        startsAt: "2026-12-01T00:00:00Z",
+                        endsAt: null,
+                      },
+                      personalSummary: {
+                        totalParticipants: 12,
+                        xpRank: 2,
+                        xpValue: 240,
+                        averageScoreRank: 1,
+                        averageScoreValue: 88,
+                        readinessRank: 2,
+                        readinessValue: 72,
+                        examActivityRank: 1,
+                        examActivityValue: 3,
+                        flaggedAttemptsExcluded: 1,
+                      },
+                      fairPlayRules: [
+                        "Only submitted Mock Board and Evaluation exam attempts count toward exam rankings.",
+                      ],
+                      xp: [
+                        {
+                          rank: 1,
+                          displayName: "Top Reviewee",
+                          avatarUrl: null,
+                          value: 310,
+                          isCurrentUser: false,
+                        },
+                        {
+                          rank: 2,
+                          displayName: "Reviewee User",
+                          avatarUrl: null,
+                          value: 240,
+                          isCurrentUser: true,
+                        },
+                      ],
+                      averageExamScore: [],
+                      readiness: [],
+                      examActivity: [],
+                    }
+                  : pathname === "/planner/programs/prog-ce"
+                    ? {
+                        programId: "prog-ce",
+                        programCode: "CE",
+                        programName: "Civil Engineering",
+                        boardExamDate: "2027-04-20",
+                        daysUntilExam: 125,
+                        streakCount: 3,
+                        consistencyPctLast7Days: 43,
+                        weeklyMinutesLogged: 90,
+                        weeklyMinutesTarget: 180,
+                        weeklyCompletionPct: 50,
+                        weakTopics: [
+                          {
+                            subjectCode: "ST",
+                            subjectName: "Structural Engineering",
+                            masteryPct: 28,
+                            lessonsCompleted: 1,
+                            lessonsTotal: 5,
+                            examAccuracyPct: 60,
+                            priority: "high",
+                            reason: "Low mastery (28%) — prioritize lessons.",
+                          },
+                        ],
+                        subjectTargets: [
+                          {
+                            subjectCode: "ST",
+                            subjectName: "Structural Engineering",
+                            weeklyTargetMinutes: 180,
+                            targetMasteryPct: 80,
+                            loggedMinutesThisWeek: 90,
+                            masteryPct: 28,
+                          },
+                        ],
+                        schedule: plannerGenerated
+                          ? [
+                              {
+                                id: "plan-1",
+                                subjectCode: "ST",
+                                title: "Study Lesson: Beam Shear & Moment",
+                                itemType: "lesson",
+                                scheduledDate: "2026-12-16",
+                                targetMinutes: 60,
+                                completedAt: null,
+                                isAutoGenerated: true,
+                              },
+                            ]
+                          : [],
+                        recentSessions: [],
+                        recommendations: [
+                          "Prioritize ST (Structural Engineering) — current mastery is 28%.",
+                        ],
+                      }
+                    : [];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/leaderboards");
+    await expect(
+      page.getByRole("heading", { name: "Leaderboards" }),
+    ).toBeVisible();
+    await expect(page.getByText("#2").first()).toBeVisible();
+    await expect(page.getByText("240 XP earned")).toBeVisible();
+    await expect(
+      page.getByText(/1 invalid attempt filtered/i),
+    ).toBeVisible();
+
+    await page.goto("/planner");
+    await expect(page.getByText("125d")).toBeVisible();
+    await expect(
+      page.getByText(/high priority · 28%/i),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Generate Adaptive 7-Day Plan" })
+      .click();
+    await expect(
+      page.getByText("Study Lesson: Beam Shear & Moment"),
+    ).toBeVisible();
+  });
+
+  test("guided Subjects & Lessons displays estimated learning time and step-by-step navigation", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "user-guided-1",
+              email: "guided@lisensyado.ph",
+              fullName: "Guided Reviewee",
+              nickname: null,
+              role: "reviewee",
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "prog-ce",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname === "/learning/programs/prog-ce/overview"
+                ? {
+                    topics: [
+                      {
+                        id: "sub-mste",
+                        parentId: null,
+                        code: "MSTE",
+                        name: "Mathematics & Surveying",
+                        description: "Core math and surveying principles.",
+                        sortOrder: 0,
+                        children: [],
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "les-1",
+                        subjectId: "sub-mste",
+                        subjectCode: "MSTE",
+                        title: "Integral Calculus Foundations",
+                        summary: "Antiderivatives and definite integrals.",
+                        bodyMarkdown: "Review integration rules first.",
+                        isFreePreview: true,
+                        estimatedMinutes: 25,
+                        locked: false,
+                        completed: true,
+                        materials: [],
+                      },
+                      {
+                        id: "les-2",
+                        subjectId: "sub-mste",
+                        subjectCode: "MSTE",
+                        title: "Differential Equations",
+                        summary: "First-order separable equations.",
+                        bodyMarkdown: "Solve dy/dx = ky step by step.",
+                        isFreePreview: true,
+                        estimatedMinutes: 35,
+                        locked: false,
+                        completed: false,
+                        materials: [],
+                      },
+                    ],
+                    practiceQuestions: [],
+                    flashcards: [],
+                  }
+                : pathname.startsWith("/learning/lessons/")
+                  ? {
+                      blocks: [],
+                      version: 1,
+                    }
+                  : null;
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data ?? {}),
+      });
+    });
+
+    await page.goto("/modules");
+    await expect(
+      page.getByRole("heading", { name: "Subjects & Lessons" }),
+    ).toBeVisible();
+    await expect(page.getByText("1/2 lessons completed")).toBeVisible();
+    await expect(page.getByText("~35 min remaining · 1h total")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Differential Equations" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Continue Guided Lesson →" })
+      .click();
+    await expect(
+      page.getByText(/MSTE · Free Preview · ~35 min estimated/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: /← Previous: Integral Calculus Foundations/,
+      }),
+    ).toBeVisible();
   });
 });

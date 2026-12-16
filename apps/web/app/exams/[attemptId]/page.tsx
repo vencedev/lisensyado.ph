@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AlarmCheckIcon } from "pulsoicon-react";
 import { Suspense, useEffect, useState } from "react";
+import { DetailedSolutionCard } from "@/components/content/DetailedSolutionCard";
 import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
@@ -261,20 +262,27 @@ function ExamAttemptInner() {
                     )}
 
                     {locked && item.correctAnswer !== null && (
-                      <p
-                        className={`text-xs font-medium ${
-                          item.isCorrect ? "text-accent" : "text-red-700"
-                        }`}
-                      >
-                        {item.isCorrect
-                          ? "Correct"
-                          : (
-                            <>
-                              Incorrect · Answer:{" "}
-                              <MathText text={item.correctAnswer ?? ""} />
-                            </>
-                          )}
-                      </p>
+                      <div className="space-y-2">
+                        <p
+                          className={`text-xs font-medium ${
+                            item.isCorrect ? "text-accent" : "text-red-700"
+                          }`}
+                        >
+                          {item.isCorrect
+                            ? "Correct"
+                            : (
+                              <>
+                                Incorrect · Answer:{" "}
+                                <MathText text={item.correctAnswer ?? ""} />
+                              </>
+                            )}
+                        </p>
+                        <DetailedSolutionCard
+                          correctAnswer={item.correctAnswer}
+                          explanation={item.explanation}
+                          detailedSolution={item.detailedSolution}
+                        />
+                      </div>
                     )}
                   </div>
                 );

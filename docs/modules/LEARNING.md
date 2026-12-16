@@ -1,6 +1,6 @@
 # Learning Activity Module
 
-**Status:** Proposed boundary; detailed behavior not yet approved.
+**Status:** Proposed boundary; broader module behavior remains open.
 
 ## Purpose and ownership
 
@@ -18,6 +18,21 @@ Dependencies are through public module interfaces, not private repositories/enti
 - flashcard review activity
 - practice activity if not a formal exam
 - learning event emission
+
+## Approved learner navigation behavior
+
+- **Subjects & Lessons** suggests matching Topics and Lesson titles while
+  typing, then searches accessible Lesson document content through the existing
+  Program search endpoint. Math in result titles and excerpts is rendered.
+  Selecting a content result opens its Lesson, scrolls to the matching block,
+  and highlights the searched text when it appears in the block text.
+- A Lesson reader links to Practice Center with that Lesson's source questions
+  preselected. Reviewees start the practice session themselves.
+- The Lesson reader links to Flash Cards filtered to that Lesson's active cards.
+- Flash Cards are shuffled on entry. A popup filters by Topic (including nested
+  Topics) or review status (Not reviewed, Again, Hard, Good, or Easy).
+- Practice Center accepts a `lessonId` query parameter to show questions linked
+  to that Lesson.
 
 ## Boundary rules
 

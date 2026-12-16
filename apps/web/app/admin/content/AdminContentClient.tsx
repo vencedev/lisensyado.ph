@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "@/lib/api.types";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
-import { AI_MASTER_PROMPT } from "@/lib/ai-master-prompt";
+import {
+  AI_MASTER_PROMPT,
+  EXAM_PROGRAM_AI_PROMPT,
+} from "@/lib/ai-master-prompt";
 import { buildEmbeddedLessonHtml } from "@/lib/embedded-lesson-html";
 import { useActivePortalId } from "@/lib/active-portal";
 import { api } from "@/lib/api";
@@ -73,13 +76,20 @@ export default function AdminContentClient() {
   const [isCreateLessonOpen, setIsCreateLessonOpen] = useState(false);
   const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
   const [topicToEditId, setTopicToEditId] = useState<string | null>(null);
+  const [topicParentEditId, setTopicParentEditId] = useState<string>("");
   const [topicToDeleteId, setTopicToDeleteId] = useState<string | null>(null);
+  const [movingLesson, setMovingLesson] = useState<AuthoringLesson | null>(null);
+  const [moveTargetSubjectId, setMoveTargetSubjectId] = useState("");
   const [topicCode, setTopicCode] = useState("");
   const [topicTitle, setTopicTitle] = useState("");
   const [topicDescription, setTopicDescription] = useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [lessonSummary, setLessonSummary] = useState("");
   const [lessonBody, setLessonBody] = useState("");
+  const [lessonSubjectId, setLessonSubjectId] = useState("");
+  const [lessonEstimatedMinutes, setLessonEstimatedMinutes] = useState("20");
+  const [createLessonJsonText, setCreateLessonJsonText] = useState("");
+  const [createLessonJsonFileName, setCreateLessonJsonFileName] = useState("");
   const [lessonDocumentJson, setLessonDocumentJson] = useState("");
   const [lessonJsonFileName, setLessonJsonFileName] = useState("");
   const [lessonActionLesson, setLessonActionLesson] =
@@ -92,11 +102,19 @@ export default function AdminContentClient() {
   const [previewDocument, setPreviewDocument] =
     useState<EmbeddedLessonImportPreviewState | null>(null);
   const [showAiPrompt, setShowAiPrompt] = useState(false);
+  const [showExamProgramPrompt, setShowExamProgramPrompt] = useState(false);
   const [isFreePreview, setIsFreePreview] = useState(false);
   const [isAddProgramOpen, setIsAddProgramOpen] = useState(false);
   const [programCode, setProgramCode] = useState("");
   const [programName, setProgramName] = useState("");
   const [programDescription, setProgramDescription] = useState("");
+  const [programExamGuidelines, setProgramExamGuidelines] = useState("");
+  const [programExamCoverage, setProgramExamCoverage] = useState("");
+  const [isExamInfoOpen, setIsExamInfoOpen] = useState(false);
+  const [isExamJsonOpen, setIsExamJsonOpen] = useState(false);
+  const [examProgramJsonText, setExamProgramJsonText] = useState("");
+  const [editExamGuidelines, setEditExamGuidelines] = useState("");
+  const [editExamCoverage, setEditExamCoverage] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const portalAccess = useQuery({
@@ -159,6 +177,8 @@ export default function AdminContentClient() {
           code: programCode.trim(),
           name: programName.trim(),
           description: programDescription.trim(),
+          examGuidelines: programExamGuidelines.trim() || null,
+          examCoverage: programExamCoverage.trim() || null,
         },
       });
       if (res.error || !res.data) {
@@ -171,9 +191,74 @@ export default function AdminContentClient() {
       setProgramCode("");
       setProgramName("");
       setProgramDescription("");
+      setProgramExamGuidelines("");
+      setProgramExamCoverage("");
       setIsAddProgramOpen(false);
       setFeedback("Program created.");
       void queryClient.invalidateQueries({ queryKey: ["programs"] });
+    },
+  });
+
+  const updateProgramExamInfo = useMutation({
+    mutationFn: async (targetProgramId: string) => {
+      const res = await api.PATCH("/programs/{programId}/exam-requirements", {
+        params: { path: { programId: targetProgramId } },
+        body: {
+          examGuidelines: editExamGuidelines.trim() || null,
+          examCoverage: editExamCoverage.trim() || null,
+        },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to save Exam Requirements & Coverage.");
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setIsExamInfoOpen(false);
+      setFeedback("Exam Requirements & Coverage updated.");
+      void queryClient.invalidateQueries({ queryKey: ["programs"] });
+    },
+    onError: (error) => {
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Unable to save Exam Requirements & Coverage.",
+      );
+    },
+  });
+
+  const importProgramExamJson = useMutation({
+    mutationFn: async (targetProgramId: string) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(examProgramJsonText);
+      } catch {
+        throw new Error("Exam program JSON must be valid JSON.");
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Exam program JSON must be a JSON object.");
+      }
+      const res = await api.POST("/programs/{programId}/exam-program-json", {
+        params: { path: { programId: targetProgramId } },
+        body: { document: parsed as Record<string, unknown> },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to import exam program JSON.");
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setIsExamJsonOpen(false);
+      setExamProgramJsonText("");
+      setFeedback("Exam Program JSON imported and reflected as Exam Requirements.");
+      void queryClient.invalidateQueries({ queryKey: ["programs"] });
+    },
+    onError: (error) => {
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Unable to import exam program JSON.",
+      );
     },
   });
   const programId = visiblePrograms.some(
@@ -226,6 +311,7 @@ export default function AdminContentClient() {
 
   function openTopicEditor(subject: AuthoringSubject) {
     setTopicToEditId(subject.id);
+    setTopicParentEditId(subject.parentId ?? "");
     setTopicCode(subject.code);
     setTopicTitle(subject.name);
     setTopicDescription(subject.description);
@@ -233,12 +319,36 @@ export default function AdminContentClient() {
     setIsAddTopicOpen(true);
   }
 
+  function formatTopicPath(subjectId: string): string {
+    const path = findTopicPath(topicTree, subjectId);
+    if (path.length === 0) return "";
+    return path.map((t) => `${t.code} (${t.name})`).join(" / ");
+  }
+
+  function isTopicDescendant(
+    candidateParentId: string,
+    movingTopicId: string,
+  ): boolean {
+    if (candidateParentId === movingTopicId) return true;
+    const byId = new Map(
+      (authoring?.subjects ?? []).map((s) => [s.id, s.parentId]),
+    );
+    let cursor: string | null | undefined = candidateParentId;
+    while (cursor) {
+      if (cursor === movingTopicId) return true;
+      cursor = byId.get(cursor) ?? null;
+    }
+    return false;
+  }
+
   function openLessonEditor(lesson: AuthoringLesson) {
     setSelectedLessonId(lesson.id);
     setEditingLessonId(lesson.id);
+    setLessonSubjectId(lesson.subjectId);
     setLessonTitle(lesson.title);
     setLessonSummary(lesson.summary);
     setLessonBody(lesson.bodyMarkdown);
+    setLessonEstimatedMinutes(String(lesson.estimatedMinutes ?? 20));
     setFeedback(null);
     setIsCreateLessonOpen(true);
   }
@@ -273,32 +383,133 @@ export default function AdminContentClient() {
     }
   }
 
+  function applyDirectLessonJson(rawText: string) {
+    setCreateLessonJsonText(rawText);
+    if (!rawText.trim()) return;
+    try {
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return;
+      }
+      const extractedTitle =
+        typeof parsed.title === "string"
+          ? parsed.title.trim()
+          : typeof parsed.lessonTitle === "string"
+            ? parsed.lessonTitle.trim()
+            : "";
+      const extractedDescription =
+        typeof parsed.description === "string"
+          ? parsed.description.trim()
+          : typeof parsed.summary === "string"
+            ? parsed.summary.trim()
+            : typeof parsed.subtitle === "string"
+              ? parsed.subtitle.trim()
+              : typeof parsed.overview === "string"
+                ? parsed.overview.trim()
+                : "";
+      const extractedBody =
+        typeof parsed.bodyMarkdown === "string"
+          ? parsed.bodyMarkdown.trim()
+          : typeof parsed.body_markdown === "string"
+            ? parsed.body_markdown.trim()
+            : extractedDescription || extractedTitle;
+      const extractedMinutes =
+        typeof parsed.estimatedMinutes === "number"
+          ? parsed.estimatedMinutes
+          : typeof parsed.estimated_minutes === "number"
+            ? parsed.estimated_minutes
+            : null;
+
+      if (extractedTitle) setLessonTitle(extractedTitle);
+      if (extractedDescription) {
+        setLessonSummary(extractedDescription);
+      } else if (extractedTitle) {
+        setLessonSummary(extractedTitle);
+      }
+      if (extractedBody) setLessonBody(extractedBody);
+      if (extractedMinutes && extractedMinutes > 0) {
+        setLessonEstimatedMinutes(String(Math.round(extractedMinutes)));
+      }
+    } catch {
+      // ignore incomplete JSON while typing
+    }
+  }
+
   const createLesson = useMutation({
     mutationFn: async () => {
       if (!activeSubject) throw new Error("Select a Subject first.");
+      let parsedDirectJson: Record<string, unknown> | null = null;
+      if (createLessonJsonText.trim()) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(createLessonJsonText);
+        } catch {
+          throw new Error("Direct lesson JSON must be valid JSON.");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Direct lesson JSON must be a JSON object.");
+        }
+        parsedDirectJson = parsed as Record<string, unknown>;
+      }
+
+      const effectiveTitle = lessonTitle.trim();
+      const effectiveSummary = (lessonSummary.trim() || effectiveTitle).trim();
+      const effectiveBody = (lessonBody.trim() || effectiveSummary).trim();
+
+      const nextSortOrder =
+        topicLessons.length > 0
+          ? Math.max(...topicLessons.map((item) => item.sortOrder)) + 1
+          : 0;
+
       const res = await api.POST("/content/lessons", {
         body: {
           subjectId: activeSubject.id,
-          title: lessonTitle,
-          summary: lessonSummary,
-          bodyMarkdown: lessonBody,
+          title: effectiveTitle,
+          summary: effectiveSummary,
+          bodyMarkdown: effectiveBody,
+          estimatedMinutes: Math.max(
+            1,
+            Number.parseInt(lessonEstimatedMinutes, 10) || 20,
+          ),
           isFreePreview,
-          sortOrder: 0,
+          sortOrder: nextSortOrder,
         },
       });
       if (res.error || !res.data)
         throw new Error("Unable to publish the lesson.");
-      return res.data;
+
+      if (parsedDirectJson) {
+        const importRes = await api.POST(
+          "/content/lessons/{lessonId}/embedded-document",
+          {
+            params: { path: { lessonId: res.data.id } },
+            body: { document: parsedDirectJson },
+          },
+        );
+        if (importRes.error) {
+          throw new Error(
+            "Lesson created, but importing the embedded JSON failed. Open the lesson to retry.",
+          );
+        }
+      }
+      return { lesson: res.data, importedJson: Boolean(parsedDirectJson) };
     },
-    onSuccess: (lesson) => {
+    onSuccess: ({ lesson, importedJson }) => {
       setSelectedLessonId(lesson.id);
       setLessonTitle("");
       setLessonSummary("");
       setLessonBody("");
+      setLessonEstimatedMinutes("20");
+      setCreateLessonJsonText("");
+      setCreateLessonJsonFileName("");
       setIsFreePreview(false);
       setEditingLessonId(null);
       setIsCreateLessonOpen(false);
-      setFeedback("Lesson published. It is now available in the preview.");
+      setFeedback(
+        importedJson
+          ? "Lesson created and embedded JSON imported."
+          : "Lesson published. It is now available in the preview.",
+      );
       void refreshAuthoring();
     },
     onError: (error) =>
@@ -318,6 +529,11 @@ export default function AdminContentClient() {
           title: lessonTitle.trim(),
           summary: lessonSummary.trim(),
           bodyMarkdown: lessonBody.trim(),
+          ...(lessonSubjectId ? { subjectId: lessonSubjectId } : {}),
+          estimatedMinutes: Math.max(
+            1,
+            Number.parseInt(lessonEstimatedMinutes, 10) || 20,
+          ),
         },
       });
       if (res.error) {
@@ -336,6 +552,8 @@ export default function AdminContentClient() {
       setLessonTitle("");
       setLessonSummary("");
       setLessonBody("");
+      setLessonSubjectId("");
+      setLessonEstimatedMinutes("20");
       setEditingLessonId(null);
       setIsCreateLessonOpen(false);
       setFeedback("Lesson updated.");
@@ -345,6 +563,93 @@ export default function AdminContentClient() {
       setFeedback(
         error instanceof Error ? error.message : "Unable to update this lesson.",
       ),
+  });
+
+  const moveLessonToTopic = useMutation({
+    mutationFn: async ({
+      lesson,
+      targetSubjectId,
+    }: {
+      lesson: AuthoringLesson;
+      targetSubjectId: string;
+    }) => {
+      const res = await api.PATCH("/content/lessons/{lessonId}", {
+        params: { path: { lessonId: lesson.id } },
+        body: {
+          title: lesson.title,
+          summary: lesson.summary,
+          bodyMarkdown: lesson.bodyMarkdown,
+          estimatedMinutes: lesson.estimatedMinutes ?? 20,
+          subjectId: targetSubjectId,
+        },
+      });
+      if (res.error) {
+        throw new Error("Unable to move this lesson to the selected Topic.");
+      }
+      return targetSubjectId;
+    },
+    onSuccess: (targetSubjectId) => {
+      setMovingLesson(null);
+      setMoveTargetSubjectId("");
+      setSelectedSubjectId(targetSubjectId);
+      setFeedback("Lesson moved to the selected directory / Topic.");
+      void refreshAuthoring();
+    },
+    onError: (error) => {
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Unable to move this lesson.",
+      );
+    },
+  });
+
+  const moveLessonOrder = useMutation({
+    mutationFn: async ({
+      lessonId,
+      direction,
+    }: {
+      lessonId: string;
+      direction: -1 | 1;
+    }) => {
+      const idx = topicLessons.findIndex((l) => l.id === lessonId);
+      const targetIdx = idx + direction;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= topicLessons.length) {
+        return;
+      }
+      const reordered = [...topicLessons];
+      const [moved] = reordered.splice(idx, 1);
+      if (!moved) return;
+      reordered.splice(targetIdx, 0, moved);
+
+      await Promise.all(
+        reordered.map(async (item, sortOrder) => {
+          if (item.sortOrder === sortOrder) return;
+          const res = await api.PATCH("/content/lessons/{lessonId}", {
+            params: { path: { lessonId: item.id } },
+            body: {
+              title: item.title,
+              summary: item.summary,
+              bodyMarkdown: item.bodyMarkdown,
+              estimatedMinutes: item.estimatedMinutes ?? 20,
+              sortOrder,
+            },
+          });
+          if (res.error) {
+            throw new Error("Unable to reorder lessons.");
+          }
+        }),
+      );
+    },
+    onSuccess: () => {
+      setFeedback("Lesson order updated.");
+      void refreshAuthoring();
+    },
+    onError: (error) => {
+      setFeedback(
+        error instanceof Error ? error.message : "Unable to reorder lessons.",
+      );
+    },
   });
 
   const importDocument = useMutation({
@@ -561,6 +866,7 @@ export default function AdminContentClient() {
             code: topicCode.trim(),
             name: topicTitle.trim(),
             description: topicDescription.trim(),
+            parentId: topicParentEditId || null,
           },
         },
       );
@@ -579,6 +885,7 @@ export default function AdminContentClient() {
       setTopicCode("");
       setTopicTitle("");
       setTopicDescription("");
+      setTopicParentEditId("");
       setTopicToEditId(null);
       setIsAddTopicOpen(false);
       setFeedback("Topic updated.");
@@ -653,7 +960,7 @@ export default function AdminContentClient() {
     null;
 
   const topicLessonCards = activeSubject && canViewContent
-    ? topicLessons.map((lesson) => (
+    ? topicLessons.map((lesson, lessonIndex) => (
         <div key={lesson.id} className="relative min-h-36">
           <button
             type="button"
@@ -677,6 +984,55 @@ export default function AdminContentClient() {
             </span>
           </button>
           {canManageContent && <div className="absolute right-2 top-2 flex items-center gap-1">
+            {topicLessons.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label={`Move ${lesson.title} earlier`}
+                  title="Move earlier"
+                  disabled={lessonIndex === 0 || moveLessonOrder.isPending}
+                  onClick={() =>
+                    moveLessonOrder.mutate({
+                      lessonId: lesson.id,
+                      direction: -1,
+                    })
+                  }
+                  className="rounded-lg px-1.5 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-35 cursor-pointer"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${lesson.title} later`}
+                  title="Move later"
+                  disabled={
+                    lessonIndex === topicLessons.length - 1 ||
+                    moveLessonOrder.isPending
+                  }
+                  onClick={() =>
+                    moveLessonOrder.mutate({
+                      lessonId: lesson.id,
+                      direction: 1,
+                    })
+                  }
+                  className="rounded-lg px-1.5 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-35 cursor-pointer"
+                >
+                  →
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-label={`Move lesson ${lesson.title}`}
+              onClick={() => {
+                setMovingLesson(lesson);
+                setMoveTargetSubjectId(lesson.subjectId);
+              }}
+              disabled={moveLessonToTopic.isPending}
+              className="rounded-lg px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-50 cursor-pointer"
+            >
+              Move
+            </button>
             <button
               type="button"
               aria-label={`Edit lesson ${lesson.title}`}
@@ -817,7 +1173,248 @@ export default function AdminContentClient() {
                     </span>
                   </button>
                   {isSelected && (
-                    <div className="p-4">
+                    <div className="p-4 space-y-4">
+                      <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-extrabold uppercase tracking-wider text-accent">
+                              Exam Guidelines (Exam Requirements) &amp; Coverage
+                            </h3>
+                            <p className="text-[11px] text-ink-muted">
+                              Guidelines added here appear as Exam Requirements for Reviewees.
+                            </p>
+                          </div>
+                          {canManagePrograms && (
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsExamJsonOpen((prev) => !prev);
+                                  setIsExamInfoOpen(false);
+                                  if (!examProgramJsonText && program.examProgram) {
+                                    setExamProgramJsonText(
+                                      JSON.stringify(program.examProgram, null, 2),
+                                    );
+                                  }
+                                }}
+                                className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                              >
+                                {isExamJsonOpen ? "Close JSON Import" : "Import JSON"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!isExamInfoOpen) {
+                                    setEditExamGuidelines(
+                                      program.examGuidelines ?? "",
+                                    );
+                                    setEditExamCoverage(
+                                      program.examCoverage ?? "",
+                                    );
+                                  }
+                                  setIsExamInfoOpen((prev) => !prev);
+                                  setIsExamJsonOpen(false);
+                                }}
+                                className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                              >
+                                {isExamInfoOpen
+                                  ? "Close Editor"
+                                  : program.examGuidelines || program.examCoverage
+                                    ? "Edit Text"
+                                    : "Add Text"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {isExamJsonOpen ? (
+                          <div className="space-y-3 pt-1">
+                            <label className="block text-xs font-semibold text-ink-secondary">
+                              Upload Exam Program JSON file
+                              <input
+                                type="file"
+                                accept=".json,application/json"
+                                onChange={async (event) => {
+                                  const file = event.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const text = await file.text();
+                                    JSON.parse(text);
+                                    setExamProgramJsonText(text);
+                                  } catch {
+                                    setFeedback("Selected file is not valid JSON.");
+                                  }
+                                }}
+                                className="mt-1 block w-full text-xs text-ink-secondary"
+                              />
+                            </label>
+                            <label className="block text-xs font-semibold text-ink-secondary">
+                              Or paste Exam Program JSON
+                              <textarea
+                                value={examProgramJsonText}
+                                onChange={(e) =>
+                                  setExamProgramJsonText(e.target.value)
+                                }
+                                aria-label="Exam Program JSON"
+                                rows={8}
+                                placeholder='{"document_metadata": {...}, "schedule": [...], "general_instructions": {...}, "allowed_calculators": {...}}'
+                                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 font-mono text-xs text-ink"
+                              />
+                            </label>
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <p className="text-xs font-bold text-ink">
+                                    Exam Program AI Prompt
+                                  </p>
+                                  <p className="text-[11px] text-ink-muted">
+                                    Convert a PRC Board Exam Program PDF/text into the JSON format above.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShowExamProgramPrompt((v) => !v)
+                                  }
+                                  className="shrink-0 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-bold text-ink cursor-pointer"
+                                >
+                                  {showExamProgramPrompt
+                                    ? "Hide prompt"
+                                    : "View prompt"}
+                                </button>
+                              </div>
+                              {showExamProgramPrompt && (
+                                <div className="space-y-2 pt-1">
+                                  <textarea
+                                    readOnly
+                                    value={EXAM_PROGRAM_AI_PROMPT}
+                                    aria-label="Exam Program AI Prompt"
+                                    rows={8}
+                                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 font-mono text-xs text-ink"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await navigator.clipboard.writeText(
+                                          EXAM_PROGRAM_AI_PROMPT,
+                                        );
+                                        setFeedback(
+                                          "Exam Program AI Prompt copied.",
+                                        );
+                                      } catch {
+                                        setFeedback(
+                                          "Clipboard access was blocked. Select and copy the prompt text.",
+                                        );
+                                      }
+                                    }}
+                                    className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                                  >
+                                    Copy prompt
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsExamJsonOpen(false)}
+                                className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  importProgramExamJson.isPending ||
+                                  !examProgramJsonText.trim()
+                                }
+                                onClick={() =>
+                                  importProgramExamJson.mutate(program.id)
+                                }
+                                className="rounded-xl bg-accent px-4 py-1.5 text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
+                              >
+                                {importProgramExamJson.isPending
+                                  ? "Importing..."
+                                  : "Import Exam Program JSON"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : isExamInfoOpen ? (
+                          <div className="space-y-3 pt-1">
+                            <label className="block text-xs font-semibold text-ink-secondary">
+                              Exam Guidelines (shown as Exam Requirements)
+                              <textarea
+                                value={editExamGuidelines}
+                                onChange={(e) =>
+                                  setEditExamGuidelines(e.target.value)
+                                }
+                                aria-label="Exam Guidelines (Exam Requirements)"
+                                rows={4}
+                                placeholder="e.g., Valid PRC calculator only; 70% passing rating; complete all 3 core subjects..."
+                                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs text-ink"
+                              />
+                            </label>
+                            <label className="block text-xs font-semibold text-ink-secondary">
+                              Exam Coverage
+                              <textarea
+                                value={editExamCoverage}
+                                onChange={(e) =>
+                                  setEditExamCoverage(e.target.value)
+                                }
+                                aria-label="Exam Coverage"
+                                rows={4}
+                                placeholder="e.g., MSTE (35%), HGE (30%), PSAD (35%)..."
+                                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs text-ink"
+                              />
+                            </label>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsExamInfoOpen(false)}
+                                className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updateProgramExamInfo.isPending}
+                                onClick={() =>
+                                  updateProgramExamInfo.mutate(program.id)
+                                }
+                                className="rounded-xl bg-accent px-4 py-1.5 text-xs font-bold text-white disabled:opacity-60 cursor-pointer"
+                              >
+                                {updateProgramExamInfo.isPending
+                                  ? "Saving..."
+                                  : "Save Exam Requirements"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid gap-3 md:grid-cols-2 text-xs">
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3">
+                              <p className="font-bold text-ink">
+                                Exam Requirements
+                              </p>
+                              <p className="mt-1 whitespace-pre-line text-ink-secondary">
+                                {program.examGuidelines ||
+                                  "No exam guidelines added yet."}
+                              </p>
+                            </div>
+                            <div className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3">
+                              <p className="font-bold text-ink">
+                                Exam Coverage
+                              </p>
+                              <p className="mt-1 whitespace-pre-line text-ink-secondary">
+                                {program.examCoverage ||
+                                  "No exam coverage added yet."}
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       {authoringLoading ? (
                         <p className="text-sm text-ink-muted">Loading topics...</p>
                       ) : (
@@ -1499,6 +2096,28 @@ export default function AdminContentClient() {
                 className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
               />
             </label>
+            <label className="block text-xs font-semibold text-ink-secondary">
+              Exam Guidelines (optional, shown as Exam Requirements)
+              <textarea
+                value={programExamGuidelines}
+                onChange={(event) =>
+                  setProgramExamGuidelines(event.target.value)
+                }
+                aria-label="Exam Guidelines"
+                rows={2}
+                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-ink-secondary">
+              Exam Coverage (optional)
+              <textarea
+                value={programExamCoverage}
+                onChange={(event) => setProgramExamCoverage(event.target.value)}
+                aria-label="Exam Coverage"
+                rows={2}
+                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+              />
+            </label>
             {createProgram.isError && (
               <p role="alert" className="text-sm text-red-700">
                 {createProgram.error.message}
@@ -1628,6 +2247,81 @@ export default function AdminContentClient() {
                     </>}
               </p>
             </div>
+            {!isEditingLesson && (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-ink">
+                      Create directly from Lesson JSON (optional)
+                    </p>
+                    <p className="text-[11px] text-ink-muted">
+                      Upload or paste Lisensyado lesson JSON to auto-fill title,
+                      description/summary, and import blocks, questions &amp; flashcards.
+                    </p>
+                  </div>
+                  {createLessonJsonText.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateLessonJsonText("");
+                        setCreateLessonJsonFileName("");
+                      }}
+                      className="text-[11px] font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                    >
+                      Clear JSON
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  aria-label="Upload Lesson JSON file"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const text = await file.text();
+                      JSON.parse(text);
+                      setCreateLessonJsonFileName(file.name);
+                      applyDirectLessonJson(text);
+                    } catch {
+                      setFeedback("The selected file is not valid JSON.");
+                    }
+                  }}
+                  className="block w-full text-xs text-ink-secondary"
+                />
+                {createLessonJsonFileName && (
+                  <p className="text-[11px] font-semibold text-accent">
+                    Loaded: {createLessonJsonFileName}
+                  </p>
+                )}
+                <textarea
+                  value={createLessonJsonText}
+                  onChange={(event) => applyDirectLessonJson(event.target.value)}
+                  aria-label="Direct lesson JSON"
+                  rows={4}
+                  placeholder='{"title": "...", "description": "...", "blocks": [...], "questions": [...], "flashcards": [...]}'
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 font-mono text-xs text-ink"
+                />
+              </div>
+            )}
+            {isEditingLesson && authoring?.subjects && authoring.subjects.length > 0 && (
+              <label className="block text-xs font-semibold text-ink-secondary">
+                Move to Topic / Subject
+                <select
+                  value={lessonSubjectId}
+                  onChange={(event) => setLessonSubjectId(event.target.value)}
+                  aria-label="Move to Topic / Subject"
+                  className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                >
+                  {authoring.subjects.map((subj) => (
+                    <option key={subj.id} value={subj.id}>
+                      {formatTopicPath(subj.id) || `${subj.code} — ${subj.name}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="block text-xs font-semibold text-ink-secondary">
               Lesson title
               <input
@@ -1643,6 +2337,20 @@ export default function AdminContentClient() {
                 value={lessonSummary}
                 onChange={(event) => setLessonSummary(event.target.value)}
                 aria-label="Lesson summary"
+                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-ink-secondary">
+              Estimated learning time (minutes)
+              <input
+                type="number"
+                min={1}
+                max={600}
+                value={lessonEstimatedMinutes}
+                onChange={(event) =>
+                  setLessonEstimatedMinutes(event.target.value)
+                }
+                aria-label="Estimated learning time (minutes)"
                 className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
               />
             </label>
@@ -1681,6 +2389,9 @@ export default function AdminContentClient() {
                   setLessonTitle("");
                   setLessonSummary("");
                   setLessonBody("");
+                  setLessonEstimatedMinutes("20");
+                  setCreateLessonJsonText("");
+                  setCreateLessonJsonFileName("");
                   setIsFreePreview(false);
                 }}
                 className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-sm font-semibold text-ink disabled:opacity-50"
@@ -1711,8 +2422,12 @@ export default function AdminContentClient() {
                     ? "Saving..."
                     : "Save changes"
                   : createLesson.isPending
-                    ? "Publishing..."
-                    : "Publish lesson"}
+                    ? createLessonJsonText.trim()
+                      ? "Creating & importing..."
+                      : "Publishing..."
+                    : createLessonJsonText.trim()
+                      ? "Create & Import JSON"
+                      : "Publish lesson"}
               </button>
             </div>
           </div>
@@ -1759,6 +2474,79 @@ export default function AdminContentClient() {
                 className="rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
               >
                 {deleteTopic.isPending ? "Deleting..." : "Delete topic"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {movingLesson && authoring?.subjects && canManageContent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !moveLessonToTopic.isPending) {
+              setMovingLesson(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="move-lesson-title"
+            className="w-full max-w-md space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-xl"
+          >
+            <div>
+              <h2
+                id="move-lesson-title"
+                className="font-display text-lg font-bold text-ink"
+              >
+                Move Lesson to Directory / Topic
+              </h2>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Moving <strong>{movingLesson.title}</strong> will also move its
+                linked questions and flashcards.
+              </p>
+            </div>
+            <label className="block text-xs font-semibold text-ink-secondary">
+              Destination Topic / Directory
+              <select
+                value={moveTargetSubjectId}
+                onChange={(event) => setMoveTargetSubjectId(event.target.value)}
+                aria-label="Destination Topic / Directory"
+                className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+              >
+                {authoring.subjects.map((subj) => (
+                  <option key={subj.id} value={subj.id}>
+                    {formatTopicPath(subj.id) || `${subj.code} — ${subj.name}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={moveLessonToTopic.isPending}
+                onClick={() => setMovingLesson(null)}
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-ink cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  moveLessonToTopic.isPending ||
+                  !moveTargetSubjectId ||
+                  moveTargetSubjectId === movingLesson.subjectId
+                }
+                onClick={() =>
+                  moveLessonToTopic.mutate({
+                    lesson: movingLesson,
+                    targetSubjectId: moveTargetSubjectId,
+                  })
+                }
+                className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+              >
+                {moveLessonToTopic.isPending ? "Moving..." : "Move Lesson"}
               </button>
             </div>
           </div>
@@ -1823,6 +2611,33 @@ export default function AdminContentClient() {
                 }
               }}
             >
+              {isEditingTopic && authoring?.subjects && (
+                <label className="block text-xs font-semibold text-ink-secondary">
+                  Parent Directory / Topic
+                  <select
+                    value={topicParentEditId}
+                    onChange={(event) =>
+                      setTopicParentEditId(event.target.value)
+                    }
+                    aria-label="Parent Directory / Topic"
+                    className="mt-1 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                  >
+                    <option value="">All Topics (Root)</option>
+                    {authoring.subjects
+                      .filter(
+                        (subj) =>
+                          topicToEditId &&
+                          !isTopicDescendant(subj.id, topicToEditId),
+                      )
+                      .map((subj) => (
+                        <option key={subj.id} value={subj.id}>
+                          {formatTopicPath(subj.id) ||
+                            `${subj.code} — ${subj.name}`}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
               <label className="block text-xs font-semibold text-ink-secondary">
                 Subject code
                 <input

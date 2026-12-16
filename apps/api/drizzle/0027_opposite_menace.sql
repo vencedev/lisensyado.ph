@@ -1,0 +1,1 @@
+ALTER TABLE "lessons" ADD COLUMN "estimated_minutes" integer DEFAULT 20 NOT NULL;

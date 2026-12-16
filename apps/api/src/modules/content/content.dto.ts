@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
@@ -14,6 +15,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class LessonMaterialDto {
@@ -74,6 +76,9 @@ export class AuthoringLessonDto {
 
   @ApiProperty()
   isFreePreview!: boolean;
+
+  @ApiProperty()
+  estimatedMinutes!: number;
 
   @ApiProperty()
   sortOrder!: number;
@@ -166,6 +171,51 @@ export class EmbeddedLessonDocumentPreviewDto {
   flashcardCount!: number;
 }
 
+export class IncorrectChoiceExplanationDto {
+  @ApiProperty()
+  @IsString()
+  choice!: string;
+
+  @ApiProperty()
+  @IsString()
+  reason!: string;
+}
+
+export class DetailedSolutionDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  givenValues!: string[];
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  requiredVariables!: string[];
+
+  @ApiProperty()
+  @IsString()
+  formulaSelection!: string;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  steps!: string[];
+
+  @ApiProperty()
+  @IsString()
+  unitsAndFinalAnswer!: string;
+
+  @ApiProperty()
+  @IsString()
+  engineeringConcept!: string;
+
+  @ApiProperty({ type: [IncorrectChoiceExplanationDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => IncorrectChoiceExplanationDto)
+  incorrectChoices!: IncorrectChoiceExplanationDto[];
+}
+
 export class AuthoringQuestionDto {
   @ApiProperty()
   id!: string;
@@ -190,6 +240,9 @@ export class AuthoringQuestionDto {
 
   @ApiProperty()
   explanation!: string;
+
+  @ApiPropertyOptional({ type: DetailedSolutionDto, nullable: true })
+  detailedSolution?: DetailedSolutionDto | null;
 
   @ApiProperty()
   isFreePreview!: boolean;
@@ -260,6 +313,13 @@ export class CreateLessonDto {
   @IsBoolean()
   isFreePreview?: boolean;
 
+  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 600 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(600)
+  estimatedMinutes?: number;
+
   @ApiPropertyOptional({ default: 0 })
   @IsOptional()
   @IsInt()
@@ -282,6 +342,24 @@ export class UpdateLessonDto {
   @IsString()
   @MinLength(2)
   bodyMarkdown!: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 600 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(600)
+  estimatedMinutes?: number;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  subjectId?: string;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  sortOrder?: number;
 }
 
 export class CreateQuestionDto {
@@ -318,6 +396,12 @@ export class CreateQuestionDto {
   @IsOptional()
   @IsBoolean()
   isFreePreview?: boolean;
+
+  @ApiPropertyOptional({ type: DetailedSolutionDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DetailedSolutionDto)
+  detailedSolution?: DetailedSolutionDto;
 }
 
 export class CreateFlashcardDto {

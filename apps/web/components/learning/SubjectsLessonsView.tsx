@@ -6,10 +6,18 @@ import {
   BadgeCheckIcon,
   BookOpenIcon,
 } from "pulsoicon-react";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
+import { LessonPracticePanel } from "@/components/learning/LessonPracticePanel";
+import { api } from "@/lib/api";
+import type { components } from "@/lib/api.types";
 import { THEMES } from "@/lib/theme";
+
+type LessonDocumentSearchResult =
+  components["schemas"]["LessonDocumentSearchResultDto"];
 
 export type LessonViewItem = {
   id: string;
@@ -19,6 +27,11 @@ export type LessonViewItem = {
   summary: string;
   bodyMarkdown: string | null;
   isFreePreview: boolean;
+  estimatedMinutes?: number;
+  practiceAttemptsCount?: number;
+  practiceBestPercentage?: number;
+  practicePerfected?: boolean;
+  practiceQuestionCount?: number;
   locked: boolean;
   completed: boolean;
   materials?: Array<{
@@ -55,6 +68,18 @@ function findTopic(
   return null;
 }
 
+function flattenTopics(topics: LessonTopicViewItem[]): LessonTopicViewItem[] {
+  const flattened: LessonTopicViewItem[] = [];
+  const pending = [...topics].reverse();
+  while (pending.length > 0) {
+    const topic = pending.pop();
+    if (!topic) continue;
+    flattened.push(topic);
+    pending.push(...[...topic.children].reverse());
+  }
+  return flattened;
+}
+
 function findTopicPath(
   topics: LessonTopicViewItem[],
   topicId: string,
@@ -86,6 +111,20 @@ function topicLessonIds(topic: LessonTopicViewItem): Set<string> {
   return ids;
 }
 
+function lessonEstimatedMinutes(lesson: LessonViewItem): number {
+  return typeof lesson.estimatedMinutes === "number" &&
+    lesson.estimatedMinutes > 0
+    ? lesson.estimatedMinutes
+    : 20;
+}
+
+function formatEstimatedMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return mins === 0 ? `${hours}h` : `${hours}h ${mins}m`;
+}
+
 function buildFallbackTopics(lessons: LessonViewItem[]): LessonTopicViewItem[] {
   const bySubject = new Map<string, LessonTopicViewItem>();
   for (const lesson of lessons) {
@@ -112,6 +151,7 @@ export function SubjectsLessonsView({
   onComplete,
   previewMode = false,
   programId,
+  initialLessonId,
 }: {
   lessons: LessonViewItem[];
   topics?: LessonTopicViewItem[];
@@ -119,17 +159,86 @@ export function SubjectsLessonsView({
   onComplete: (lessonId: string) => void;
   previewMode?: boolean;
   programId?: string;
+  initialLessonId?: string | null;
 }) {
   const theme = THEMES.light;
+  const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const lessonCardRef = useRef<HTMLDivElement>(null);
+  const lastVisitedLessonRef = useRef<string | null>(null);
+  const initialTopicRoots =
+    topics && topics.length > 0 ? topics : buildFallbackTopics(lessons);
+  const initialLesson = initialLessonId
+    ? lessons.find((lesson) => lesson.id === initialLessonId) ?? null
+    : null;
+  const initialTopic = initialLesson
+    ? findTopic(initialTopicRoots, initialLesson.subjectId) ??
+      findTopic(initialTopicRoots, initialLesson.subjectCode)
+    : null;
 
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(
+    initialTopic?.id ?? null,
+  );
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
+    initialLesson?.id ?? null,
+  );
+  const [searchText, setSearchText] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [submittedSearch, setSubmittedSearch] = useState("");
+  const [searchTarget, setSearchTarget] = useState<{
+    lessonId: string;
+    blockId: string;
+    query: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(
+      () => setDebouncedSearch(searchText.trim()),
+      250,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [searchText]);
 
   const topicRoots =
     topics && topics.length > 0 ? topics : buildFallbackTopics(lessons);
+  const flattenedTopics = useMemo(
+    () => flattenTopics(topicRoots),
+    [topicRoots],
+  );
+  const normalizedSearch = searchText.trim().toLowerCase();
+  const matchingTopics = normalizedSearch
+    ? flattenedTopics.filter((topic) =>
+        `${topic.code} ${topic.name}`
+          .toLowerCase()
+          .includes(normalizedSearch),
+      )
+    : [];
+  const matchingLessons = normalizedSearch
+    ? lessons.filter((lesson) =>
+        lesson.title.toLowerCase().includes(normalizedSearch),
+      )
+    : [];
+  const documentSearch = useQuery({
+    queryKey: ["learning", "program-search", programId, debouncedSearch],
+    enabled: Boolean(programId && debouncedSearch.length >= 2),
+    queryFn: async () => {
+      if (!programId) return [];
+      const result = await api.GET("/learning/programs/{programId}/search", {
+        params: {
+          path: { programId },
+          query: { q: debouncedSearch },
+        },
+      });
+      if (result.error) {
+        throw new Error("Unable to search lesson content");
+      }
+      return result.data ?? [];
+    },
+  });
+  const searchQuerySettled = debouncedSearch === searchText.trim();
+  const documentResults: LessonDocumentSearchResult[] =
+    searchQuerySettled ? documentSearch.data ?? [] : [];
   const selectedTopic = findTopic(topicRoots, selectedTopicId);
   const selectedPath = selectedTopic
     ? findTopicPath(topicRoots, selectedTopic.id)
@@ -146,6 +255,252 @@ export function SubjectsLessonsView({
   const activeLesson =
     topicLessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
   const activeLessonId = activeLesson?.id;
+
+  useEffect(() => {
+    if (previewMode || !activeLesson || lastVisitedLessonRef.current === activeLesson.id) {
+      return;
+    }
+    lastVisitedLessonRef.current = activeLesson.id;
+    let cancelled = false;
+    void api
+      .POST("/learning/lessons/{lessonId}/visit", {
+        params: { path: { lessonId: activeLesson.id } },
+      })
+      .then((res) => {
+        if (cancelled || res.error) return;
+        if (programId) {
+          void queryClient.invalidateQueries({
+            queryKey: ["learning", "overview", programId],
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLesson, previewMode, programId, queryClient]);
+
+  const orderedLessons = useMemo(() => {
+    const topicOrder = new Map<string, number>();
+    flattenedTopics.forEach((topic, index) => {
+      topicOrder.set(topic.id, index);
+    });
+    return [...lessons].sort((a, b) => {
+      const aOrder = topicOrder.get(a.subjectId || a.subjectCode) ?? Number.MAX_SAFE_INTEGER;
+      const bOrder = topicOrder.get(b.subjectId || b.subjectCode) ?? Number.MAX_SAFE_INTEGER;
+      return aOrder - bOrder;
+    });
+  }, [flattenedTopics, lessons]);
+
+  const completedCount = useMemo(
+    () => orderedLessons.filter((lesson) => lesson.completed).length,
+    [orderedLessons],
+  );
+  const totalEstimatedMinutes = useMemo(
+    () =>
+      orderedLessons.reduce(
+        (sum, lesson) => sum + lessonEstimatedMinutes(lesson),
+        0,
+      ),
+    [orderedLessons],
+  );
+  const remainingEstimatedMinutes = useMemo(
+    () =>
+      orderedLessons
+        .filter((lesson) => !lesson.completed)
+        .reduce((sum, lesson) => sum + lessonEstimatedMinutes(lesson), 0),
+    [orderedLessons],
+  );
+  const nextRecommendedLesson = useMemo(
+    () =>
+      orderedLessons.find((lesson) => !lesson.completed && !lesson.locked) ??
+      null,
+    [orderedLessons],
+  );
+  const activeLessonIndex = activeLesson
+    ? orderedLessons.findIndex((lesson) => lesson.id === activeLesson.id)
+    : -1;
+  const previousGuidedLesson =
+    activeLessonIndex > 0 ? orderedLessons[activeLessonIndex - 1] : null;
+  const nextGuidedLesson =
+    activeLessonIndex >= 0 && activeLessonIndex < orderedLessons.length - 1
+      ? orderedLessons[activeLessonIndex + 1]
+      : null;
+
+  function openTopic(topic: LessonTopicViewItem) {
+    setSelectedTopicId(topic.id);
+    setSelectedLessonId(null);
+    setSearchTarget(null);
+  }
+
+  function openLesson(lesson: LessonViewItem) {
+    const topic =
+      findTopic(topicRoots, lesson.subjectId) ??
+      findTopic(topicRoots, lesson.subjectCode);
+    setSelectedTopicId(topic?.id ?? null);
+    setSelectedLessonId(lesson.id);
+    setSearchTarget(null);
+  }
+
+  function submitSearch() {
+    const query = searchText.trim();
+    setSubmittedSearch(query);
+    setDebouncedSearch(query);
+  }
+
+  const currentSearch = searchText.trim();
+  const searchPanel = (
+    <section aria-label="Search Topics and Lessons" className="space-y-3">
+      <form
+        className="flex flex-col gap-2 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submitSearch();
+        }}
+      >
+        <input
+          type="search"
+          aria-label="Search Topics, lessons, and content"
+          placeholder="Search Topics, lesson titles, and content"
+          value={searchText}
+          onChange={(event) => {
+            setSearchText(event.target.value);
+            setSubmittedSearch("");
+            setSearchTarget(null);
+          }}
+          className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5 text-sm text-ink"
+        />
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white"
+          >
+            Search
+          </button>
+          {currentSearch && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchText("");
+                setSubmittedSearch("");
+                setDebouncedSearch("");
+              }}
+              className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink-secondary"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </form>
+
+      {(submittedSearch || currentSearch) && (
+        <div
+          role="region"
+          aria-label={submittedSearch ? "Search results" : "Search suggestions"}
+          aria-live="polite"
+          className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-3"
+        >
+          <p className="text-xs font-semibold text-ink-secondary">
+            {submittedSearch ? "Search results" : "Suggestions"} for “
+            {submittedSearch || currentSearch}”
+          </p>
+          {currentSearch.length >= 2 &&
+            (!searchQuerySettled || documentSearch.isFetching) && (
+            <p className="text-xs text-ink-muted">Searching lesson content...</p>
+          )}
+          {searchQuerySettled && documentSearch.isError && (
+            <p role="alert" className="text-xs text-red-700">
+              Unable to search lesson content. Please try again.
+            </p>
+          )}
+          {matchingTopics.map((topic) => (
+            <button
+              key={`topic-${topic.id}`}
+              type="button"
+              aria-label={`Topic result: ${topic.code}, ${topic.name}`}
+              onClick={() => {
+                openTopic(topic);
+                setSubmittedSearch(currentSearch);
+              }}
+              className="block w-full rounded-lg px-2 py-2 text-left text-xs hover:bg-surface-soft"
+            >
+              <span className="font-bold text-accent">Topic · {topic.code} · </span>
+              <span className="ml-2 font-semibold text-ink">
+                <MathText text={topic.name} />
+              </span>
+            </button>
+          ))}
+          {matchingLessons.map((lesson) => (
+            <button
+              key={`lesson-${lesson.id}`}
+              type="button"
+              aria-label={`Lesson result: ${lesson.subjectCode}, ${lesson.title}`}
+              onClick={() => {
+                openLesson(lesson);
+                setSubmittedSearch(currentSearch);
+              }}
+              className="block w-full rounded-lg px-2 py-2 text-left text-xs hover:bg-surface-soft"
+            >
+              <span className="font-bold text-accent">Lesson · {lesson.subjectCode} · </span>
+              <span className="ml-2 font-semibold text-ink">
+                <MathText text={lesson.title} />
+              </span>
+            </button>
+          ))}
+          {documentResults.map((result, index) => {
+            const lesson = lessons.find((item) => item.id === result.lessonId);
+            return (
+              <button
+                key={`${result.lessonId}-${result.blockId || "block"}-${index}`}
+                type="button"
+                aria-label={`Content result: ${result.subjectCode}, ${result.title}`}
+                onClick={() => {
+                  if (lesson) openLesson(lesson);
+                  if (lesson) {
+                    setSearchTarget({
+                      lessonId: result.lessonId,
+                      blockId: result.blockId,
+                      query: currentSearch,
+                    });
+                  }
+                  setSubmittedSearch(currentSearch);
+                }}
+                disabled={!lesson}
+                className="block w-full rounded-lg px-2 py-2 text-left text-xs hover:bg-surface-soft disabled:opacity-50"
+              >
+                <span className="font-bold text-accent">
+                  Content · {result.subjectCode} ·
+                </span>
+                <span className="ml-2 font-semibold text-ink">
+                  <MathText text={result.title} />
+                </span>
+                <span className="mt-1 block text-ink-muted">
+                  <MathText text={result.excerpt} />
+                </span>
+              </button>
+            );
+          })}
+          {currentSearch.length >= 2 &&
+            searchQuerySettled &&
+            !documentSearch.isFetching &&
+            !documentSearch.isError &&
+            matchingTopics.length === 0 &&
+            matchingLessons.length === 0 &&
+            documentResults.length === 0 && (
+              <p className="px-2 py-1 text-xs text-ink-muted">
+                No matching Topics, lessons, or content.
+              </p>
+            )}
+          {currentSearch.length < 2 &&
+            matchingTopics.length === 0 &&
+            matchingLessons.length === 0 && (
+              <p className="px-2 py-1 text-xs text-ink-muted">
+                Keep typing to see suggestions.
+              </p>
+            )}
+        </div>
+      )}
+    </section>
+  );
 
   // Stage 1: Coverage cards entrance + animated progress bar fills.
   useEffect(() => {
@@ -241,9 +596,12 @@ export function SubjectsLessonsView({
 
   if (topicRoots.length === 0) {
     return (
-      <p className="mt-6 text-sm text-ink-secondary">
-        No Topics or lessons have been published for this Program yet.
-      </p>
+      <div className="mt-6 space-y-4">
+        {searchPanel}
+        <p className="text-sm text-ink-secondary">
+          No Topics or lessons have been published for this Program yet.
+        </p>
+      </div>
     );
   }
 
@@ -253,6 +611,19 @@ export function SubjectsLessonsView({
       subtreeIds.has(lesson.subjectId || lesson.subjectCode),
     );
     const done = topicLessonsInTree.filter((lesson) => lesson.completed).length;
+    const topicTotalMinutes = topicLessonsInTree.reduce(
+      (sum, lesson) => sum + lessonEstimatedMinutes(lesson),
+      0,
+    );
+    const topicRemainingMinutes = topicLessonsInTree
+      .filter((lesson) => !lesson.completed)
+      .reduce((sum, lesson) => sum + lessonEstimatedMinutes(lesson), 0);
+    const isNextRecommendedTopic =
+      !previewMode &&
+      nextRecommendedLesson !== null &&
+      subtreeIds.has(
+        nextRecommendedLesson.subjectId || nextRecommendedLesson.subjectCode,
+      );
     const pct =
       topicLessonsInTree.length > 0
         ? Math.round((done / topicLessonsInTree.length) * 100)
@@ -269,21 +640,28 @@ export function SubjectsLessonsView({
         onMouseLeave={onCardLeave}
         style={{
           backgroundColor: theme.sidebar,
-          borderColor: theme.border,
+          borderColor: isNextRecommendedTopic ? theme.accent : theme.border,
           boxShadow: theme.shadow,
         }}
         className="coverage-card rounded-[26px] border p-6 text-left flex flex-col justify-between gap-4 cursor-pointer will-change-transform"
       >
         <div className="flex items-center justify-between gap-2">
-          <span
-            className="rounded-full px-3 py-1 text-xs font-extrabold"
-            style={{
-              backgroundColor: theme.surfaceSoft,
-              color: theme.accent,
-            }}
-          >
-            {topic.code}
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span
+              className="rounded-full px-3 py-1 text-xs font-extrabold"
+              style={{
+                backgroundColor: theme.surfaceSoft,
+                color: theme.accent,
+              }}
+            >
+              {topic.code}
+            </span>
+            {isNextRecommendedTopic && (
+              <span className="rounded-full bg-accent px-2.5 py-0.5 text-[10px] font-bold text-white">
+                Up Next
+              </span>
+            )}
+          </div>
           <span className="text-xs font-bold text-ink-muted">
             {topic.children.length} subtopics
           </span>
@@ -298,7 +676,17 @@ export function SubjectsLessonsView({
           )}
           <p className="mt-1 text-[11px] text-ink-muted">
             {topicLessonsInTree.length} lesson
-            {topicLessonsInTree.length === 1 ? "" : "s"} in this branch
+            {topicLessonsInTree.length === 1 ? "" : "s"}
+            {topicTotalMinutes > 0 && (
+              <>
+                {" · "}
+                {topicRemainingMinutes > 0
+                  ? `${formatEstimatedMinutes(topicRemainingMinutes)} left`
+                  : "Completed"}
+                {" · "}
+                {formatEstimatedMinutes(topicTotalMinutes)} total
+              </>
+            )}
           </p>
         </div>
 
@@ -325,8 +713,11 @@ export function SubjectsLessonsView({
     );
   });
 
-  const lessonCards = topicLessons.map((lesson) => {
+  const lessonCards = topicLessons.map((lesson, index) => {
     const isSelected = selectedLessonId === lesson.id;
+    const estMinutes = lessonEstimatedMinutes(lesson);
+    const isUpNext =
+      !previewMode && nextRecommendedLesson?.id === lesson.id;
     return (
       <button
         key={lesson.id}
@@ -337,20 +728,55 @@ export function SubjectsLessonsView({
         onMouseLeave={onCardLeave}
         style={{
           backgroundColor: isSelected ? theme.surfaceSoft : theme.sidebar,
-          borderColor: isSelected ? theme.accent : theme.border,
+          borderColor: isSelected || isUpNext ? theme.accent : theme.border,
           boxShadow: theme.shadow,
         }}
-        className="coverage-card flex min-h-36 flex-col items-center justify-center gap-1 rounded-2xl border p-4 pt-8 text-center cursor-pointer will-change-transform"
+        className="coverage-card flex min-h-40 flex-col justify-between gap-3 rounded-2xl border p-5 text-left cursor-pointer will-change-transform"
       >
-        <span className="text-[11px] font-bold text-accent">
-          {lesson.subjectCode}
+        <div className="flex items-center justify-between gap-2 w-full">
+          <span className="text-[11px] font-bold text-accent">
+            Step {index + 1} · {lesson.subjectCode}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <span
+              className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+              style={{
+                backgroundColor: theme.surfaceSoft,
+                color: theme.textSecondary,
+              }}
+            >
+              ~{formatEstimatedMinutes(estMinutes)}
+            </span>
+            {lesson.completed ? (
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                Done
+              </span>
+            ) : isUpNext ? (
+              <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white">
+                Up Next
+              </span>
+            ) : lesson.locked ? (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                Locked
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div>
+          <h3 className="text-base font-bold text-ink">{lesson.title}</h3>
+          {lesson.summary && (
+            <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
+              <MathText text={lesson.summary} />
+            </p>
+          )}
+        </div>
+        <div className="text-[11px] font-semibold text-ink-muted">
           {lesson.locked
-            ? " · LOCKED"
+            ? "Subscription required"
             : lesson.isFreePreview
-              ? " · FREE PREVIEW"
-              : " · SUBSCRIPTION"}
-        </span>
-        <h3 className="text-base font-bold text-ink">{lesson.title}</h3>
+              ? "Free preview"
+              : "Subscription"}
+        </div>
       </button>
     );
   });
@@ -371,7 +797,88 @@ export function SubjectsLessonsView({
               Subjects &amp; Lessons
             </h2>
           </div>
+          {orderedLessons.length > 0 && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+              <span
+                className="rounded-full px-3 py-1"
+                style={{ backgroundColor: theme.surfaceSoft }}
+              >
+                {completedCount}/{orderedLessons.length} lessons completed
+              </span>
+              <span
+                className="rounded-full px-3 py-1"
+                style={{ backgroundColor: theme.surfaceSoft }}
+              >
+                {remainingEstimatedMinutes > 0
+                  ? `~${formatEstimatedMinutes(remainingEstimatedMinutes)} remaining`
+                  : "All lessons completed"}
+                {" · "}
+                {formatEstimatedMinutes(totalEstimatedMinutes)} total
+              </span>
+            </div>
+          )}
         </div>
+
+        {!previewMode && orderedLessons.length > 0 && (
+          <section
+            aria-label="Guided learning path"
+            className="rounded-[24px] border p-5 flex flex-wrap items-center justify-between gap-4"
+            style={{
+              backgroundColor: theme.surfaceSoft,
+              borderColor: theme.border,
+            }}
+          >
+            {nextRecommendedLesson ? (
+              <>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-white">
+                      {completedCount > 0 ? "Up Next" : "Start Here"}
+                    </span>
+                    <span className="text-xs font-bold text-accent">
+                      {nextRecommendedLesson.subjectCode}
+                    </span>
+                    <span className="text-xs font-semibold text-ink-secondary">
+                      · ~
+                      {formatEstimatedMinutes(
+                        lessonEstimatedMinutes(nextRecommendedLesson),
+                      )}{" "}
+                      estimated
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-ink">
+                    <MathText text={nextRecommendedLesson.title} />
+                  </h3>
+                  {nextRecommendedLesson.summary && (
+                    <p className="text-xs text-ink-secondary line-clamp-1">
+                      <MathText text={nextRecommendedLesson.summary} />
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openLesson(nextRecommendedLesson)}
+                  className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:opacity-95 cursor-pointer"
+                >
+                  {completedCount > 0
+                    ? "Continue Guided Lesson →"
+                    : "Start First Lesson →"}
+                </button>
+              </>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-accent">
+                  Guided Path Complete
+                </p>
+                <p className="text-sm font-semibold text-ink">
+                  You have completed all unlocked lessons in this program.
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {searchPanel}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {topicCards}
@@ -382,6 +889,7 @@ export function SubjectsLessonsView({
 
   return (
     <div ref={workspaceRef} className="mt-6 space-y-5">
+      {searchPanel}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2">
           <button
@@ -455,6 +963,9 @@ export function SubjectsLessonsView({
                     : activeLesson.isFreePreview
                       ? " · Free Preview"
                       : " · Subscription"}
+                  {" · ~"}
+                  {formatEstimatedMinutes(lessonEstimatedMinutes(activeLesson))}
+                  {" estimated"}
                 </span>
                 <h3 className="mt-1 text-lg font-extrabold text-ink sm:text-xl">
                   <MathText text={activeLesson.title} />
@@ -496,13 +1007,77 @@ export function SubjectsLessonsView({
 
             {!activeLesson.locked && programId && (
               <section aria-label="Embedded lesson document" className="space-y-3">
-                <h4 className="text-sm font-bold text-ink">Lesson reader</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-ink">Lesson reader</h4>
+                  {!previewMode && (
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href={`/practice?lessonId=${encodeURIComponent(activeLesson.id)}`}
+                        className="rounded-xl border border-accent px-3 py-2 text-xs font-bold text-accent hover:bg-surface-soft"
+                      >
+                        Go to questions
+                      </Link>
+                      <Link
+                        href={`/flash-cards?lessonId=${encodeURIComponent(activeLesson.id)}&programId=${encodeURIComponent(programId)}`}
+                        className="rounded-xl border border-accent px-3 py-2 text-xs font-bold text-accent hover:bg-surface-soft"
+                      >
+                        Go to flashcards
+                      </Link>
+                    </div>
+                  )}
+                </div>
                 <EmbeddedLessonReader
                   lessonId={activeLesson.id}
                   programId={programId}
+                  searchTarget={searchTarget}
                   authoringPreview={previewMode}
                 />
               </section>
+            )}
+
+            {!previewMode && !activeLesson.locked && (
+              <LessonPracticePanel
+                lessonId={activeLesson.id}
+                programId={programId}
+              />
+            )}
+
+            {!previewMode && (previousGuidedLesson || nextGuidedLesson) && (
+              <nav
+                aria-label="Guided lesson navigation"
+                className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+                style={{ borderColor: theme.border }}
+              >
+                {previousGuidedLesson ? (
+                  <button
+                    type="button"
+                    onClick={() => openLesson(previousGuidedLesson)}
+                    className="rounded-xl border px-3.5 py-2 text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                    style={{ borderColor: theme.border }}
+                  >
+                    ← Previous: {previousGuidedLesson.title}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {nextGuidedLesson && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      if (!activeLesson.completed && !activeLesson.locked) {
+                        onComplete(activeLesson.id);
+                      }
+                      openLesson(nextGuidedLesson);
+                    }}
+                    className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    {activeLesson.completed || activeLesson.locked
+                      ? `Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(lessonEstimatedMinutes(nextGuidedLesson))}) →`
+                      : `Complete & Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(lessonEstimatedMinutes(nextGuidedLesson))}) →`}
+                  </button>
+                )}
+              </nav>
             )}
           </article>
         </div>

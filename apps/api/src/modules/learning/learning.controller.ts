@@ -27,9 +27,16 @@ import {
   CheckPracticeDto,
   CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
+  LearningNotificationsDto,
   LearningOverviewDto,
+  LearningTrailEntryDto,
+  LessonDocumentSearchResultDto,
   LessonFlashcardDto,
   PracticeResultDto,
+  LessonPracticeSetDto,
+  LessonPracticeSubmitResultDto,
+  SubmitLessonPracticeDto,
+  QuestionSolutionDto,
   ReviewFlashcardDto,
   StreakDto,
 } from './learning.dto.js';
@@ -90,12 +97,12 @@ export class LearningController {
   }
 
   @Get('programs/:programId/search')
-  @ApiOkResponse({ type: [Object] })
+  @ApiOkResponse({ type: [LessonDocumentSearchResultDto] })
   searchProgramDocuments(
     @Req() req: AuthenticatedRequest,
     @Param('programId', ParseUUIDPipe) programId: string,
     @Query('q') query: string,
-  ) {
+  ): Promise<LessonDocumentSearchResultDto[]> {
     return this.learningService.searchProgramDocuments(
       req.user.id,
       programId,
@@ -129,6 +136,35 @@ export class LearningController {
     );
   }
 
+  // route: POST /learning/lessons/:lessonId/visit -> SessionGuard -> record trail -> 200 LearningTrailEntryDto
+  @Post('lessons/:lessonId/visit')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: LearningTrailEntryDto })
+  recordLessonVisit(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<LearningTrailEntryDto> {
+    return this.learningService.recordLessonVisit(req.user.id, lessonId);
+  }
+
+  // route: GET /learning/notifications -> SessionGuard -> LearningNotificationsDto
+  @Get('notifications')
+  @ApiOkResponse({ type: LearningNotificationsDto })
+  listNotifications(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<LearningNotificationsDto> {
+    return this.learningService.listNotifications(req.user.id);
+  }
+
+  // route: POST /learning/notifications/read-all -> SessionGuard -> 204
+  @Post('notifications/read-all')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  markAllNotificationsRead(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<void> {
+    return this.learningService.markAllNotificationsRead(req.user.id);
+  }
+
   // route: POST /learning/lessons/:lessonId/complete -> SessionGuard -> idempotent completion insert -> 204
   @Post('lessons/:lessonId/complete')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -137,6 +173,32 @@ export class LearningController {
     @Param('lessonId', ParseUUIDPipe) lessonId: string,
   ): Promise<void> {
     return this.learningService.completeLesson(req.user.id, lessonId);
+  }
+
+  // route: GET /learning/lessons/:lessonId/practice -> SessionGuard -> LessonPracticeSetDto
+  @Get('lessons/:lessonId/practice')
+  @ApiOkResponse({ type: LessonPracticeSetDto })
+  getLessonPractice(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<LessonPracticeSetDto> {
+    return this.learningService.getLessonPracticeSet(req.user.id, lessonId);
+  }
+
+  // route: POST /learning/lessons/:lessonId/practice/submit -> SessionGuard -> LessonPracticeSubmitResultDto
+  @Post('lessons/:lessonId/practice/submit')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: LessonPracticeSubmitResultDto })
+  submitLessonPractice(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Body() dto: SubmitLessonPracticeDto,
+  ): Promise<LessonPracticeSubmitResultDto> {
+    return this.learningService.submitLessonPractice(
+      req.user.id,
+      lessonId,
+      dto,
+    );
   }
 
   // route: POST /learning/practice/check -> SessionGuard -> grade MCQ/numerical -> 200 PracticeResultDto
@@ -152,6 +214,16 @@ export class LearningController {
       dto.questionId,
       dto.answer,
     );
+  }
+
+  // route: GET /learning/questions/:questionId/solution -> SessionGuard -> QuestionSolutionDto
+  @Get('questions/:questionId/solution')
+  @ApiOkResponse({ type: QuestionSolutionDto })
+  getQuestionSolution(
+    @Req() req: AuthenticatedRequest,
+    @Param('questionId', ParseUUIDPipe) questionId: string,
+  ): Promise<QuestionSolutionDto> {
+    return this.learningService.getQuestionSolution(req.user.id, questionId);
   }
 
   // route: POST /learning/flashcards/:flashcardId/review -> SessionGuard -> upsert spaced-repetition review -> 200 FlashcardReviewResultDto

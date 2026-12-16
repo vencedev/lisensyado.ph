@@ -20,13 +20,119 @@ import { UsersService } from '../users/users.service.js';
 import type {
   CreateProgramDto,
   CreateSubjectDto,
+  ImportProgramExamJsonDto,
   ProgramChangeRequestDto,
   ProgramDto,
   ProgramRegistrationDto,
   SubjectDto,
   SubjectTreeDto,
+  UpdateProgramExamInfoDto,
   UpdateSubjectDto,
 } from './courses.dto.js';
+
+function parseExamProgramJson(
+  raw: string | null | undefined,
+): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function summarizeExamProgramJson(doc: Record<string, unknown>): {
+  examGuidelines: string | null;
+  examCoverage: string | null;
+} {
+  const coverageLines: string[] = [];
+  const guidelineLines: string[] = [];
+
+  const meta = doc.document_metadata as Record<string, unknown> | undefined;
+  if (meta && typeof meta === 'object') {
+    if (typeof meta.title === 'string') {
+      coverageLines.push(meta.title);
+    }
+    if (Array.isArray(meta.exam_dates) && meta.exam_dates.length > 0) {
+      coverageLines.push(`Exam Dates: ${meta.exam_dates.join(', ')}`);
+    }
+  }
+
+  const schedule = doc.schedule;
+  if (Array.isArray(schedule)) {
+    for (const dayEntry of schedule) {
+      if (!dayEntry || typeof dayEntry !== 'object') continue;
+      const d = dayEntry as Record<string, unknown>;
+      const dayLabel = [d.day, d.date].filter(Boolean).join(' · ');
+      if (dayLabel) coverageLines.push(`\n${dayLabel}`);
+      if (Array.isArray(d.sessions)) {
+        for (const sess of d.sessions) {
+          if (!sess || typeof sess !== 'object') continue;
+          const s = sess as Record<string, unknown>;
+          const time = [s.time_start, s.time_end].filter(Boolean).join('–');
+          const label =
+            (typeof s.subject === 'string' && s.subject) ||
+            (typeof s.activity === 'string' && s.activity) ||
+            '';
+          const weight =
+            typeof s.relative_weight_percent === 'number'
+              ? ` (${s.relative_weight_percent}%)`
+              : '';
+          if (label) {
+            coverageLines.push(`• ${time ? `${time}: ` : ''}${label}${weight}`);
+          }
+          if (Array.isArray(s.topics) && s.topics.length > 0) {
+            coverageLines.push(
+              `  Topics: ${s.topics.filter((t): t is string => typeof t === 'string').join(', ')}`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  const instructions = doc.general_instructions as
+    | Record<string, unknown>
+    | undefined;
+  if (instructions && typeof instructions === 'object') {
+    const pushList = (heading: string, items: unknown) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+      guidelineLines.push(`${heading}:`);
+      for (const item of items) {
+        if (typeof item === 'string') guidelineLines.push(`• ${item}`);
+      }
+      guidelineLines.push('');
+    };
+    pushList('Reporting & Verification', instructions.reporting_and_verification);
+    if (instructions.dress_code && typeof instructions.dress_code === 'object') {
+      const dc = instructions.dress_code as Record<string, unknown>;
+      pushList('Dress Code (Male)', dc.male);
+      pushList('Dress Code (Female)', dc.female);
+    }
+    pushList('Required & Allowed Items', instructions.required_and_allowed_items);
+    pushList('Exam Room Rules', instructions.exam_room_rules);
+    pushList('Strictly Prohibited Items', instructions.strictly_prohibited_items);
+  }
+
+  const calcs = doc.allowed_calculators as Record<string, unknown> | undefined;
+  if (calcs && typeof calcs === 'object') {
+    guidelineLines.push('Allowed Calculators:');
+    if (typeof calcs.reference === 'string') {
+      guidelineLines.push(`• Reference: ${calcs.reference}`);
+    }
+    if (typeof calcs.notable_ban === 'string') {
+      guidelineLines.push(`• Notable Ban: ${calcs.notable_ban}`);
+    }
+  }
+
+  return {
+    examGuidelines: guidelineLines.join('\n').trim() || null,
+    examCoverage: coverageLines.join('\n').trim() || null,
+  };
+}
 
 export function buildSubjectTree(subjects: SubjectDto[]): SubjectTreeDto[] {
   const nodes: SubjectTreeDto[] = subjects.map((subject) => ({
@@ -75,6 +181,8 @@ export class CoursesService {
           code: dto.code.trim(),
           name: dto.name.trim(),
           description: dto.description.trim(),
+          examGuidelines: dto.examGuidelines?.trim() || null,
+          examCoverage: dto.examCoverage?.trim() || null,
           isActive: true,
         })
         .returning({
@@ -82,9 +190,21 @@ export class CoursesService {
           code: programs.code,
           name: programs.name,
           description: programs.description,
+          examGuidelines: programs.examGuidelines,
+          examCoverage: programs.examCoverage,
+          examProgramJson: programs.examProgramJson,
         });
       if (!created) throw new ServiceUnavailableException('Unable to create Program');
-      return { ...created, subjects: [] };
+      return {
+        id: created.id,
+        code: created.code,
+        name: created.name,
+        description: created.description,
+        examGuidelines: created.examGuidelines,
+        examCoverage: created.examCoverage,
+        examProgram: parseExamProgramJson(created.examProgramJson),
+        subjects: [],
+      };
     } catch (error) {
       if (
         error &&
@@ -106,6 +226,9 @@ export class CoursesService {
         code: programs.code,
         name: programs.name,
         description: programs.description,
+        examGuidelines: programs.examGuidelines,
+        examCoverage: programs.examCoverage,
+        examProgramJson: programs.examProgramJson,
       })
       .from(programs)
       .where(eq(programs.isActive, true))
@@ -141,9 +264,127 @@ export class CoursesService {
     }
 
     return activePrograms.map((p) => ({
-      ...p,
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      description: p.description,
+      examGuidelines: p.examGuidelines,
+      examCoverage: p.examCoverage,
+      examProgram: parseExamProgramJson(p.examProgramJson),
       subjects: byProgram.get(p.id) ?? [],
     }));
+  }
+
+  async updateProgramExamInfo(
+    programId: string,
+    dto: UpdateProgramExamInfoDto,
+  ): Promise<ProgramDto> {
+    const db = this.requireDb();
+    const [updated] = await db
+      .update(programs)
+      .set({
+        ...(dto.examGuidelines !== undefined
+          ? { examGuidelines: dto.examGuidelines?.trim() || null }
+          : {}),
+        ...(dto.examCoverage !== undefined
+          ? { examCoverage: dto.examCoverage?.trim() || null }
+          : {}),
+      })
+      .where(eq(programs.id, programId))
+      .returning({
+        id: programs.id,
+        code: programs.code,
+        name: programs.name,
+        description: programs.description,
+        examGuidelines: programs.examGuidelines,
+        examCoverage: programs.examCoverage,
+        examProgramJson: programs.examProgramJson,
+      });
+
+    if (!updated) {
+      throw new NotFoundException('Program not found');
+    }
+
+    const programSubjects = await db
+      .select({
+        id: subjects.id,
+        parentId: subjects.parentId,
+        code: subjects.code,
+        name: subjects.name,
+        description: subjects.description,
+        sortOrder: subjects.sortOrder,
+      })
+      .from(subjects)
+      .where(eq(subjects.programId, programId))
+      .orderBy(asc(subjects.sortOrder), asc(subjects.code));
+
+    return {
+      id: updated.id,
+      code: updated.code,
+      name: updated.name,
+      description: updated.description,
+      examGuidelines: updated.examGuidelines,
+      examCoverage: updated.examCoverage,
+      examProgram: parseExamProgramJson(updated.examProgramJson),
+      subjects: programSubjects,
+    };
+  }
+
+  async importProgramExamJson(
+    programId: string,
+    dto: ImportProgramExamJsonDto,
+  ): Promise<ProgramDto> {
+    const doc = dto.document;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      throw new BadRequestException('Exam program JSON must be an object.');
+    }
+    const { examGuidelines, examCoverage } = summarizeExamProgramJson(doc);
+    const db = this.requireDb();
+    const [updated] = await db
+      .update(programs)
+      .set({
+        examProgramJson: JSON.stringify(doc),
+        examGuidelines,
+        examCoverage,
+      })
+      .where(eq(programs.id, programId))
+      .returning({
+        id: programs.id,
+        code: programs.code,
+        name: programs.name,
+        description: programs.description,
+        examGuidelines: programs.examGuidelines,
+        examCoverage: programs.examCoverage,
+        examProgramJson: programs.examProgramJson,
+      });
+
+    if (!updated) {
+      throw new NotFoundException('Program not found');
+    }
+
+    const programSubjects = await db
+      .select({
+        id: subjects.id,
+        parentId: subjects.parentId,
+        code: subjects.code,
+        name: subjects.name,
+        description: subjects.description,
+        sortOrder: subjects.sortOrder,
+      })
+      .from(subjects)
+      .where(eq(subjects.programId, programId))
+      .orderBy(asc(subjects.sortOrder), asc(subjects.code));
+
+    return {
+      id: updated.id,
+      code: updated.code,
+      name: updated.name,
+      description: updated.description,
+      examGuidelines: updated.examGuidelines,
+      examCoverage: updated.examCoverage,
+      examProgram: parseExamProgramJson(updated.examProgramJson),
+      subjects: programSubjects,
+    };
   }
 
   async listProgramTopicTree(programId: string): Promise<SubjectTreeDto[]> {
@@ -279,12 +520,42 @@ export class CoursesService {
         );
       }
 
+      let nextParentId: string | null | undefined = undefined;
+      if (dto.parentId !== undefined) {
+        if (dto.parentId === null) {
+          nextParentId = null;
+        } else {
+          if (dto.parentId === subjectId) {
+            throw new BadRequestException('A Topic cannot be its own parent');
+          }
+          const programSubjects = await tx
+            .select({ id: subjects.id, parentId: subjects.parentId })
+            .from(subjects)
+            .where(eq(subjects.programId, programId));
+          const byId = new Map(programSubjects.map((s) => [s.id, s.parentId]));
+          if (!byId.has(dto.parentId)) {
+            throw new NotFoundException('Target parent Topic not found');
+          }
+          let cursor: string | null | undefined = dto.parentId;
+          while (cursor) {
+            if (cursor === subjectId) {
+              throw new BadRequestException(
+                'Cannot move a Topic inside its own subtopic',
+              );
+            }
+            cursor = byId.get(cursor) ?? null;
+          }
+          nextParentId = dto.parentId;
+        }
+      }
+
       const [updated] = await tx
         .update(subjects)
         .set({
           code,
           name: dto.name.trim(),
           description: dto.description.trim(),
+          ...(nextParentId !== undefined ? { parentId: nextParentId } : {}),
         })
         .where(
           and(eq(subjects.id, subjectId), eq(subjects.programId, programId)),

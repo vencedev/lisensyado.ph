@@ -338,6 +338,14 @@ export class UsersService {
     return updated ?? null;
   }
 
+  async listAllActiveRevieweeIds(): Promise<string[]> {
+    const rows = await this.requireDb()
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, 'reviewee'));
+    return rows.map((row) => row.id);
+  }
+
   async getRevieweeStats(since30d: Date): Promise<{
     totalReviewees: number;
     newRevieweesLast30Days: number;

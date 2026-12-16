@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsUUID } from 'class-validator';
+import { DetailedSolutionDto } from '../content/content.dto.js';
 
 export class ExamSummaryDto {
   @ApiProperty()
@@ -93,6 +94,12 @@ export class ExamAttemptItemDto {
 
   @ApiProperty({ type: String, nullable: true })
   correctAnswer!: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  explanation?: string | null;
+
+  @ApiPropertyOptional({ type: DetailedSolutionDto, nullable: true })
+  detailedSolution?: DetailedSolutionDto | null;
 }
 
 export class ExamAttemptDetailDto {

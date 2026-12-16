@@ -1,15 +1,39 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { DetailedSolutionCard } from "@/components/content/DetailedSolutionCard";
 import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
+import { api } from "@/lib/api";
+import type { components } from "@/lib/api.types";
+
+type QuestionSolution = components["schemas"]["QuestionSolutionDto"];
 
 export default function QuestionBankPage() {
   const { overview, isLoading, isError } = usePrimaryProgram();
   const [subjectFilter, setSubjectFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [solutionsById, setSolutionsById] = useState<
+    Record<string, QuestionSolution>
+  >({});
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const loadSolution = useMutation({
+    mutationFn: async (questionId: string) => {
+      const res = await api.GET("/learning/questions/{questionId}/solution", {
+        params: { path: { questionId } },
+      });
+      if (res.error || !res.data) throw new Error("Unable to load solution");
+      return res.data;
+    },
+    onSuccess: (data) => {
+      setSolutionsById((prev) => ({ ...prev, [data.questionId]: data }));
+      setExpandedIds((prev) => ({ ...prev, [data.questionId]: true }));
+    },
+  });
 
   const questions = overview?.practiceQuestions ?? [];
   const subjects = [
@@ -111,6 +135,33 @@ export default function QuestionBankPage() {
                     <div
                       className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
                       dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (solutionsById[q.id]) {
+                          setExpandedIds((prev) => ({
+                            ...prev,
+                            [q.id]: !prev[q.id],
+                          }));
+                        } else {
+                          loadSolution.mutate(q.id);
+                        }
+                      }}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-surface px-3 py-1 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                    >
+                      {expandedIds[q.id]
+                        ? "Hide Detailed Solution"
+                        : "View Detailed Solution"}
+                    </button>
+                  </div>
+                  {expandedIds[q.id] && solutionsById[q.id] && (
+                    <DetailedSolutionCard
+                      correctAnswer={solutionsById[q.id].correctAnswer}
+                      explanation={solutionsById[q.id].explanation}
+                      detailedSolution={solutionsById[q.id].detailedSolution}
                     />
                   )}
                 </div>

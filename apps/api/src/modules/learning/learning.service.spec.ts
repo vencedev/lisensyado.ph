@@ -79,6 +79,7 @@ describe('LearningService', () => {
           summary: 'Preview',
           bodyMarkdown: 'Free content',
           isFreePreview: true,
+          estimatedMinutes: 35,
         },
         {
           id: 'paid-lesson',
@@ -88,6 +89,7 @@ describe('LearningService', () => {
           summary: 'Subscription',
           bodyMarkdown: 'Paid content',
           isFreePreview: false,
+          estimatedMinutes: 45,
         },
       ]),
       listProgramQuestions: vi.fn().mockResolvedValue([]),
@@ -98,7 +100,12 @@ describe('LearningService', () => {
     };
     const db = {
       select: () => ({
-        from: () => ({ where: async () => [] }),
+        from: () => ({
+          where: () =>
+            Object.assign(Promise.resolve([]), {
+              orderBy: () => ({ limit: async () => [] }),
+            }),
+        }),
       }),
     };
     const paymentsService = {
@@ -131,9 +138,11 @@ describe('LearningService', () => {
     ]);
     expect(overview.lessons[0]?.materials).toEqual([material]);
     expect(overview.lessons[0]?.subjectId).toBe('subject-1');
+    expect(overview.lessons[0]?.estimatedMinutes).toBe(35);
     expect(overview.topics).toMatchObject([{ id: 'subject-1', children: [] }]);
     expect(overview.lessons[1]).toMatchObject({
       bodyMarkdown: null,
+      estimatedMinutes: 45,
       locked: true,
       materials: [],
     });
@@ -176,11 +185,14 @@ describe('LearningService', () => {
     const db = {
       select: () => ({
         from: () => ({
-          where: async () => {
+          where: () => {
             selectCount += 1;
             // 1: lessonCompletions, 2: flashcardReviews, 3: userActivatedFlashcards
-            if (selectCount === 3) return [{ flashcardId: 'fc-imported-active' }];
-            return [];
+            const rows =
+              selectCount === 3 ? [{ flashcardId: 'fc-imported-active' }] : [];
+            return Object.assign(Promise.resolve(rows), {
+              orderBy: () => ({ limit: async () => [] }),
+            });
           },
         }),
       }),
@@ -192,6 +204,7 @@ describe('LearningService', () => {
       listProgramFlashcards: vi.fn().mockResolvedValue([
         {
           id: 'fc-manual',
+          subjectId: 'subject-1',
           subjectCode: 'CE',
           front: 'Manual card',
           back: 'Always visible',
@@ -200,6 +213,7 @@ describe('LearningService', () => {
         },
         {
           id: 'fc-imported-inactive',
+          subjectId: 'subject-2',
           subjectCode: 'CE',
           front: 'Imported inactive',
           back: 'Hidden until activated',
@@ -208,6 +222,7 @@ describe('LearningService', () => {
         },
         {
           id: 'fc-imported-active',
+          subjectId: 'subject-2',
           subjectCode: 'CE',
           front: 'Imported active',
           back: 'Visible after activation',
@@ -235,6 +250,8 @@ describe('LearningService', () => {
       'fc-manual',
       'fc-imported-active',
     ]);
+    expect(overview.flashcards[1]?.subjectId).toBe('subject-2');
+    expect(overview.flashcards[1]?.sourceLessonId).toBe('lesson-1');
   });
 });
 

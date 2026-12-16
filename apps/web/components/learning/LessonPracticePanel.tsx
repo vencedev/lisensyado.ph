@@ -1,0 +1,399 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { DetailedSolutionCard } from "@/components/content/DetailedSolutionCard";
+import { MathText } from "@/components/content/MathText";
+import { api } from "@/lib/api";
+import type { components } from "@/lib/api.types";
+import { THEMES } from "@/lib/theme";
+
+type DetailedSolution = components["schemas"]["DetailedSolutionDto"];
+
+const DIFFICULTY_STYLES: Record<
+  "easy" | "medium" | "hard",
+  { label: string; className: string }
+> = {
+  easy: {
+    label: "Easy",
+    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  medium: {
+    label: "Medium",
+    className: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+  hard: {
+    label: "Hard",
+    className: "bg-rose-100 text-rose-800 border-rose-200",
+  },
+};
+
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+function stripChoicePrefix(choice: string, idx: number): string {
+  const letter = LETTERS[idx];
+  if (!letter) return choice;
+  return choice.replace(new RegExp(`^${letter}[.)]\\s+`, "i"), "");
+}
+
+type SubmitResult = {
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  perfected: boolean;
+  progress: {
+    attemptsCount: number;
+    bestScore: number;
+    totalQuestions: number;
+    bestPercentage: number;
+    perfected: boolean;
+  };
+  results: Array<{
+    questionId: string;
+    difficulty: "easy" | "medium" | "hard";
+    correct: boolean;
+    correctAnswer: string;
+    explanation: string;
+    detailedSolution: DetailedSolution | null;
+  }>;
+};
+
+export function LessonPracticePanel({
+  lessonId,
+  programId,
+}: {
+  lessonId: string;
+  programId?: string;
+}) {
+  const theme = THEMES.light;
+  const queryClient = useQueryClient();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+
+  const practiceQuery = useQuery({
+    queryKey: ["learning", "lesson-practice", lessonId],
+    queryFn: async () => {
+      const res = await api.GET("/learning/lessons/{lessonId}/practice", {
+        params: { path: { lessonId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to load lesson practice problems.");
+      }
+      return res.data;
+    },
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: async () => {
+      const questions = practiceQuery.data?.questions ?? [];
+      const payload = questions.map((q) => ({
+        questionId: q.id,
+        answer: answers[q.id] ?? "",
+      }));
+      const res = await api.POST(
+        "/learning/lessons/{lessonId}/practice/submit",
+        {
+          params: { path: { lessonId } },
+          body: { answers: payload },
+        },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Failed to grade lesson practice.");
+      }
+      return res.data as SubmitResult;
+    },
+    onSuccess: (data) => {
+      setSubmitResult(data);
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "lesson-practice", lessonId],
+      });
+      if (programId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["learning", "overview", programId],
+        });
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "notifications"],
+      });
+    },
+  });
+
+  if (practiceQuery.isLoading) {
+    return (
+      <p className="text-xs text-ink-secondary">
+        Loading lesson practice problems...
+      </p>
+    );
+  }
+
+  if (practiceQuery.isError || !practiceQuery.data) {
+    return null;
+  }
+
+  const { questions, progress } = practiceQuery.data;
+
+  if (questions.length === 0) {
+    return (
+      <section
+        aria-label="Lesson practice problems"
+        className="rounded-2xl border p-4 text-xs text-ink-secondary"
+        style={{
+          backgroundColor: theme.surfaceSoft,
+          borderColor: theme.border,
+        }}
+      >
+        <p className="font-bold text-ink">Lesson Mastery Practice</p>
+        <p className="mt-1">
+          No practice problems are linked to this lesson yet. Publish questions
+          for this lesson or subject to unlock mastery checks.
+        </p>
+      </section>
+    );
+  }
+
+  const resultMap = new Map(
+    (submitResult?.results ?? []).map((r) => [r.questionId, r]),
+  );
+  const allAnswered = questions.every((q) => (answers[q.id] ?? "").trim().length > 0);
+  const displayProgress = submitResult?.progress ?? progress;
+
+  return (
+    <section
+      aria-label="Lesson practice problems"
+      className="space-y-4 rounded-2xl border p-4 sm:p-5"
+      style={{
+        backgroundColor: theme.surfaceSoft,
+        borderColor: theme.border,
+      }}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+            Topic Mastery Check · Easy, Medium &amp; Hard
+          </p>
+          <h4 className="mt-0.5 text-base font-bold text-ink">
+            Lesson Practice Problems ({questions.length})
+          </h4>
+          <p className="mt-0.5 text-xs text-ink-secondary">
+            Retake this set until perfected. Your best score counts directly
+            toward Topic Mastery.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <span
+            className="rounded-full border px-2.5 py-1"
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+            }}
+          >
+            Best: {displayProgress.bestPercentage}%
+          </span>
+          <span
+            className="rounded-full border px-2.5 py-1"
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+            }}
+          >
+            Attempts: {displayProgress.attemptsCount}
+          </span>
+          {displayProgress.perfected && (
+            <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-white">
+              Perfected ✓
+            </span>
+          )}
+        </div>
+      </div>
+
+      {submitResult && (
+        <div
+          className="rounded-xl border p-3 text-xs font-semibold flex flex-wrap items-center justify-between gap-2"
+          style={{
+            backgroundColor: submitResult.perfected
+              ? "rgba(22, 163, 74, 0.12)"
+              : "rgba(217, 119, 6, 0.12)",
+            borderColor: submitResult.perfected ? "#16A34A" : "#D97706",
+          }}
+        >
+          <span>
+            {submitResult.perfected
+              ? `Perfect score! ${submitResult.score}/${submitResult.totalQuestions} (100%) — lesson practice mastered.`
+              : `You scored ${submitResult.score}/${submitResult.totalQuestions} (${submitResult.percentage}%). Review the solutions and retake to reach 100%!`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSubmitResult(null);
+              setAnswers({});
+            }}
+            className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+          >
+            Retake Practice
+          </button>
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {questions.map((question, qIndex) => {
+          const difficultyMeta =
+            DIFFICULTY_STYLES[question.difficulty] ?? DIFFICULTY_STYLES.medium;
+          const itemResult = resultMap.get(question.id);
+          const selected = answers[question.id] ?? "";
+
+          return (
+            <div
+              key={question.id}
+              className="rounded-2xl border p-4 space-y-3"
+              style={{
+                backgroundColor: theme.sidebar,
+                borderColor: itemResult
+                  ? itemResult.correct
+                    ? "#16A34A"
+                    : "#DC2626"
+                  : theme.border,
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-ink-muted">
+                    Problem {qIndex + 1}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${difficultyMeta.className}`}
+                  >
+                    {difficultyMeta.label}
+                  </span>
+                </div>
+                {itemResult && (
+                  <span
+                    className={`text-xs font-bold ${itemResult.correct ? "text-emerald-700" : "text-rose-700"}`}
+                  >
+                    {itemResult.correct ? "Correct" : "Needs review"}
+                  </span>
+                )}
+              </div>
+
+              <div className="text-sm font-semibold text-ink leading-relaxed">
+                <MathText text={question.prompt} />
+              </div>
+
+              {question.type === "mcq" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {question.choices.map((choice, cIdx) => {
+                    const isSelected = selected === choice;
+                    const isCorrectChoice =
+                      Boolean(itemResult) && choice === itemResult?.correctAnswer;
+                    const isWrongChoice =
+                      Boolean(itemResult) &&
+                      isSelected &&
+                      choice !== itemResult?.correctAnswer;
+
+                    return (
+                      <button
+                        key={choice}
+                        type="button"
+                        disabled={Boolean(submitResult)}
+                        onClick={() =>
+                          setAnswers((prev) => ({
+                            ...prev,
+                            [question.id]: choice,
+                          }))
+                        }
+                        className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold cursor-pointer disabled:cursor-default"
+                        style={{
+                          backgroundColor: isCorrectChoice
+                            ? "rgba(22, 163, 74, 0.14)"
+                            : isWrongChoice
+                              ? "rgba(220, 38, 38, 0.14)"
+                              : isSelected
+                                ? theme.surfaceSoft
+                                : theme.sidebar,
+                          borderColor: isCorrectChoice
+                            ? "#16A34A"
+                            : isWrongChoice
+                              ? "#DC2626"
+                              : isSelected
+                                ? theme.accent
+                                : theme.border,
+                        }}
+                      >
+                        <span
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] font-extrabold"
+                          style={{
+                            borderColor: theme.border,
+                            backgroundColor: theme.surfaceSoft,
+                          }}
+                        >
+                          {LETTERS[cIdx] ?? cIdx + 1}
+                        </span>
+                        <span>
+                          <MathText text={stripChoicePrefix(choice, cIdx)} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  disabled={Boolean(submitResult)}
+                  placeholder="Enter numerical answer"
+                  value={selected}
+                  onChange={(e) =>
+                    setAnswers((prev) => ({
+                      ...prev,
+                      [question.id]: e.target.value,
+                    }))
+                  }
+                  className="w-full max-w-xs rounded-xl border px-3 py-2 text-xs"
+                  style={{
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceSoft,
+                  }}
+                />
+              )}
+
+              {itemResult && (
+                <div className="space-y-2 border-t pt-3 text-xs" style={{ borderColor: theme.border }}>
+                  <p className="font-semibold text-ink">
+                    Answer: <MathText text={itemResult.correctAnswer} />
+                  </p>
+                  <p className="text-ink-secondary">
+                    <MathText text={itemResult.explanation} />
+                  </p>
+                  {itemResult.detailedSolution && (
+                    <DetailedSolutionCard
+                      correctAnswer={itemResult.correctAnswer}
+                      explanation={itemResult.explanation}
+                      detailedSolution={itemResult.detailedSolution}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {!submitResult && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-ink-secondary">
+            Answered {Object.values(answers).filter((v) => v.trim()).length} of{" "}
+            {questions.length} problems
+          </span>
+          <button
+            type="button"
+            disabled={!allAnswered || submitMutation.isPending}
+            onClick={() => submitMutation.mutate()}
+            className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-55 cursor-pointer"
+          >
+            {submitMutation.isPending
+              ? "Grading..."
+              : "Submit Practice Check"}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

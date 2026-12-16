@@ -251,6 +251,7 @@ function LearnProgramInner() {
         {data && tab === "flashcards" && (
           <FlashCardsDeck
             cards={data.flashcards}
+            topics={data.topics}
             isPending={reviewFlashcard.isPending}
             onRate={(flashcardId, rating) =>
               reviewFlashcard.mutate({ flashcardId, rating })

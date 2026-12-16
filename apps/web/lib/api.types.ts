@@ -702,6 +702,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planner/programs/{programId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PlannerController_getStudyPlanner"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/programs/{programId}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["PlannerController_upsertSubjectTarget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/programs/{programId}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlannerController_generateAdaptiveSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/programs/{programId}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlannerController_createPlanItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/items/{itemId}/toggle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["PlannerController_togglePlanItem"];
+        trace?: never;
+    };
+    "/planner/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PlannerController_deletePlanItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/programs/{programId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlannerController_logStudySession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/programs": {
         parameters: {
             query?: never;
@@ -712,6 +824,38 @@ export interface paths {
         get: operations["CoursesController_listPrograms"];
         put?: never;
         post: operations["CoursesController_createProgram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/programs/{programId}/exam-requirements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["CoursesController_updateProgramExamInfo"];
+        trace?: never;
+    };
+    "/programs/{programId}/exam-program-json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CoursesController_importProgramExamJson"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,6 +1086,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/lessons/{lessonId}/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningController_recordLessonVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningController_markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/lessons/{lessonId}/complete": {
         parameters: {
             query?: never;
@@ -958,6 +1150,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/lessons/{lessonId}/practice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_getLessonPractice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/lessons/{lessonId}/practice/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LearningController_submitLessonPractice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/practice/check": {
         parameters: {
             query?: never;
@@ -968,6 +1192,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["LearningController_checkPractice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/questions/{questionId}/solution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_getQuestionSolution"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1888,6 +2128,18 @@ export interface components {
             subjects: components["schemas"]["SubjectProgressDto"][];
             recentExams: components["schemas"]["ExamScoreTrendDto"][];
         };
+        LeaderboardPersonalSummaryDto: {
+            totalParticipants: number;
+            xpRank: number | null;
+            xpValue: number;
+            averageScoreRank: number | null;
+            averageScoreValue: number | null;
+            readinessRank: number | null;
+            readinessValue: number;
+            examActivityRank: number | null;
+            examActivityValue: number;
+            flaggedAttemptsExcluded: number;
+        };
         LeaderboardEntryDto: {
             rank: number;
             displayName: string;
@@ -1901,10 +2153,114 @@ export interface components {
             programId: string;
             programCode: string;
             programName: string;
+            /** @enum {string} */
+            period: "season" | "weekly" | "monthly";
+            /** @enum {string} */
+            scope: "program" | "global";
+            subjectCode: string | null;
+            subjects: string[];
             currentSeason: components["schemas"]["LeaderboardSeasonDto"] | null;
+            personalSummary?: components["schemas"]["LeaderboardPersonalSummaryDto"] | null;
+            fairPlayRules: string[];
+            xp: components["schemas"]["LeaderboardEntryDto"][];
             averageExamScore: components["schemas"]["LeaderboardEntryDto"][];
             readiness: components["schemas"]["LeaderboardEntryDto"][];
             examActivity: components["schemas"]["LeaderboardEntryDto"][];
+        };
+        WeakTopicDto: {
+            subjectCode: string;
+            subjectName: string;
+            masteryPct: number;
+            lessonsCompleted: number;
+            lessonsTotal: number;
+            examAccuracyPct: number | null;
+            /** @enum {string} */
+            priority: "high" | "medium" | "low";
+            reason: string;
+        };
+        SubjectStudyTargetDto: {
+            subjectCode: string;
+            subjectName: string;
+            weeklyTargetMinutes: number;
+            targetMasteryPct: number;
+            loggedMinutesThisWeek: number;
+            masteryPct: number;
+        };
+        StudyPlanItemDto: {
+            /** Format: uuid */
+            id: string;
+            subjectCode: string;
+            title: string;
+            /** @enum {string} */
+            itemType: "lesson" | "practice" | "flashcards" | "mock_exam";
+            /** Format: date */
+            scheduledDate: string;
+            targetMinutes: number;
+            /** Format: date-time */
+            completedAt: string | null;
+            isAutoGenerated: boolean;
+        };
+        StudySessionDto: {
+            /** Format: uuid */
+            id: string;
+            subjectCode: string;
+            /** @enum {string} */
+            activityType: "lesson" | "practice" | "flashcards" | "mock_exam";
+            durationMinutes: number;
+            notes: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            completedAt: string;
+        };
+        StudyPlannerDto: {
+            /** Format: uuid */
+            programId: string;
+            programCode: string;
+            programName: string;
+            /** Format: date */
+            boardExamDate: string | null;
+            daysUntilExam: number | null;
+            streakCount: number;
+            consistencyPctLast7Days: number;
+            weeklyMinutesLogged: number;
+            weeklyMinutesTarget: number;
+            weeklyCompletionPct: number;
+            weakTopics: components["schemas"]["WeakTopicDto"][];
+            subjectTargets: components["schemas"]["SubjectStudyTargetDto"][];
+            schedule: components["schemas"]["StudyPlanItemDto"][];
+            recentSessions: components["schemas"]["StudySessionDto"][];
+            recommendations: string[];
+        };
+        UpdateSubjectTargetDto: {
+            subjectCode: string;
+            weeklyTargetMinutes: number;
+            targetMasteryPct: number;
+        };
+        GenerateAdaptivePlanDto: {
+            /** @default 90 */
+            dailyMinutes: number;
+        };
+        CreateStudyPlanItemDto: {
+            subjectCode: string;
+            title: string;
+            /** @enum {string} */
+            itemType: "lesson" | "practice" | "flashcards" | "mock_exam";
+            /**
+             * Format: date
+             * @example 2026-12-16
+             */
+            scheduledDate: string;
+            targetMinutes: number;
+        };
+        LogStudySessionDto: {
+            subjectCode: string;
+            /** @enum {string} */
+            activityType: "lesson" | "practice" | "flashcards" | "mock_exam";
+            durationMinutes: number;
+            notes?: string;
+            /** Format: date-time */
+            startedAt?: string;
         };
         SubjectDto: {
             id: string;
@@ -1919,12 +2275,28 @@ export interface components {
             code: string;
             name: string;
             description: string;
+            examGuidelines: string | null;
+            examCoverage: string | null;
+            examProgram: {
+                [key: string]: unknown;
+            } | null;
             subjects: components["schemas"]["SubjectDto"][];
         };
         CreateProgramDto: {
             code: string;
             name: string;
             description: string;
+            examGuidelines?: string | null;
+            examCoverage?: string | null;
+        };
+        UpdateProgramExamInfoDto: {
+            examGuidelines?: string | null;
+            examCoverage?: string | null;
+        };
+        ImportProgramExamJsonDto: {
+            document: {
+                [key: string]: unknown;
+            };
         };
         CreateSubjectDto: {
             /** Format: uuid */
@@ -1937,6 +2309,8 @@ export interface components {
             code: string;
             name: string;
             description: string;
+            /** Format: uuid */
+            parentId?: string | null;
         };
         ProgramRegistrationDto: {
             programId: string;
@@ -1988,6 +2362,15 @@ export interface components {
             summary: string;
             bodyMarkdown: string | null;
             isFreePreview: boolean;
+            estimatedMinutes: number;
+            /** @default 0 */
+            practiceAttemptsCount: number;
+            /** @default 0 */
+            practiceBestPercentage: number;
+            /** @default false */
+            practicePerfected: boolean;
+            /** @default 0 */
+            practiceQuestionCount: number;
             locked: boolean;
             completed: boolean;
             materials: components["schemas"]["LessonMaterialDto"][];
@@ -2004,21 +2387,47 @@ export interface components {
             type: "mcq" | "numerical";
             prompt: string;
             diagramSvg: string | null;
+            /**
+             * @default medium
+             * @enum {string}
+             */
+            difficulty: "easy" | "medium" | "hard";
             tags: string[];
             choices: string[];
         };
         FlashcardDto: {
             id: string;
+            /** Format: uuid */
+            subjectId: string;
             subjectCode: string;
+            /** Format: uuid */
+            sourceLessonId: string | null;
             front: string;
             back: string;
             lastRating: string | null;
+        };
+        LearningTrailEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            lessonId: string | null;
+            subjectCode: string | null;
+            lessonTitle: string | null;
+            /** @enum {string} */
+            eventType: "lesson_opened" | "lesson_completed" | "practice_submitted" | "practice_perfected";
+            title: string;
+            message: string;
+            isRead: boolean;
+            createdAt: string;
         };
         LearningOverviewDto: {
             topics: components["schemas"]["SubjectTreeDto"][];
             lessons: components["schemas"]["LessonDto"][];
             practiceQuestions: components["schemas"]["PracticeQuestionDto"][];
             flashcards: components["schemas"]["FlashcardDto"][];
+            recentTrail: components["schemas"]["LearningTrailEntryDto"][];
+            /** @default 0 */
+            unreadNotificationsCount: number;
         };
         CreateLessonAnnotationDto: {
             /** @enum {string} */
@@ -2029,6 +2438,13 @@ export interface components {
             selectedText?: string;
             markdown?: string;
             color?: string;
+        };
+        LessonDocumentSearchResultDto: {
+            lessonId: string;
+            title: string;
+            subjectCode: string;
+            blockId: string;
+            excerpt: string;
         };
         LessonFlashcardDto: {
             /** Format: uuid */
@@ -2043,6 +2459,74 @@ export interface components {
         ActivateLessonFlashcardsDto: {
             flashcardIds: string[];
         };
+        LearningNotificationsDto: {
+            unreadCount: number;
+            items: components["schemas"]["LearningTrailEntryDto"][];
+        };
+        LessonPracticeQuestionDto: {
+            /** Format: uuid */
+            id: string;
+            type: string;
+            /** @enum {string} */
+            difficulty: "easy" | "medium" | "hard";
+            prompt: string;
+            diagramSvg: string | null;
+            choices: string[];
+        };
+        LessonPracticeProgressDto: {
+            attemptsCount: number;
+            bestScore: number;
+            totalQuestions: number;
+            bestPercentage: number;
+            perfected: boolean;
+        };
+        LessonPracticeSetDto: {
+            /** Format: uuid */
+            lessonId: string;
+            lessonTitle: string;
+            subjectCode: string;
+            questions: components["schemas"]["LessonPracticeQuestionDto"][];
+            progress: components["schemas"]["LessonPracticeProgressDto"];
+        };
+        LessonPracticeAnswerDto: {
+            /** Format: uuid */
+            questionId: string;
+            answer: string;
+        };
+        SubmitLessonPracticeDto: {
+            answers: components["schemas"]["LessonPracticeAnswerDto"][];
+        };
+        IncorrectChoiceExplanationDto: {
+            choice: string;
+            reason: string;
+        };
+        DetailedSolutionDto: {
+            givenValues: string[];
+            requiredVariables: string[];
+            formulaSelection: string;
+            steps: string[];
+            unitsAndFinalAnswer: string;
+            engineeringConcept: string;
+            incorrectChoices: components["schemas"]["IncorrectChoiceExplanationDto"][];
+        };
+        LessonPracticeItemResultDto: {
+            /** Format: uuid */
+            questionId: string;
+            /** @enum {string} */
+            difficulty: "easy" | "medium" | "hard";
+            correct: boolean;
+            correctAnswer: string;
+            explanation: string;
+            detailedSolution: components["schemas"]["DetailedSolutionDto"] | null;
+        };
+        LessonPracticeSubmitResultDto: {
+            score: number;
+            totalQuestions: number;
+            percentage: number;
+            perfected: boolean;
+            progress: components["schemas"]["LessonPracticeProgressDto"];
+            results: components["schemas"]["LessonPracticeItemResultDto"][];
+        };
         CheckPracticeDto: {
             /** Format: uuid */
             questionId: string;
@@ -2052,6 +2536,15 @@ export interface components {
             correct: boolean;
             correctAnswer: string;
             explanation: string;
+            detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
+        };
+        QuestionSolutionDto: {
+            /** Format: uuid */
+            questionId: string;
+            correctAnswer: string;
+            explanation: string;
+            diagramSvg: string | null;
+            detailedSolution: components["schemas"]["DetailedSolutionDto"] | null;
         };
         ReviewFlashcardDto: {
             /** @enum {string} */
@@ -2082,6 +2575,7 @@ export interface components {
             summary: string;
             bodyMarkdown: string;
             isFreePreview: boolean;
+            estimatedMinutes: number;
             sortOrder: number;
             materials: components["schemas"]["LessonMaterialDto"][];
         };
@@ -2095,6 +2589,7 @@ export interface components {
             choices: string[];
             answerKey: string;
             explanation: string;
+            detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
             isFreePreview: boolean;
             version: number;
         };
@@ -2120,6 +2615,8 @@ export interface components {
             bodyMarkdown: string;
             /** @default false */
             isFreePreview: boolean;
+            /** @default 20 */
+            estimatedMinutes: number;
             /** @default 0 */
             sortOrder: number;
         };
@@ -2127,6 +2624,10 @@ export interface components {
             title: string;
             summary: string;
             bodyMarkdown: string;
+            estimatedMinutes?: number;
+            /** Format: uuid */
+            subjectId?: string;
+            sortOrder?: number;
         };
         ImportEmbeddedLessonDocumentDto: {
             document: {
@@ -2176,6 +2677,7 @@ export interface components {
             explanation: string;
             /** @default false */
             isFreePreview: boolean;
+            detailedSolution?: components["schemas"]["DetailedSolutionDto"];
         };
         CreateFlashcardDto: {
             subjectId: string;
@@ -2298,6 +2800,8 @@ export interface components {
             selectedAnswer: string | null;
             isCorrect: boolean | null;
             correctAnswer: string | null;
+            explanation?: string | null;
+            detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
         };
         ExamAttemptDetailDto: {
             id: string;
@@ -3336,7 +3840,11 @@ export interface operations {
     };
     ProgressController_getProgramLeaderboards: {
         parameters: {
-            query?: never;
+            query?: {
+                period?: "season" | "weekly" | "monthly";
+                scope?: "program" | "global";
+                subjectCode?: string;
+            };
             header?: never;
             path: {
                 programId: string;
@@ -3351,6 +3859,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgramLeaderboardsDto"];
+                };
+            };
+        };
+    };
+    PlannerController_getStudyPlanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlannerDto"];
+                };
+            };
+        };
+    };
+    PlannerController_upsertSubjectTarget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubjectTargetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlannerDto"];
+                };
+            };
+        };
+    };
+    PlannerController_generateAdaptiveSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateAdaptivePlanDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlannerDto"];
+                };
+            };
+        };
+    };
+    PlannerController_createPlanItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStudyPlanItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanItemDto"];
+                };
+            };
+        };
+    };
+    PlannerController_togglePlanItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlanItemDto"];
+                };
+            };
+        };
+    };
+    PlannerController_deletePlanItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PlannerController_logStudySession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogStudySessionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlannerDto"];
                 };
             };
         };
@@ -3388,6 +4057,56 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramDto"];
+                };
+            };
+        };
+    };
+    CoursesController_updateProgramExamInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProgramExamInfoDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramDto"];
+                };
+            };
+        };
+    };
+    CoursesController_importProgramExamJson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportProgramExamJsonDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3699,7 +4418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["LessonDocumentSearchResultDto"][];
                 };
             };
         };
@@ -3750,6 +4469,63 @@ export interface operations {
             };
         };
     };
+    LearningController_recordLessonVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningTrailEntryDto"];
+                };
+            };
+        };
+    };
+    LearningController_listNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningNotificationsDto"];
+                };
+            };
+        };
+    };
+    LearningController_markAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     LearningController_completeLesson: {
         parameters: {
             query?: never;
@@ -3766,6 +4542,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    LearningController_getLessonPractice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonPracticeSetDto"];
+                };
+            };
+        };
+    };
+    LearningController_submitLessonPractice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLessonPracticeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonPracticeSubmitResultDto"];
+                };
             };
         };
     };
@@ -3788,6 +4610,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PracticeResultDto"];
+                };
+            };
+        };
+    };
+    LearningController_getQuestionSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                questionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionSolutionDto"];
                 };
             };
         };

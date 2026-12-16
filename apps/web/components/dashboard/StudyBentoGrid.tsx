@@ -5,12 +5,33 @@ import Link from "next/link";
 import { useEffect, useRef, type MouseEvent } from "react";
 import type { ThemeTokens } from "@/lib/theme";
 
+function computeProgressiveGoal(masteryPct: number): number {
+  const milestones = [15, 30, 45, 60, 75, 85, 100];
+  for (const milestone of milestones) {
+    if (masteryPct < milestone) return milestone;
+  }
+  return 100;
+}
+
+function formatTrailTime(iso: string): string {
+  const diffMs = Math.max(0, Date.now() - new Date(iso).getTime());
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
 export function StudyBentoGrid({
   theme,
-  programId,
   programCode,
   completedLessons,
   totalLessons,
+  perfectedPracticeCount = 0,
+  masteryPct: masteryPctProp,
+  remainingMinutes = 0,
+  recentTrail = [],
   subjectStats,
   practiceCount,
   flashcardCount,
@@ -25,6 +46,19 @@ export function StudyBentoGrid({
   programCode: string;
   completedLessons: number;
   totalLessons: number;
+  perfectedPracticeCount?: number;
+  masteryPct?: number;
+  remainingMinutes?: number;
+  recentTrail?: Array<{
+    id: string;
+    lessonId: string | null;
+    subjectCode: string | null;
+    lessonTitle: string | null;
+    eventType: string;
+    title: string;
+    message: string;
+    createdAt: string;
+  }>;
   subjectStats: Array<{ code: string; pct: number }>;
   practiceCount: number;
   flashcardCount: number;
@@ -34,9 +68,21 @@ export function StudyBentoGrid({
   onCardEnter: (e: MouseEvent<HTMLElement>) => void;
   onCardLeave: (e: MouseEvent<HTMLElement>) => void;
 }) {
+  const latestTrail = recentTrail[0] ?? null;
+  const resumeHref = latestTrail?.lessonId
+    ? `/modules?lessonId=${encodeURIComponent(latestTrail.lessonId)}`
+    : "/modules";
   const ringRef = useRef<SVGCircleElement>(null);
   const masteryPct =
-    totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+    typeof masteryPctProp === "number"
+      ? Math.max(0, Math.min(100, masteryPctProp))
+      : totalLessons > 0
+        ? Math.round((completedLessons / totalLessons) * 100)
+        : 0;
+  const currentGoal = computeProgressiveGoal(masteryPct);
+  const allLessonsDone = totalLessons > 0 && completedLessons >= totalLessons;
+  const allPracticePerfected =
+    totalLessons > 0 && perfectedPracticeCount >= totalLessons;
 
   useEffect(() => {
     const ring = ringRef.current;
@@ -54,25 +100,42 @@ export function StudyBentoGrid({
   const tasks = [
     {
       id: "lessons",
-      title: `Continue ${programCode} Lessons`,
-      sub: `${completedLessons}/${totalLessons} completed`,
+      title: allLessonsDone
+        ? allPracticePerfected
+          ? `Review ${programCode} Lessons`
+          : "Perfect Lesson Practice"
+        : `Continue ${programCode} Lessons`,
+      sub: allLessonsDone
+        ? `${perfectedPracticeCount}/${totalLessons} practice sets perfected`
+        : `${completedLessons}/${totalLessons} completed${remainingMinutes > 0 ? ` · ~${remainingMinutes} min left` : ""}`,
       href: "/modules",
-      badge: "Learn",
+      badge: allLessonsDone && !allPracticePerfected ? "Practice" : "Learn",
     },
     {
       id: "flashcards",
-      title: "Review Flash Cards",
-      sub: `${flashcardCount} spaced-repetition cards`,
-      href: "/flash-cards",
+      title:
+        flashcardCount === 0
+          ? "Activate Lesson Flash Cards"
+          : "Review Flash Cards",
+      sub:
+        flashcardCount === 0
+          ? "Open a lesson to activate cards"
+          : `${flashcardCount} spaced-repetition card${flashcardCount === 1 ? "" : "s"}`,
+      href: flashcardCount === 0 ? "/modules" : "/flash-cards",
       badge: "Cards",
     },
     {
       id: "exams",
       title:
-        attemptCount === 0
-          ? "Take Baseline Mock Exam"
-          : `Mock Exams (${attemptCount} taken)`,
-      sub: `${examCount} timed assessment${examCount === 1 ? "" : "s"}`,
+        examCount === 0
+          ? "Mock Exams Coming Soon"
+          : attemptCount === 0
+            ? "Take Baseline Mock Exam"
+            : `Mock Exams (${attemptCount} taken)`,
+      sub:
+        examCount === 0
+          ? "No published exams yet"
+          : `${examCount} timed assessment${examCount === 1 ? "" : "s"}`,
       href: "/mock-exams",
       badge: "Exam",
     },
@@ -106,7 +169,7 @@ export function StudyBentoGrid({
               color: theme.accentSoft,
             }}
           >
-            Goal: 85%
+            Goal: {currentGoal}%{masteryPct >= 100 ? " · Mastered" : ""}
           </span>
         </div>
 
@@ -146,16 +209,28 @@ export function StudyBentoGrid({
 
           <div className="min-w-0">
             <h3 className="text-base font-bold leading-snug">
-              {completedLessons > 0 ? "Consistent Progress" : "Ready to Begin"}
+              {masteryPct >= 100
+                ? "Topic Mastered"
+                : completedLessons > 0 || perfectedPracticeCount > 0
+                  ? "Building Mastery"
+                  : "Ready to Begin"}
             </h3>
             <p className="text-xs opacity-75 mt-1 leading-relaxed">
-              {completedLessons > 0 ? (
+              {totalLessons > 0 ? (
                 <>
-                  Completed{" "}
                   <strong>
-                    {completedLessons} / {totalLessons}
+                    {completedLessons}/{totalLessons}
                   </strong>{" "}
-                  {programCode} lessons.
+                  lessons done ·{" "}
+                  <strong>
+                    {perfectedPracticeCount}/{totalLessons}
+                  </strong>{" "}
+                  practice sets perfected.
+                  {masteryPct < currentGoal && (
+                    <span className="block mt-0.5 text-[11px] opacity-80">
+                      +{currentGoal - masteryPct}% to reach your next goal.
+                    </span>
+                  )}
                 </>
               ) : (
                 <>Complete your first {programCode} lesson to track mastery.</>
@@ -253,18 +328,46 @@ export function StudyBentoGrid({
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-bold opacity-70">
-                {programCode} CURRICULUM
+                {latestTrail?.subjectCode
+                  ? `${latestTrail.subjectCode} · ${formatTrailTime(latestTrail.createdAt)}`
+                  : `${programCode} CURRICULUM`}
               </div>
-              <h3 className="text-sm font-bold leading-snug mt-0.5">
-                {practiceCount} Practice Drills · {flashcardCount} Flash Cards
+              <h3 className="text-sm font-bold leading-snug mt-0.5 truncate">
+                {latestTrail?.lessonTitle
+                  ? latestTrail.lessonTitle
+                  : `${practiceCount} Practice Drills · ${flashcardCount} Flash Cards`}
               </h3>
+              {latestTrail && (
+                <p className="text-[10.5px] opacity-70 mt-0.5 truncate">
+                  {latestTrail.title}
+                </p>
+              )}
             </div>
           </div>
+
+          {recentTrail.length > 1 && (
+            <ul className="space-y-1 border-t pt-2" style={{ borderColor: theme.border }}>
+              {recentTrail.slice(1, 3).map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 text-[10.5px] opacity-75"
+                >
+                  <span className="truncate">
+                    • {entry.lessonTitle || entry.message}
+                  </span>
+                  <span className="shrink-0 opacity-75">
+                    {formatTrailTime(entry.createdAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div>
             <div className="flex justify-between text-[11px] font-bold mb-1.5">
               <span className="opacity-75">
-                {completedLessons} of {totalLessons} lessons completed
+                {completedLessons} of {totalLessons} lessons ·{" "}
+                {perfectedPracticeCount} perfected
               </span>
               <span>{masteryPct}%</span>
             </div>
@@ -284,7 +387,7 @@ export function StudyBentoGrid({
         </div>
 
         <Link
-          href="/modules"
+          href={resumeHref}
           className="w-full h-10 rounded-[13px] border-none text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-transform active:scale-95"
           style={{
             backgroundColor: theme.accent,
@@ -293,7 +396,13 @@ export function StudyBentoGrid({
           }}
         >
           <span>
-            {completedLessons > 0 ? "Continue Learning →" : "Start Learning →"}
+            {!allLessonsDone
+              ? completedLessons > 0
+                ? "Continue Learning →"
+                : "Start Learning →"
+              : !allPracticePerfected
+                ? "Practice to Master →"
+                : "Review Lessons →"}
           </span>
         </Link>
       </article>

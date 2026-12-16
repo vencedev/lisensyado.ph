@@ -579,4 +579,44 @@ describe('ContentService & ContentController', () => {
     expect(result.questions[1]?.diagram).toBe('');
     expect(result.warnings.join(' ')).toContain('unsafe SVG');
   });
+
+  it('normalizes structured detailedSolution on imported questions', () => {
+    const result = normalizeEmbeddedLessonDocument({
+      title: 'Structural Analysis',
+      blocks: [],
+      questions: [
+        {
+          id: 'beam-01',
+          type: 'mcq',
+          prompt: 'Compute maximum moment.',
+          choices: ['A. 10 kN-m', 'B. 20 kN-m'],
+          answerKey: 'B. 20 kN-m',
+          explanation: 'M = wL^2 / 8',
+          detailedSolution: {
+            givenValues: ['w = 10 kN/m', 'L = 4 m'],
+            requiredVariables: ['M_max'],
+            formulaSelection: 'M = \\frac{wL^2}{8}',
+            steps: ['M = (10)(4^2)/8 = 20 kN-m'],
+            unitsAndFinalAnswer: '20 kN-m',
+            engineeringConcept: 'Simply supported beam under UDL.',
+            incorrectChoices: [
+              { choice: 'A. 10 kN-m', reason: 'Forgot to square L.' },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(result.questions[0]?.detailedSolution).toEqual({
+      givenValues: ['w = 10 kN/m', 'L = 4 m'],
+      requiredVariables: ['M_max'],
+      formulaSelection: 'M = \\frac{wL^2}{8}',
+      steps: ['M = (10)(4^2)/8 = 20 kN-m'],
+      unitsAndFinalAnswer: '20 kN-m',
+      engineeringConcept: 'Simply supported beam under UDL.',
+      incorrectChoices: [
+        { choice: 'A. 10 kN-m', reason: 'Forgot to square L.' },
+      ],
+    });
+  });
 });

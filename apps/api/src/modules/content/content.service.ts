@@ -27,6 +27,7 @@ import type {
   CreateFlashcardDto,
   CreateLessonDto,
   CreateQuestionDto,
+  DetailedSolutionDto,
   EmbeddedLessonDocumentImportDto,
   EmbeddedLessonDocumentPreviewDto,
   ImportEmbeddedLessonDocumentDto,
@@ -112,6 +113,82 @@ function isSafeInlineSvg(svg: string): boolean {
   );
 }
 
+export function normalizeDetailedSolution(
+  raw: unknown,
+): DetailedSolutionDto | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const toStringList = (val: unknown) =>
+    Array.isArray(val)
+      ? val
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+  const givenValues = toStringList(obj.givenValues);
+  const requiredVariables = toStringList(obj.requiredVariables);
+  const formulaSelection =
+    typeof obj.formulaSelection === 'string'
+      ? obj.formulaSelection.trim()
+      : '';
+  const steps = toStringList(obj.steps);
+  const unitsAndFinalAnswer =
+    typeof obj.unitsAndFinalAnswer === 'string'
+      ? obj.unitsAndFinalAnswer.trim()
+      : '';
+  const engineeringConcept =
+    typeof obj.engineeringConcept === 'string'
+      ? obj.engineeringConcept.trim()
+      : '';
+  const incorrectChoices = Array.isArray(obj.incorrectChoices)
+    ? obj.incorrectChoices
+        .filter(
+          (entry): entry is Record<string, unknown> =>
+            Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry),
+        )
+        .map((entry) => ({
+          choice:
+            typeof entry.choice === 'string' ? entry.choice.trim() : '',
+          reason:
+            typeof entry.reason === 'string' ? entry.reason.trim() : '',
+        }))
+        .filter((entry) => entry.choice && entry.reason)
+    : [];
+
+  if (
+    givenValues.length === 0 &&
+    requiredVariables.length === 0 &&
+    !formulaSelection &&
+    steps.length === 0 &&
+    !unitsAndFinalAnswer &&
+    !engineeringConcept &&
+    incorrectChoices.length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    givenValues,
+    requiredVariables,
+    formulaSelection,
+    steps,
+    unitsAndFinalAnswer,
+    engineeringConcept,
+    incorrectChoices,
+  };
+}
+
+export function parseDetailedSolutionJson(
+  raw: string | null | undefined,
+): DetailedSolutionDto | null {
+  if (!raw) return null;
+  try {
+    return normalizeDetailedSolution(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 type ImportedQuestion = {
   sourceItemId: string;
   type: 'mcq' | 'numerical';
@@ -121,6 +198,7 @@ type ImportedQuestion = {
   choices: string[];
   answerKey: string;
   explanation: string;
+  detailedSolution: DetailedSolutionDto | null;
 };
 
 type ImportedFlashcard = {
@@ -370,6 +448,10 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         }
       }
 
+      const detailedSolution = normalizeDetailedSolution(
+        question.detailedSolution,
+      );
+
       const normalizedContent: Omit<ImportedQuestion, 'sourceItemId'> = {
         type,
         tags,
@@ -378,6 +460,7 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         choices: type === 'mcq' ? choices : [],
         answerKey,
         explanation,
+        detailedSolution,
       };
       const sourceItemId = normalizeItemId(
         question,
@@ -399,6 +482,7 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
             'choices',
             'answerKey',
             'explanation',
+            'detailedSolution',
           ].includes(key)
         ) {
           warnings.push(`Question ${index + 1} field "${key}" was ignored.`);
@@ -473,6 +557,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         choices: question.choices,
         answerKey: question.answerKey,
         explanation: question.explanation,
+        ...(question.detailedSolution
+          ? { detailedSolution: question.detailedSolution }
+          : {}),
       })),
       flashcards: importedFlashcards.map((flashcard) => ({
         id: flashcard.sourceItemId,
@@ -495,6 +582,7 @@ export type LessonItem = {
   summary: string;
   bodyMarkdown: string;
   isFreePreview: boolean;
+  estimatedMinutes: number;
   documentObjectKey: string | null;
 };
 
@@ -508,12 +596,14 @@ export type PracticeQuestionItem = {
   prompt: string;
   diagramSvg: string | null;
   tags: string[];
+  difficulty: 'easy' | 'medium' | 'hard';
   choices: string[];
   isFreePreview: boolean;
 };
 
 export type FlashcardItem = {
   id: string;
+  subjectId: string;
   subjectCode: string;
   front: string;
   back: string;
@@ -572,6 +662,7 @@ export class ContentService {
         bodyMarkdown: lessons.bodyMarkdown,
         documentObjectKey: lessons.documentObjectKey,
         isFreePreview: lessons.isFreePreview,
+        estimatedMinutes: lessons.estimatedMinutes,
       })
       .from(lessons)
       .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
@@ -593,6 +684,7 @@ export class ContentService {
         prompt: questions.prompt,
         diagramSvg: questions.diagramSvg,
         tagsJson: questions.tagsJson,
+        difficulty: questions.difficulty,
         choicesJson: questions.choicesJson,
         isFreePreview: questions.isFreePreview,
       })
@@ -612,6 +704,10 @@ export class ContentService {
       prompt: r.prompt,
       diagramSvg: r.diagramSvg ?? null,
       tags: r.tagsJson ? (JSON.parse(r.tagsJson) as string[]) : [],
+      difficulty:
+        r.difficulty === 'easy' || r.difficulty === 'hard'
+          ? r.difficulty
+          : 'medium',
       choices: r.choicesJson ? (JSON.parse(r.choicesJson) as string[]) : [],
       isFreePreview: r.isFreePreview,
     }));
@@ -621,6 +717,7 @@ export class ContentService {
     return this.requireDb()
       .select({
         id: flashcards.id,
+        subjectId: flashcards.subjectId,
         subjectCode: subjects.code,
         front: flashcards.front,
         back: flashcards.back,
@@ -657,13 +754,156 @@ export class ContentService {
         type: questions.type,
         answerKey: questions.answerKey,
         explanation: questions.explanation,
+        diagramSvg: questions.diagramSvg,
+        detailedSolutionJson: questions.detailedSolutionJson,
+        difficulty: questions.difficulty,
         isFreePreview: questions.isFreePreview,
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
       .where(eq(questions.id, questionId))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    return {
+      ...row,
+      difficulty:
+        row.difficulty === 'easy' || row.difficulty === 'hard'
+          ? row.difficulty
+          : ('medium' as const),
+      detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
+    };
+  }
+
+  async findLessonPracticeSet(lessonId: string): Promise<{
+    lessonId: string;
+    lessonTitle: string;
+    subjectId: string;
+    subjectCode: string;
+    programId: string;
+    isFreePreview: boolean;
+    questions: Array<{
+      id: string;
+      type: string;
+      difficulty: 'easy' | 'medium' | 'hard';
+      prompt: string;
+      diagramSvg: string | null;
+      choices: string[];
+      answerKey: string;
+      explanation: string;
+      detailedSolution: ReturnType<typeof parseDetailedSolutionJson>;
+    }>;
+  } | null> {
+    const db = this.requireDb();
+    const [lesson] = await db
+      .select({
+        id: lessons.id,
+        title: lessons.title,
+        subjectId: lessons.subjectId,
+        subjectCode: subjects.code,
+        programId: subjects.programId,
+        isFreePreview: lessons.isFreePreview,
+      })
+      .from(lessons)
+      .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+      .where(eq(lessons.id, lessonId))
+      .limit(1);
+    if (!lesson) return null;
+
+    const lessonRows = await db
+      .select({
+        id: questions.id,
+        type: questions.type,
+        difficulty: questions.difficulty,
+        prompt: questions.prompt,
+        diagramSvg: questions.diagramSvg,
+        choicesJson: questions.choicesJson,
+        answerKey: questions.answerKey,
+        explanation: questions.explanation,
+        detailedSolutionJson: questions.detailedSolutionJson,
+      })
+      .from(questions)
+      .where(eq(questions.sourceLessonId, lessonId));
+
+    let candidateRows = [...lessonRows];
+    if (candidateRows.length < 3) {
+      const existingIds = new Set(candidateRows.map((r) => r.id));
+      const subjectRows = await db
+        .select({
+          id: questions.id,
+          type: questions.type,
+          difficulty: questions.difficulty,
+          prompt: questions.prompt,
+          diagramSvg: questions.diagramSvg,
+          choicesJson: questions.choicesJson,
+          answerKey: questions.answerKey,
+          explanation: questions.explanation,
+          detailedSolutionJson: questions.detailedSolutionJson,
+        })
+        .from(questions)
+        .where(eq(questions.subjectId, lesson.subjectId));
+      for (const row of subjectRows) {
+        if (!existingIds.has(row.id)) {
+          candidateRows.push(row);
+          existingIds.add(row.id);
+        }
+        if (candidateRows.length >= 6) break;
+      }
+    }
+
+    const tierOrder: Array<'easy' | 'medium' | 'hard'> = [
+      'easy',
+      'medium',
+      'hard',
+    ];
+    // Assign balanced easy/medium/hard tiers when source questions lack explicit spread
+    const normalizedQuestions = candidateRows.slice(0, Math.max(3, Math.min(6, candidateRows.length))).map((row, idx) => {
+      const rawDifficulty =
+        row.difficulty === 'easy' || row.difficulty === 'hard'
+          ? row.difficulty
+          : row.difficulty === 'medium'
+            ? 'medium'
+            : tierOrder[idx % 3];
+      return {
+        id: row.id,
+        type: row.type,
+        difficulty: rawDifficulty,
+        prompt: row.prompt,
+        diagramSvg: row.diagramSvg ?? null,
+        choices: row.choicesJson
+          ? (JSON.parse(row.choicesJson) as string[])
+          : [],
+        answerKey: row.answerKey,
+        explanation: row.explanation,
+        detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
+      };
+    });
+
+    // Ensure at least one easy, medium, and hard label when 3+ questions exist
+    if (normalizedQuestions.length >= 3) {
+      const present = new Set(normalizedQuestions.map((q) => q.difficulty));
+      if (present.size < 3) {
+        normalizedQuestions.forEach((q, idx) => {
+          q.difficulty = tierOrder[idx % 3];
+        });
+      }
+    }
+
+    const rank: Record<'easy' | 'medium' | 'hard', number> = {
+      easy: 0,
+      medium: 1,
+      hard: 2,
+    };
+    normalizedQuestions.sort((a, b) => rank[a.difficulty] - rank[b.difficulty]);
+
+    return {
+      lessonId: lesson.id,
+      lessonTitle: lesson.title,
+      subjectId: lesson.subjectId,
+      subjectCode: lesson.subjectCode,
+      programId: lesson.programId,
+      isFreePreview: lesson.isFreePreview,
+      questions: normalizedQuestions,
+    };
   }
 
   async listExamCandidateQuestions(programId: string) {
@@ -677,6 +917,8 @@ export class ContentService {
         diagramSvg: questions.diagramSvg,
         choicesJson: questions.choicesJson,
         answerKey: questions.answerKey,
+        explanation: questions.explanation,
+        detailedSolutionJson: questions.detailedSolutionJson,
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
@@ -721,6 +963,7 @@ export class ContentService {
             summary: lessons.summary,
             bodyMarkdown: lessons.bodyMarkdown,
             isFreePreview: lessons.isFreePreview,
+            estimatedMinutes: lessons.estimatedMinutes,
             sortOrder: lessons.sortOrder,
           })
           .from(lessons)
@@ -786,8 +1029,21 @@ export class ContentService {
   }
 
   async createLesson(dto: CreateLessonDto): Promise<AuthoringLessonDto> {
+    const db = this.requireDb();
     const subjectCode = await this.requireSubjectCode(dto.subjectId);
-    const [created] = await this.requireDb()
+    let sortOrder = dto.sortOrder;
+    if (sortOrder === undefined) {
+      const existing = await db
+        .select({ sortOrder: lessons.sortOrder })
+        .from(lessons)
+        .where(eq(lessons.subjectId, dto.subjectId));
+      sortOrder =
+        existing.reduce(
+          (maxSortOrder, item) => Math.max(maxSortOrder, item.sortOrder),
+          -1,
+        ) + 1;
+    }
+    const [created] = await db
       .insert(lessons)
       .values({
         subjectId: dto.subjectId,
@@ -795,7 +1051,8 @@ export class ContentService {
         summary: dto.summary.trim(),
         bodyMarkdown: dto.bodyMarkdown.trim(),
         isFreePreview: dto.isFreePreview ?? false,
-        sortOrder: dto.sortOrder ?? 0,
+        estimatedMinutes: dto.estimatedMinutes ?? 20,
+        sortOrder,
       })
       .returning();
 
@@ -807,25 +1064,59 @@ export class ContentService {
       summary: created.summary,
       bodyMarkdown: created.bodyMarkdown,
       isFreePreview: created.isFreePreview,
+      estimatedMinutes: created.estimatedMinutes,
       sortOrder: created.sortOrder,
       materials: [],
     };
   }
 
   async updateLesson(lessonId: string, dto: UpdateLessonDto): Promise<void> {
-    const updated = await this.requireDb()
-      .update(lessons)
-      .set({
-        title: dto.title.trim(),
-        summary: dto.summary.trim(),
-        bodyMarkdown: dto.bodyMarkdown.trim(),
-      })
-      .where(eq(lessons.id, lessonId))
-      .returning({ id: lessons.id });
+    const db = this.requireDb();
+    const patch = {
+      title: dto.title.trim(),
+      summary: dto.summary.trim(),
+      bodyMarkdown: dto.bodyMarkdown.trim(),
+      ...(dto.estimatedMinutes !== undefined
+        ? { estimatedMinutes: dto.estimatedMinutes }
+        : {}),
+      ...(dto.subjectId !== undefined ? { subjectId: dto.subjectId } : {}),
+      ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+    };
 
-    if (updated.length === 0) {
-      throw new NotFoundException('Lesson not found');
+    if (dto.subjectId === undefined) {
+      const updated = await db
+        .update(lessons)
+        .set(patch)
+        .where(eq(lessons.id, lessonId))
+        .returning({ id: lessons.id });
+
+      if (updated.length === 0) {
+        throw new NotFoundException('Lesson not found');
+      }
+      return;
     }
+
+    await this.requireSubjectCode(dto.subjectId);
+    await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(lessons)
+        .set(patch)
+        .where(eq(lessons.id, lessonId))
+        .returning({ id: lessons.id });
+
+      if (updated.length === 0) {
+        throw new NotFoundException('Lesson not found');
+      }
+
+      await tx
+        .update(questions)
+        .set({ subjectId: dto.subjectId! })
+        .where(eq(questions.sourceLessonId, lessonId));
+      await tx
+        .update(flashcards)
+        .set({ subjectId: dto.subjectId! })
+        .where(eq(flashcards.sourceLessonId, lessonId));
+    });
   }
 
   async importEmbeddedLessonDocument(
@@ -878,6 +1169,9 @@ export class ContentService {
                   : null,
               answerKey: question.answerKey,
               explanation: question.explanation,
+              detailedSolutionJson: question.detailedSolution
+                ? JSON.stringify(question.detailedSolution)
+                : null,
               isFreePreview: lesson[0].isFreePreview,
               sourceLessonId: lessonId,
               sourceItemId: question.sourceItemId,
@@ -893,6 +1187,7 @@ export class ContentService {
                 choicesJson: sql`excluded.choices_json`,
                 answerKey: sql`excluded.answer_key`,
                 explanation: sql`excluded.explanation`,
+                detailedSolutionJson: sql`excluded.detailed_solution_json`,
                 isFreePreview: sql`excluded.is_free_preview`,
                 version: sql`${questions.version} + CASE WHEN
                   ${questions.subjectId} IS DISTINCT FROM excluded.subject_id OR
@@ -903,6 +1198,7 @@ export class ContentService {
                   ${questions.choicesJson} IS DISTINCT FROM excluded.choices_json OR
                   ${questions.answerKey} IS DISTINCT FROM excluded.answer_key OR
                   ${questions.explanation} IS DISTINCT FROM excluded.explanation OR
+                  ${questions.detailedSolutionJson} IS DISTINCT FROM excluded.detailed_solution_json OR
                   ${questions.isFreePreview} IS DISTINCT FROM excluded.is_free_preview
                   THEN 1 ELSE 0 END`,
               },
@@ -1238,6 +1534,9 @@ export class ContentService {
     }
 
     const subjectCode = await this.requireSubjectCode(dto.subjectId);
+    const normalizedDetailedSolution = normalizeDetailedSolution(
+      dto.detailedSolution,
+    );
     const [created] = await this.requireDb()
       .insert(questions)
       .values({
@@ -1247,6 +1546,9 @@ export class ContentService {
         choicesJson: dto.type === 'mcq' ? JSON.stringify(cleanChoices) : null,
         answerKey: dto.answerKey.trim(),
         explanation: dto.explanation.trim(),
+        detailedSolutionJson: normalizedDetailedSolution
+          ? JSON.stringify(normalizedDetailedSolution)
+          : null,
         isFreePreview: dto.isFreePreview ?? false,
         version: 1,
       })
@@ -1261,6 +1563,7 @@ export class ContentService {
       choices: cleanChoices,
       answerKey: created.answerKey,
       explanation: created.explanation,
+      detailedSolution: normalizedDetailedSolution,
       isFreePreview: created.isFreePreview,
       version: created.version,
     };

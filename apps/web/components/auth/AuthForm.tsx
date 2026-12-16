@@ -91,7 +91,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [selectedProgramIds, setSelectedProgramIds] = useState<string[]>([]);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
   const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
   const [showPassword, setShowPassword] = useState(false);
   const [activeStep, setActiveStep] = useState<string>("learn");
@@ -107,7 +107,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
             : searchParams.get("error"),
   );
   const [isWaitingForApproval, setIsWaitingForApproval] = useState(
-    searchParams.get("approval") === "1",
+    mode === "login" && searchParams.get("approval") === "1",
   );
   const [isEnteringEmailCode, setIsEnteringEmailCode] = useState(false);
   const [loginCode, setLoginCode] = useState("");
@@ -175,6 +175,10 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
 
   const finishAuthentication = useCallback(
     async (user: AuthUser) => {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem("lisensyado-session-ended");
+      }
+      await queryClient.cancelQueries();
       queryClient.setQueryData(["auth", "me"], user);
       await queryClient.invalidateQueries({
         queryKey: ["programs", "registrations"],
@@ -184,6 +188,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
         router.replace("/login?error=portal-access-unavailable");
         return;
       }
+      queryClient.setQueryData(["auth", "portal-access"], portalAccess.data);
       router.push(
         user.role === "admin" || portalAccess.data.staffRoles.length > 0
           ? "/admin"
@@ -227,15 +232,15 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const mutation = useMutation({
     mutationFn: async () => {
       if (mode === "register") {
-        if (selectedProgramIds.length === 0) {
-          throw new Error("Please select at least one program");
+        if (!selectedProgramId) {
+          throw new Error("Please select a program");
         }
         const res = await api.POST("/auth/register", {
           body: { email, fullName, password },
         });
         if (res.error || !res.data) throw new Error("Registration failed");
         const onboard = await api.POST("/programs/onboarding", {
-          body: { programIds: selectedProgramIds, targetExamDate },
+          body: { programIds: [selectedProgramId], targetExamDate },
         });
         if (onboard.error) throw new Error("Program setup failed");
         return {
@@ -350,12 +355,6 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
       setError(err instanceof Error ? err.message : "Unable to verify code.");
     },
   });
-
-  function toggleProgram(id: string) {
-    setSelectedProgramIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -614,8 +613,8 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                         />
                       </div>
                       <OnboardingSelector
-                        selectedProgramIds={selectedProgramIds}
-                        onToggleProgram={toggleProgram}
+                        selectedProgramId={selectedProgramId}
+                        onSelectProgram={setSelectedProgramId}
                         targetExamDate={targetExamDate}
                         onChangeExamDate={setTargetExamDate}
                       />

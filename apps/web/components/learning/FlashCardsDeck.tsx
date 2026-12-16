@@ -12,6 +12,7 @@ import { MathText } from "@/components/content/MathText";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -20,18 +21,130 @@ import { THEMES } from "@/lib/theme";
 
 export type FlashcardItem = {
   id: string;
+  subjectId: string;
   subjectCode: string;
   front: string;
   back: string;
   lastRating: string | null;
 };
 
+type FlashcardTopic = {
+  id: string;
+  parentId: string | null;
+  code: string;
+  name: string;
+  children: FlashcardTopic[];
+};
+
+type FlashcardRatingFilter = "unreviewed" | "again" | "hard" | "good" | "easy";
+
+type FlashcardFilterOption =
+  | { key: "all"; kind: "all"; label: string; count: number }
+  | {
+      key: string;
+      kind: "topic";
+      label: string;
+      count: number;
+      topicId: string;
+      depth: number;
+    }
+  | {
+      key: string;
+      kind: "rating";
+      label: string;
+      count: number;
+      matches: (card: FlashcardItem) => boolean;
+    };
+
+const ratingFilterDefinitions: Array<{
+  rating: FlashcardRatingFilter;
+  label: string;
+  matches: (card: FlashcardItem) => boolean;
+}> = [
+  {
+    rating: "unreviewed",
+    label: "Not reviewed",
+    matches: (card) => card.lastRating === null,
+  },
+  {
+    rating: "again",
+    label: "Again",
+    matches: (card) => card.lastRating === "again",
+  },
+  {
+    rating: "hard",
+    label: "Hard",
+    matches: (card) => card.lastRating === "hard",
+  },
+  {
+    rating: "good",
+    label: "Good",
+    matches: (card) => card.lastRating === "good",
+  },
+  {
+    rating: "easy",
+    label: "Easy",
+    matches: (card) => card.lastRating === "easy",
+  },
+];
+
+function shuffleCardIds(cards: FlashcardItem[]): string[] {
+  const originalIds = cards.map((card) => card.id);
+  const ids = [...originalIds];
+  for (let index = ids.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [ids[index], ids[swapIndex]] = [ids[swapIndex]!, ids[index]!];
+  }
+  if (
+    ids.length > 1 &&
+    ids.every((id, index) => id === originalIds[index])
+  ) {
+    [ids[0], ids[1]] = [ids[1]!, ids[0]!];
+  }
+  return ids;
+}
+
+function flattenTopics(
+  topics: FlashcardTopic[],
+): Array<{ topic: FlashcardTopic; depth: number }> {
+  const flattened: Array<{ topic: FlashcardTopic; depth: number }> = [];
+  const pending = topics
+    .map((topic) => ({ topic, depth: 0 }))
+    .reverse();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+    flattened.push(current);
+    pending.push(
+      ...current.topic.children.map((topic) => ({
+        topic,
+        depth: current.depth + 1,
+      })).reverse(),
+    );
+  }
+  return flattened;
+}
+
+function topicBranchIds(topic: FlashcardTopic): Set<string> {
+  const ids = new Set<string>();
+  const pending = [topic];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+    ids.add(current.id);
+    pending.push(...current.children);
+  }
+  return ids;
+}
+
 export function FlashCardsDeck({
   cards,
+  topics,
   isPending,
   onRate,
 }: {
   cards: FlashcardItem[];
+  topics: FlashcardTopic[];
   isPending: boolean;
   onRate: (flashcardId: string, rating: "again" | "hard" | "good" | "easy") => void;
 }) {
@@ -42,21 +155,117 @@ export function FlashCardsDeck({
   const progressFillRef = useRef<HTMLDivElement>(null);
   const flipDirectionRef = useRef<1 | -1>(1);
   const hasMountedFlipRef = useRef(false);
+  const filterPickerRef = useRef<HTMLDivElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
 
-  const [filter, setFilter] = useState("ALL");
+  const [shuffledCardIds] = useState(() => shuffleCardIds(cards));
+  const [filter, setFilter] = useState("all");
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [emptyPopupDismissed, setEmptyPopupDismissed] = useState(false);
 
-  const subjectCodes = ["ALL", ...Array.from(new Set(cards.map((c) => c.subjectCode)))];
-  const deck = filter === "ALL" ? cards : cards.filter((c) => c.subjectCode === filter);
-  const safeIdx = deck.length > 0 ? idx % deck.length : 0;
+  const orderedCards = useMemo(() => {
+    const cardsById = new Map(cards.map((card) => [card.id, card]));
+    return shuffledCardIds.flatMap((id) => {
+      const card = cardsById.get(id);
+      return card ? [card] : [];
+    });
+  }, [cards, shuffledCardIds]);
+  const topicOptions = useMemo(
+    () =>
+      flattenTopics(topics)
+        .map(({ topic, depth }) => {
+          const branchIds = topicBranchIds(topic);
+          return {
+            topic,
+            depth,
+            branchIds,
+            count: orderedCards.filter((card) =>
+              branchIds.has(card.subjectId),
+            ).length,
+          };
+        })
+        .filter((option) => option.count > 0),
+    [orderedCards, topics],
+  );
+  const topicIdsByFilter = new Map(
+    topicOptions.map((option) => [`topic:${option.topic.id}`, option.branchIds]),
+  );
+  const filterOptions: FlashcardFilterOption[] = [
+    { key: "all", kind: "all", label: "All flashcards", count: orderedCards.length },
+    ...topicOptions.map(({ topic, depth, count }) => ({
+      key: `topic:${topic.id}`,
+      kind: "topic" as const,
+      topicId: topic.id,
+      label: `${topic.code} · ${topic.name}`,
+      count,
+      depth,
+    })),
+    ...ratingFilterDefinitions.map(({ rating, label, matches }) => ({
+      key: `rating:${rating}`,
+      kind: "rating" as const,
+      label,
+      count: orderedCards.filter(matches).length,
+      matches,
+    })),
+  ];
+  const selectedFilterOption = filterOptions.find(
+    (option) => option.key === filter,
+  );
+  const deck = selectedFilterOption?.kind === "topic"
+    ? orderedCards.filter((card) =>
+        topicIdsByFilter
+          .get(selectedFilterOption.key)
+          ?.has(card.subjectId),
+      )
+    : selectedFilterOption?.kind === "rating"
+      ? orderedCards.filter(selectedFilterOption.matches)
+      : orderedCards;
+  const deckLength = deck.length;
+  function selectFilter(option: FlashcardFilterOption) {
+    flipDirectionRef.current = 1;
+    setFilter(option.key);
+    setIsFilterOpen(false);
+    setIdx(0);
+    setFlipped(false);
+    filterButtonRef.current?.focus();
+  }
+
+  const safeIdx = deckLength > 0 ? idx % deckLength : 0;
   const card = deck[safeIdx] ?? cards[0];
   const masteredCount = deck.filter(
     (c) => c.lastRating === "good" || c.lastRating === "easy",
   ).length;
   const masteryPct =
-    deck.length > 0 ? Math.round((masteredCount / deck.length) * 100) : 0;
+    deckLength > 0 ? Math.round((masteredCount / deckLength) * 100) : 0;
+
+  useEffect(() => {
+    if (!isFilterOpen) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !filterPickerRef.current?.contains(event.target)
+      ) {
+        setIsFilterOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsFilterOpen(false);
+        filterButtonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFilterOpen]);
 
   // Weighted 3-beat 3D flip: lift + tilt -> readable swing -> soft cushion settle.
   useEffect(() => {
@@ -159,12 +368,12 @@ export function FlashCardsDeck({
 
   const stepCard = useCallback(
     (delta: -1 | 1) => {
-      if (deck.length === 0) return;
+      if (deckLength === 0) return;
       flipDirectionRef.current = delta;
       setFlipped(false);
-      setIdx((prev) => (prev + delta + deck.length) % deck.length);
+      setIdx((prev) => (prev + delta + deckLength) % deckLength);
     },
-    [deck.length],
+    [deckLength],
   );
 
   useEffect(() => {
@@ -302,36 +511,114 @@ export function FlashCardsDeck({
           </h2>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Filter flash cards by subject"
-          className="flex flex-wrap items-center gap-1.5 rounded-2xl border p-1"
-          style={{ backgroundColor: theme.sidebar, borderColor: theme.border }}
-        >
-          {subjectCodes.map((key) => {
-            const active = filter === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  flipDirectionRef.current = 1;
-                  setFilter(key);
-                  setIdx(0);
-                  setFlipped(false);
-                }}
-                className="rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: active ? theme.accent : "transparent",
-                  color: active ? "#E8FFD7" : theme.textSecondary,
-                }}
-              >
-                {key}
-              </button>
-            );
-          })}
+        <div ref={filterPickerRef} className="relative">
+          <button
+            ref={filterButtonRef}
+            type="button"
+            aria-label="Filter flash cards"
+            aria-haspopup="dialog"
+            aria-expanded={isFilterOpen}
+            aria-controls="flashcard-filter-options"
+            onClick={() => setIsFilterOpen((open) => !open)}
+            className="flex min-w-48 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold text-ink outline-none transition hover:bg-surface-soft focus-visible:border-accent"
+            style={{ backgroundColor: theme.sidebar, borderColor: theme.border }}
+          >
+            <span className="min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                Filter flash cards
+              </span>
+              <span className="block truncate text-ink">
+                {selectedFilterOption?.label ?? "All flashcards"}
+              </span>
+            </span>
+            <span aria-hidden="true" className={isFilterOpen ? "rotate-180" : ""}>
+              ▾
+            </span>
+          </button>
+          {isFilterOpen && (
+            <div
+              id="flashcard-filter-options"
+              role="dialog"
+              aria-label="Flashcard filters"
+              className="absolute right-0 top-full z-30 mt-2 max-h-80 w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border bg-surface p-2 shadow-xl"
+              style={{ borderColor: theme.border }}
+            >
+              {filterOptions
+                .filter((option) => option.kind === "all")
+                .map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-label={option.label}
+                    aria-pressed={filter === option.key}
+                    onClick={() => selectFilter(option)}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-ink transition hover:bg-canvas"
+                  >
+                    <span>{option.label}</span>
+                    <span className="text-ink-muted">{option.count}</span>
+                  </button>
+                ))}
+              {topicOptions.length > 0 && (
+                <div role="group" aria-label="Topics" className="mt-2 border-t pt-2">
+                  <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                    Topics
+                  </p>
+                  {filterOptions
+                    .filter(
+                      (option): option is Extract<
+                        FlashcardFilterOption,
+                        { kind: "topic" }
+                      > => option.kind === "topic",
+                    )
+                    .map((option) => (
+                      <button
+                        key={option.key}
+                        type="button"
+                        aria-label={option.label}
+                        aria-pressed={filter === option.key}
+                        onClick={() => selectFilter(option)}
+                        className="flex w-full items-center justify-between rounded-lg py-2 text-left text-xs font-semibold text-ink-secondary transition hover:bg-canvas hover:text-ink"
+                        style={{
+                          paddingInlineStart: `${12 + option.depth * 10}px`,
+                          paddingInlineEnd: "12px",
+                        }}
+                      >
+                        <span className="min-w-0 truncate">{option.label}</span>
+                        <span className="ml-3 shrink-0 text-ink-muted">
+                          {option.count}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+              <div role="group" aria-label="Review status" className="mt-2 border-t pt-2">
+                <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                  Review status
+                </p>
+                {filterOptions
+                  .filter(
+                    (option): option is Extract<
+                      FlashcardFilterOption,
+                      { kind: "rating" }
+                    > => option.kind === "rating",
+                  )
+                  .map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      aria-label={option.label}
+                      aria-pressed={filter === option.key}
+                      disabled={option.count === 0}
+                      onClick={() => selectFilter(option)}
+                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold text-ink-secondary transition hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <span>{option.label}</span>
+                      <span className="text-ink-muted">{option.count}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -369,7 +656,7 @@ export function FlashCardsDeck({
               className="font-bold tabular-nums"
               style={{ color: theme.textSecondary }}
             >
-              Card {safeIdx + 1} / {deck.length} • {masteredCount} mastered
+              Card {safeIdx + 1} / {deckLength} • {masteredCount} mastered
             </span>
           </div>
 
