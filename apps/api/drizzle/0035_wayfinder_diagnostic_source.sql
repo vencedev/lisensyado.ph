@@ -1,0 +1,2 @@
+ALTER TABLE "practice_attempts" DROP CONSTRAINT "practice_attempts_source_type_check";--> statement-breakpoint
+ALTER TABLE "practice_attempts" ADD CONSTRAINT "practice_attempts_source_type_check" CHECK ("practice_attempts"."source_type" IN ('topic', 'lesson', 'diagnostic'));

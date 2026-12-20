@@ -629,7 +629,7 @@ export const exams = pgTable(
   (table) => [
     check(
       'exams_exam_type_check',
-      sql`${table.examType} IN ('other', 'mock_board', 'evaluation')`,
+      sql`${table.examType} IN ('other', 'mock_board', 'evaluation', 'readiness_check')`,
     ),
   ],
 );
@@ -832,6 +832,36 @@ export const studySubjectTargets = pgTable(
   ],
 );
 
+export const studyPlannerSetups = pgTable(
+  'study_planner_setups',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    dailyMinutes: integer('daily_minutes').notNull().default(90),
+    setupCompletedAt: timestamp('setup_completed_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('study_planner_setups_user_program_idx').on(
+      table.userId,
+      table.programId,
+    ),
+    check(
+      'study_planner_setups_daily_minutes_check',
+      sql`${table.dailyMinutes} >= 30 AND ${table.dailyMinutes} <= 600`,
+    ),
+  ],
+);
+
 export const studyPlanItems = pgTable(
   'study_plan_items',
   {
@@ -886,6 +916,278 @@ export const studySessions = pgTable(
       table.userId,
       table.programId,
       table.completedAt,
+    ),
+  ],
+);
+
+export const learningTimeSessions = pgTable(
+  'learning_time_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id').references(() => programs.id, {
+      onDelete: 'set null',
+    }),
+    subjectId: uuid('subject_id').references(() => subjects.id, {
+      onDelete: 'set null',
+    }),
+    lessonId: uuid('lesson_id').references(() => lessons.id, {
+      onDelete: 'set null',
+    }),
+    activityType: text('activity_type').notNull().default('lesson'),
+    activityId: text('activity_id'),
+    status: text('status').notNull().default('active'),
+    idempotencyKey: text('idempotency_key'),
+    startedAt: timestamp('started_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    activeSeconds: integer('active_seconds').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('learning_time_sessions_user_status_idx').on(
+      table.userId,
+      table.status,
+    ),
+    index('learning_time_sessions_user_started_idx').on(
+      table.userId,
+      table.startedAt,
+    ),
+    index('learning_time_sessions_user_program_started_idx').on(
+      table.userId,
+      table.programId,
+      table.startedAt,
+    ),
+    uniqueIndex('learning_time_sessions_user_idempotency_idx')
+      .on(table.userId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    check(
+      'learning_time_sessions_activity_type_check',
+      sql`${table.activityType} IN ('lesson', 'practice', 'flashcards', 'review', 'other')`,
+    ),
+    check(
+      'learning_time_sessions_status_check',
+      sql`${table.status} IN ('active', 'paused', 'completed', 'expired', 'abandoned')`,
+    ),
+    check(
+      'learning_time_sessions_active_seconds_check',
+      sql`${table.activeSeconds} >= 0`,
+    ),
+  ],
+);
+
+export const studySessionEvents = pgTable(
+  'study_session_events',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => learningTimeSessions.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    clientEventId: text('client_event_id'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+  },
+  (table) => [
+    index('study_session_events_session_occurred_idx').on(
+      table.sessionId,
+      table.occurredAt,
+    ),
+    uniqueIndex('study_session_events_session_client_event_idx')
+      .on(table.sessionId, table.clientEventId)
+      .where(sql`${table.clientEventId} IS NOT NULL`),
+    check(
+      'study_session_events_type_check',
+      sql`${table.eventType} IN ('started', 'heartbeat', 'paused', 'resumed', 'stopped', 'expired')`,
+    ),
+  ],
+);
+
+export const learningMetricSnapshots = pgTable(
+  'learning_metric_snapshots',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    snapshotDate: text('snapshot_date').notNull(),
+    subjectId: uuid('subject_id').references(() => subjects.id, {
+      onDelete: 'set null',
+    }),
+    engagementMetrics: jsonb('engagement_metrics')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    coverageMetrics: jsonb('coverage_metrics')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    masteryMetrics: jsonb('mastery_metrics')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    readinessScore: integer('readiness_score'),
+    confidenceLevel: text('confidence_level').notNull().default('low'),
+    algorithmVersion: text('algorithm_version').notNull().default('v1'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('learning_metric_snapshots_user_program_date_idx').on(
+      table.userId,
+      table.programId,
+      table.snapshotDate,
+    ),
+    index('learning_metric_snapshots_user_prog_algo_date_idx').on(
+      table.userId,
+      table.programId,
+      table.algorithmVersion,
+      table.snapshotDate,
+    ),
+    check(
+      'learning_metric_snapshots_confidence_check',
+      sql`${table.confidenceLevel} IN ('low', 'medium', 'high')`,
+    ),
+    check(
+      'learning_metric_snapshots_readiness_check',
+      sql`${table.readinessScore} IS NULL OR (${table.readinessScore} >= 0 AND ${table.readinessScore} <= 100)`,
+    ),
+  ],
+);
+
+export const learningRecommendations = pgTable(
+  'learning_recommendations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    recommendationType: text('recommendation_type').notNull(),
+    reasonCode: text('reason_code').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    priority: integer('priority').notNull().default(50),
+    evidenceSnapshot: jsonb('evidence_snapshot')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    status: text('status').notNull().default('active'),
+    feedback: text('feedback'),
+    feedbackNote: text('feedback_note'),
+    algorithmVersion: text('algorithm_version').notNull().default('v1'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('learning_recommendations_user_prog_status_prio_idx').on(
+      table.userId,
+      table.programId,
+      table.status,
+      table.priority,
+    ),
+    index('learning_recommendations_dedupe_idx').on(
+      table.userId,
+      table.programId,
+      table.reasonCode,
+      table.targetId,
+      table.status,
+    ),
+    check(
+      'learning_recommendations_type_check',
+      sql`${table.recommendationType} IN ('lesson', 'flashcards', 'practice', 'diagnostic', 'mixed_exam')`,
+    ),
+    check(
+      'learning_recommendations_status_check',
+      sql`${table.status} IN ('active', 'dismissed', 'completed', 'expired')`,
+    ),
+    check(
+      'learning_recommendations_feedback_check',
+      sql`${table.feedback} IS NULL OR ${table.feedback} IN ('useful', 'not_useful')`,
+    ),
+  ],
+);
+
+export const practiceAttempts = pgTable(
+  'practice_attempts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    sourceType: text('source_type').notNull(),
+    sourceId: uuid('source_id').notNull(),
+    sourceTitle: text('source_title').notNull(),
+    requestedQuestionCount: integer('requested_question_count').notNull(),
+    questionCount: integer('question_count').notNull(),
+    questionSnapshotJson: jsonb('question_snapshot_json')
+      .$type<
+        Array<{
+          questionId: string;
+          subjectId: string;
+          subjectCode: string;
+          type: string;
+          prompt: string;
+          diagramSvg: string | null;
+          choices: string[];
+          answerKey: string;
+          explanation: string;
+          detailedSolutionJson: string | null;
+        }>
+      >()
+      .notNull(),
+    answersJson: jsonb('answers_json')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    correctCount: integer('correct_count'),
+    scorePercentage: integer('score_percentage'),
+    status: text('status').notNull().default('in_progress'),
+    startedAt: timestamp('started_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('practice_attempts_user_program_started_idx').on(
+      table.userId,
+      table.programId,
+      table.startedAt,
+    ),
+    check(
+      'practice_attempts_source_type_check',
+      sql`${table.sourceType} IN ('topic', 'lesson', 'diagnostic')`,
+    ),
+    check(
+      'practice_attempts_status_check',
+      sql`${table.status} IN ('in_progress', 'submitted', 'abandoned')`,
+    ),
+    check(
+      'practice_attempts_counts_check',
+      sql`${table.requestedQuestionCount} > 0 AND ${table.questionCount} > 0`,
     ),
   ],
 );

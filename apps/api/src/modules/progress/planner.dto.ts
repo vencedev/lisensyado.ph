@@ -159,6 +159,66 @@ export class StudyPlannerDto {
 
   @ApiProperty({ type: [String] })
   recommendations!: string[];
+
+  @ApiProperty({ default: false })
+  setupCompleted!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  setupCompletedAt!: string | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  savedDailyMinutes!: number | null;
+
+  @ApiProperty({ default: 0 })
+  overdueCount!: number;
+}
+
+export class TodayRecommendationItemDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({
+    enum: ['planner_setup', 'planner_diagnostic', 'overdue_task', 'today_task'],
+  })
+  kind!: 'planner_setup' | 'planner_diagnostic' | 'overdue_task' | 'today_task';
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  subtitle!: string;
+
+  @ApiProperty()
+  href!: string;
+
+  @ApiProperty()
+  ctaLabel!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  subjectCode!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date' })
+  scheduledDate!: string | null;
+
+  @ApiProperty()
+  isOverdue!: boolean;
+}
+
+export class TodayRecommendationsDto {
+  @ApiProperty({ enum: ['ok', 'all_done', 'empty'] })
+  status!: 'ok' | 'all_done' | 'empty';
+
+  @ApiProperty({ format: 'date' })
+  todayDate!: string;
+
+  @ApiProperty()
+  plannerSetupCompleted!: boolean;
+
+  @ApiProperty()
+  plannerDiagnosticCompleted!: boolean;
+
+  @ApiProperty({ type: [TodayRecommendationItemDto] })
+  items!: TodayRecommendationItemDto[];
 }
 
 export class UpdateSubjectTargetDto {

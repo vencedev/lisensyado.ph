@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
   aggregateProgramSeasonExamStats,
+  classifyDiagnosticBand,
   EXAM_GRACE_MS,
   ExaminationsService,
   scoreAttemptItems,
@@ -91,5 +92,18 @@ describe('ExaminationsService', () => {
     await expect(
       service.saveAnswer('u1', 'a1', 'q1', 'A'),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('classifyDiagnosticBand', () => {
+  it('returns not_enough_data when sample is below minimum', () => {
+    expect(classifyDiagnosticBand(2, 2)).toBe('not_enough_data');
+    expect(classifyDiagnosticBand(0, 0)).toBe('not_enough_data');
+  });
+
+  it('classifies provisional bands at 60% and 80% thresholds', () => {
+    expect(classifyDiagnosticBand(2, 5)).toBe('needs_review');
+    expect(classifyDiagnosticBand(3, 5)).toBe('developing');
+    expect(classifyDiagnosticBand(4, 5)).toBe('strong');
   });
 });

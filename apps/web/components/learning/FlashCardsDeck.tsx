@@ -46,7 +46,6 @@ type FlashcardFilterOption =
       label: string;
       count: number;
       topicId: string;
-      depth: number;
     }
   | {
       key: string;
@@ -106,21 +105,16 @@ function shuffleCardIds(cards: FlashcardItem[]): string[] {
 
 function flattenTopics(
   topics: FlashcardTopic[],
-): Array<{ topic: FlashcardTopic; depth: number }> {
-  const flattened: Array<{ topic: FlashcardTopic; depth: number }> = [];
+): FlashcardTopic[] {
+  const flattened: FlashcardTopic[] = [];
   const pending = topics
-    .map((topic) => ({ topic, depth: 0 }))
+    .slice()
     .reverse();
   while (pending.length > 0) {
     const current = pending.pop();
     if (!current) continue;
     flattened.push(current);
-    pending.push(
-      ...current.topic.children.map((topic) => ({
-        topic,
-        depth: current.depth + 1,
-      })).reverse(),
-    );
+    pending.push(...current.children.slice().reverse());
   }
   return flattened;
 }
@@ -155,11 +149,15 @@ export function FlashCardsDeck({
   const progressFillRef = useRef<HTMLDivElement>(null);
   const flipDirectionRef = useRef<1 | -1>(1);
   const hasMountedFlipRef = useRef(false);
-  const filterPickerRef = useRef<HTMLDivElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
 
   const [shuffledCardIds] = useState(() => shuffleCardIds(cards));
   const [filter, setFilter] = useState("all");
+  const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
+  const [topicCardLimits, setTopicCardLimits] = useState<Record<string, string>>(
+    {},
+  );
+  const [subtopicPickerPath, setSubtopicPickerPath] = useState<string[]>([]);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -175,11 +173,10 @@ export function FlashCardsDeck({
   const topicOptions = useMemo(
     () =>
       flattenTopics(topics)
-        .map(({ topic, depth }) => {
+        .map((topic) => {
           const branchIds = topicBranchIds(topic);
           return {
             topic,
-            depth,
             branchIds,
             count: orderedCards.filter((card) =>
               branchIds.has(card.subjectId),
@@ -189,18 +186,19 @@ export function FlashCardsDeck({
         .filter((option) => option.count > 0),
     [orderedCards, topics],
   );
-  const topicIdsByFilter = new Map(
-    topicOptions.map((option) => [`topic:${option.topic.id}`, option.branchIds]),
+  const topicOptionsById = new Map(
+    topicOptions.map((option) => [option.topic.id, option]),
   );
+  const hasSubtopics = (topic: FlashcardTopic) =>
+    topic.children.some((child) => topicOptionsById.has(child.id));
   const filterOptions: FlashcardFilterOption[] = [
     { key: "all", kind: "all", label: "All flashcards", count: orderedCards.length },
-    ...topicOptions.map(({ topic, depth, count }) => ({
+    ...topicOptions.map(({ topic, count }) => ({
       key: `topic:${topic.id}`,
       kind: "topic" as const,
       topicId: topic.id,
       label: `${topic.code} · ${topic.name}`,
       count,
-      depth,
     })),
     ...ratingFilterDefinitions.map(({ rating, label, matches }) => ({
       key: `rating:${rating}`,
@@ -210,27 +208,177 @@ export function FlashCardsDeck({
       matches,
     })),
   ];
-  const selectedFilterOption = filterOptions.find(
-    (option) => option.key === filter,
+  const closeFilter = useCallback(() => {
+    setIsFilterOpen(false);
+    setSubtopicPickerPath([]);
+    filterButtonRef.current?.focus();
+  }, []);
+  const selectedRatingFilter = ratingFilterDefinitions.find(
+    ({ rating }) => filter === `rating:${rating}`,
   );
-  const deck = selectedFilterOption?.kind === "topic"
-    ? orderedCards.filter((card) =>
-        topicIdsByFilter
-          .get(selectedFilterOption.key)
-          ?.has(card.subjectId),
-      )
-    : selectedFilterOption?.kind === "rating"
-      ? orderedCards.filter(selectedFilterOption.matches)
-      : orderedCards;
+  const statusFilteredCards = selectedRatingFilter
+    ? orderedCards.filter(selectedRatingFilter.matches)
+    : orderedCards;
+  const selectedCardIds = new Set<string>();
+  for (const option of topicOptions) {
+    if (!selectedTopicIds.includes(option.topic.id)) continue;
+    const topicCards = statusFilteredCards.filter((card) =>
+      option.branchIds.has(card.subjectId),
+    );
+    const rawLimit = topicCardLimits[option.topic.id]?.trim();
+    const limit = rawLimit
+      ? Math.min(
+          topicCards.length,
+          Math.max(1, Math.floor(Number(rawLimit) || topicCards.length)),
+        )
+      : topicCards.length;
+    topicCards.slice(0, limit).forEach((card) => selectedCardIds.add(card.id));
+  }
+  const deck =
+    selectedTopicIds.length === 0
+      ? statusFilteredCards
+      : statusFilteredCards.filter((card) => selectedCardIds.has(card.id));
   const deckLength = deck.length;
   function selectFilter(option: FlashcardFilterOption) {
     flipDirectionRef.current = 1;
-    setFilter(option.key);
-    setIsFilterOpen(false);
+    if (option.kind === "topic") {
+      if (selectedTopicIds.includes(option.topicId)) {
+        const branchIds =
+          topicOptions.find(({ topic }) => topic.id === option.topicId)
+            ?.branchIds ?? new Set([option.topicId]);
+        setSelectedTopicIds((prev) =>
+          prev.filter((topicId) => !branchIds.has(topicId)),
+        );
+        setSubtopicPickerPath((prev) => {
+          const firstRemoved = prev.findIndex((topicId) =>
+            branchIds.has(topicId),
+          );
+          return firstRemoved < 0 ? prev : prev.slice(0, firstRemoved);
+        });
+      } else {
+        setSelectedTopicIds((prev) => [...prev, option.topicId]);
+      }
+    } else {
+      setFilter(option.key);
+      closeFilter();
+    }
     setIdx(0);
     setFlipped(false);
-    filterButtonRef.current?.focus();
   }
+
+  function renderFilterOption(option: FlashcardFilterOption) {
+    const disabled = option.kind === "rating" && option.count === 0;
+    const topic = option.kind === "topic" ? option : null;
+    const topicNode = topic
+      ? topicOptionsById.get(topic.topicId)?.topic
+      : undefined;
+    const topicHasSubtopics = topicNode ? hasSubtopics(topicNode) : false;
+    const checked = topic
+      ? selectedTopicIds.includes(topic.topicId)
+      : filter === option.key;
+    return (
+      <div
+        key={option.key}
+        className={`space-y-2 rounded-xl border p-3 text-xs ${
+          checked
+            ? "border-accent bg-surface-soft/50"
+            : "border-[var(--border-subtle)] bg-surface"
+        } ${disabled ? "opacity-45" : ""}`}
+      >
+        {topic && topicHasSubtopics ? (
+          <div className="flex items-start gap-2.5">
+            <input
+              type="checkbox"
+              name="flashcard-topic-filter"
+              value={option.key}
+              aria-label={`Select all in ${option.label}`}
+              checked={checked}
+              onChange={() => selectFilter(option)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#3E5F44]"
+            />
+            <button
+              type="button"
+              aria-label={`Open subtopics of ${option.label}`}
+              aria-haspopup="dialog"
+              aria-controls="flashcard-subtopic-dialog"
+              aria-expanded={
+                subtopicPickerPath[subtopicPickerPath.length - 1] ===
+                topic.topicId
+              }
+              onClick={() =>
+                setSubtopicPickerPath((prev) => [...prev, topic.topicId])
+              }
+              className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left"
+            >
+              <span className="min-w-0 flex-1 font-semibold text-ink">
+                {option.label}
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-ink-muted">
+                {option.count}
+                <ChevronRightIcon size={14} aria-hidden="true" />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input
+              type={topic ? "checkbox" : "radio"}
+              name={topic ? "flashcard-topic-filter" : "flashcard-review-filter"}
+              value={option.key}
+              aria-label={option.label}
+              checked={checked}
+              disabled={disabled}
+              onChange={() => selectFilter(option)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#3E5F44]"
+            />
+            <span className="min-w-0 flex-1 font-semibold text-ink">
+              {option.label}
+            </span>
+            <span className="shrink-0 text-ink-muted">{option.count}</span>
+          </label>
+        )}
+        {topic && checked && (
+          <label className="flex items-center justify-between gap-2 text-[10px] font-semibold text-ink-secondary">
+            Show qty
+            <input
+              type="number"
+              min={1}
+              step={1}
+              max={topic.count}
+              aria-label={`Number of flashcards to show from ${topic.label}`}
+              placeholder={`All (${topic.count})`}
+              value={topicCardLimits[topic.topicId] ?? ""}
+              onChange={(event) =>
+                setTopicCardLimits((prev) => ({
+                  ...prev,
+                  [topic.topicId]: event.target.value,
+                }))
+              }
+              className="w-20 rounded-lg border border-[var(--border-subtle)] bg-canvas px-2 py-1 text-right text-xs text-ink"
+            />
+          </label>
+        )}
+      </div>
+    );
+  }
+
+  function renderTopicOption(topic: FlashcardTopic) {
+    const option = filterOptions.find((candidate) =>
+      candidate.kind === "topic" && candidate.topicId === topic.id,
+    );
+    if (!option || option.kind !== "topic") return null;
+    return renderFilterOption(option);
+  }
+
+  const activeSubtopicParentId =
+    subtopicPickerPath[subtopicPickerPath.length - 1];
+  const activeSubtopicParent = topicOptionsById.get(
+    activeSubtopicParentId ?? "",
+  )?.topic;
+  const activeSubtopics =
+    activeSubtopicParent?.children.filter((child) =>
+      topicOptionsById.has(child.id),
+    ) ?? [];
 
   const safeIdx = deckLength > 0 ? idx % deckLength : 0;
   const card = deck[safeIdx] ?? cards[0];
@@ -243,29 +391,19 @@ export function FlashCardsDeck({
   useEffect(() => {
     if (!isFilterOpen) return;
 
-    function handlePointerDown(event: PointerEvent) {
-      if (
-        event.target instanceof Node &&
-        !filterPickerRef.current?.contains(event.target)
-      ) {
-        setIsFilterOpen(false);
-      }
-    }
-
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setIsFilterOpen(false);
-        filterButtonRef.current?.focus();
+        if (subtopicPickerPath.length > 0) {
+          setSubtopicPickerPath((prev) => prev.slice(0, -1));
+        } else {
+          closeFilter();
+        }
       }
     }
 
-    document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isFilterOpen]);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [closeFilter, isFilterOpen, subtopicPickerPath.length]);
 
   // Weighted 3-beat 3D flip: lift + tilt -> readable swing -> soft cushion settle.
   useEffect(() => {
@@ -511,116 +649,135 @@ export function FlashCardsDeck({
           </h2>
         </div>
 
-        <div ref={filterPickerRef} className="relative">
-          <button
-            ref={filterButtonRef}
-            type="button"
-            aria-label="Filter flash cards"
-            aria-haspopup="dialog"
-            aria-expanded={isFilterOpen}
-            aria-controls="flashcard-filter-options"
-            onClick={() => setIsFilterOpen((open) => !open)}
-            className="flex min-w-48 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold text-ink outline-none transition hover:bg-surface-soft focus-visible:border-accent"
-            style={{ backgroundColor: theme.sidebar, borderColor: theme.border }}
+        <button
+          ref={filterButtonRef}
+          type="button"
+          aria-label="Filter flash cards"
+          aria-haspopup="dialog"
+          aria-expanded={isFilterOpen}
+          aria-controls="flashcard-filter-options"
+          onClick={() => setIsFilterOpen(true)}
+          className="rounded-xl border px-4 py-2.5 text-xs font-semibold text-ink transition hover:bg-surface-soft focus-visible:border-accent"
+          style={{ backgroundColor: theme.sidebar, borderColor: theme.border }}
+        >
+          Filter flash cards
+        </button>
+      </div>
+
+      {isFilterOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event: MouseEvent<HTMLDivElement>) => {
+            if (event.target === event.currentTarget) closeFilter();
+          }}
+        >
+          <section
+            id="flashcard-filter-options"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="flashcard-filter-dialog-title"
+            aria-hidden={subtopicPickerPath.length > 0}
+            inert={subtopicPickerPath.length > 0}
+            className="max-h-[90vh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-3xl border bg-surface p-5 shadow-xl"
+            style={{ borderColor: theme.border }}
           >
-            <span className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-ink-muted">
-                Filter flash cards
-              </span>
-              <span className="block truncate text-ink">
-                {selectedFilterOption?.label ?? "All flashcards"}
-              </span>
-            </span>
-            <span aria-hidden="true" className={isFilterOpen ? "rotate-180" : ""}>
-              ▾
-            </span>
-          </button>
-          {isFilterOpen && (
-            <div
-              id="flashcard-filter-options"
-              role="dialog"
-              aria-label="Flashcard filters"
-              className="absolute right-0 top-full z-30 mt-2 max-h-80 w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border bg-surface p-2 shadow-xl"
-              style={{ borderColor: theme.border }}
-            >
-              {filterOptions
-                .filter((option) => option.kind === "all")
-                .map((option) => (
-                  <button
-                    key={option.key}
-                    type="button"
-                    aria-label={option.label}
-                    aria-pressed={filter === option.key}
-                    onClick={() => selectFilter(option)}
-                    className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-ink transition hover:bg-canvas"
-                  >
-                    <span>{option.label}</span>
-                    <span className="text-ink-muted">{option.count}</span>
-                  </button>
-                ))}
+            <header className="flex items-center justify-between gap-4">
+              <h2
+                id="flashcard-filter-dialog-title"
+                className="font-display text-lg font-bold text-ink"
+              >
+                Flashcard filters
+              </h2>
+              <button
+                type="button"
+                autoFocus
+                onClick={closeFilter}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink"
+              >
+                Close
+              </button>
+            </header>
+            <div className="space-y-4">
               {topicOptions.length > 0 && (
-                <div role="group" aria-label="Topics" className="mt-2 border-t pt-2">
-                  <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                <div role="group" aria-label="Topics" className="space-y-2">
+                  <h3 className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">
                     Topics
-                  </p>
-                  {filterOptions
-                    .filter(
-                      (option): option is Extract<
-                        FlashcardFilterOption,
-                        { kind: "topic" }
-                      > => option.kind === "topic",
-                    )
-                    .map((option) => (
-                      <button
-                        key={option.key}
-                        type="button"
-                        aria-label={option.label}
-                        aria-pressed={filter === option.key}
-                        onClick={() => selectFilter(option)}
-                        className="flex w-full items-center justify-between rounded-lg py-2 text-left text-xs font-semibold text-ink-secondary transition hover:bg-canvas hover:text-ink"
-                        style={{
-                          paddingInlineStart: `${12 + option.depth * 10}px`,
-                          paddingInlineEnd: "12px",
-                        }}
-                      >
-                        <span className="min-w-0 truncate">{option.label}</span>
-                        <span className="ml-3 shrink-0 text-ink-muted">
-                          {option.count}
-                        </span>
-                      </button>
-                    ))}
+                  </h3>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {topics
+                      .filter((topic) =>
+                        topicOptions.some(
+                          (option) => option.topic.id === topic.id,
+                        ),
+                      )
+                      .map(renderTopicOption)}
+                  </div>
                 </div>
               )}
-              <div role="group" aria-label="Review status" className="mt-2 border-t pt-2">
-                <p className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+              <div
+                role="radiogroup"
+                aria-label="Review status"
+                className="space-y-2"
+              >
+                <h3 className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">
                   Review status
-                </p>
-                {filterOptions
-                  .filter(
-                    (option): option is Extract<
-                      FlashcardFilterOption,
-                      { kind: "rating" }
-                    > => option.kind === "rating",
-                  )
-                  .map((option) => (
-                    <button
-                      key={option.key}
-                      type="button"
-                      aria-label={option.label}
-                      aria-pressed={filter === option.key}
-                      disabled={option.count === 0}
-                      onClick={() => selectFilter(option)}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold text-ink-secondary transition hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      <span>{option.label}</span>
-                      <span className="text-ink-muted">{option.count}</span>
-                    </button>
-                  ))}
+                </h3>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {filterOptions
+                    .filter(
+                      (option) =>
+                        option.kind === "all" || option.kind === "rating",
+                    )
+                    .map((option) => renderFilterOption(option))}
+                </div>
               </div>
             </div>
-          )}
+          </section>
         </div>
-      </div>
+      )}
+
+      {isFilterOpen && activeSubtopicParent && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event: MouseEvent<HTMLDivElement>) => {
+            if (event.target === event.currentTarget) {
+              setSubtopicPickerPath((prev) => prev.slice(0, -1));
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="flashcard-subtopic-dialog-title"
+            id="flashcard-subtopic-dialog"
+            className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl border bg-surface p-5 shadow-xl"
+            style={{ borderColor: theme.border }}
+          >
+            <header className="flex items-center justify-between gap-4">
+              <h2
+                id="flashcard-subtopic-dialog-title"
+                className="font-display text-lg font-bold text-ink"
+              >
+                Subtopics of {activeSubtopicParent.code} ·{" "}
+                {activeSubtopicParent.name}
+              </h2>
+              <button
+                type="button"
+                autoFocus
+                onClick={() =>
+                  setSubtopicPickerPath((prev) => prev.slice(0, -1))
+                }
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink"
+              >
+                Back
+              </button>
+            </header>
+            <div role="group" aria-label="Subtopics" className="grid gap-2">
+              {activeSubtopics.map(renderTopicOption)}
+            </div>
+          </section>
+        </div>
+      )}
 
       <div
         className="rounded-[22px] border p-5 sm:p-6 flex flex-col gap-5"

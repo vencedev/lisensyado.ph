@@ -12,6 +12,30 @@ import type { components } from "@/lib/api.types";
 
 type QuestionSolution = components["schemas"]["QuestionSolutionDto"];
 
+function DetailedSolutionSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading detailed solution"
+      aria-busy="true"
+      className="mt-3 animate-pulse rounded-2xl border border-[var(--border-subtle)] bg-surface p-4"
+    >
+      <span className="sr-only">Loading detailed solution</span>
+      <div aria-hidden="true" className="space-y-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+          <div className="h-3 w-40 rounded bg-surface-soft" />
+          <div className="h-7 w-36 rounded-lg bg-surface-soft" />
+        </div>
+        <div className="space-y-3">
+          <div className="h-3 w-full rounded bg-surface-soft" />
+          <div className="h-3 w-5/6 rounded bg-surface-soft" />
+          <div className="h-20 w-full rounded-xl bg-surface-soft" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function QuestionBankPage() {
   const { overview, isLoading, isError } = usePrimaryProgram();
   const [subjectFilter, setSubjectFilter] = useState("ALL");
@@ -102,70 +126,87 @@ export default function QuestionBankPage() {
                 No matching questions found.
               </p>
             ) : (
-              filtered.map((q, idx) => (
-                <div
-                  key={q.id}
-                  className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-accent">
-                        #{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
-                      </span>
-                      {(q.tags ?? []).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
-                        >
-                          {tag}
+              filtered.map((q, idx) => {
+                const isSolutionLoading =
+                  loadSolution.isPending && loadSolution.variables === q.id;
+
+                return (
+                  <div
+                    key={q.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-accent">
+                          #{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
                         </span>
-                      ))}
+                        {(q.tags ?? []).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <Link
+                        href="/practice"
+                        className="font-semibold text-accent hover:underline"
+                      >
+                        Solve in Practice →
+                      </Link>
                     </div>
-                    <Link
-                      href="/practice"
-                      className="font-semibold text-accent hover:underline"
-                    >
-                      Solve in Practice →
-                    </Link>
+                    <p className="text-sm font-medium text-ink">
+                      <MathText text={q.prompt} />
+                    </p>
+                    {q.diagramSvg && (
+                      <div
+                        className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                        dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
+                      />
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        disabled={loadSolution.isPending && !solutionsById[q.id]}
+                        aria-busy={isSolutionLoading}
+                        onClick={() => {
+                          if (solutionsById[q.id]) {
+                            setExpandedIds((prev) => ({
+                              ...prev,
+                              [q.id]: !prev[q.id],
+                            }));
+                          } else {
+                            loadSolution.mutate(q.id);
+                          }
+                        }}
+                        className="rounded-lg border border-[var(--border-subtle)] bg-surface px-3 py-1 text-xs font-semibold text-ink hover:border-accent disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                      >
+                        {isSolutionLoading
+                          ? "Loading..."
+                          : expandedIds[q.id]
+                            ? "Hide Detailed Solution"
+                            : "View Detailed Solution"}
+                      </button>
+                    </div>
+                    {isSolutionLoading && <DetailedSolutionSkeleton />}
+                    {loadSolution.isError &&
+                      loadSolution.variables === q.id && (
+                        <p role="alert" className="text-sm text-red-700">
+                          Unable to load the detailed solution. Please try
+                          again.
+                        </p>
+                      )}
+                    {expandedIds[q.id] && solutionsById[q.id] && (
+                      <DetailedSolutionCard
+                        correctAnswer={solutionsById[q.id].correctAnswer}
+                        explanation={solutionsById[q.id].explanation}
+                        detailedSolution={solutionsById[q.id].detailedSolution}
+                      />
+                    )}
                   </div>
-                  <p className="text-sm font-medium text-ink">
-                    <MathText text={q.prompt} />
-                  </p>
-                  {q.diagramSvg && (
-                    <div
-                      className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
-                      dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
-                    />
-                  )}
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (solutionsById[q.id]) {
-                          setExpandedIds((prev) => ({
-                            ...prev,
-                            [q.id]: !prev[q.id],
-                          }));
-                        } else {
-                          loadSolution.mutate(q.id);
-                        }
-                      }}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-surface px-3 py-1 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                    >
-                      {expandedIds[q.id]
-                        ? "Hide Detailed Solution"
-                        : "View Detailed Solution"}
-                    </button>
-                  </div>
-                  {expandedIds[q.id] && solutionsById[q.id] && (
-                    <DetailedSolutionCard
-                      correctAnswer={solutionsById[q.id].correctAnswer}
-                      explanation={solutionsById[q.id].explanation}
-                      detailedSolution={solutionsById[q.id].detailedSolution}
-                    />
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

@@ -16,6 +16,11 @@ import {
   useActivePortalId,
 } from "@/lib/active-portal";
 import { api } from "@/lib/api";
+import {
+  buildRootProjectionIndex,
+  resolveRootTopic,
+  UNMAPPED_TOPIC_LABEL,
+} from "@/lib/root-projection";
 import { THEMES } from "@/lib/theme";
 
 const DEFAULT_EXAM_DATE = "2027-04-20";
@@ -138,6 +143,20 @@ export default function Home() {
         params: { path: { programId: primaryProgram!.programId } },
       });
       return res.data ?? null;
+    },
+  });
+
+  const todayQuery = useQuery({
+    queryKey: ["planner", "today", primaryProgram?.programId],
+    enabled: Boolean(primaryProgram?.programId),
+    queryFn: async () => {
+      const res = await api.GET("/planner/programs/{programId}/today", {
+        params: { path: { programId: primaryProgram!.programId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Failed to load today's recommendations");
+      }
+      return res.data;
     },
   });
 
@@ -292,17 +311,35 @@ export default function Home() {
         )
       : 0;
 
-  const subjectMap = new Map<string, { sum: number; total: number }>();
+  const rootIndex = buildRootProjectionIndex(overview?.topics ?? []);
+  const rootMap = new Map<string, { code: string; sum: number; total: number }>();
+  for (const r of rootIndex.roots) {
+    rootMap.set(r.id, { code: r.code, sum: 0, total: 0 });
+  }
   for (const l of lessons) {
-    const prev = subjectMap.get(l.subjectCode) ?? { sum: 0, total: 0 };
-    subjectMap.set(l.subjectCode, {
+    const root = resolveRootTopic(rootIndex, {
+      subjectId: l.subjectId,
+      subjectCode: l.subjectCode,
+    });
+    if (!root) continue;
+    const prev = rootMap.get(root.id) ?? { code: root.code, sum: 0, total: 0 };
+    rootMap.set(root.id, {
+      code: root.code,
       sum: prev.sum + lessonMastery(l),
       total: prev.total + 1,
     });
   }
-  const subjectStats = Array.from(subjectMap.entries()).map(([code, c]) => ({
-    code,
+  const subjectStats = Array.from(rootMap.values()).map((c) => ({
+    code: c.code,
     pct: c.total > 0 ? Math.round(c.sum / c.total) : 0,
+  }));
+
+  const projectedTrail = (overview?.recentTrail ?? []).map((entry) => ({
+    ...entry,
+    subjectCode: entry.subjectCode
+      ? resolveRootTopic(rootIndex, { subjectCode: entry.subjectCode })?.code ??
+        UNMAPPED_TOPIC_LABEL
+      : null,
   }));
 
   const activeSubs = subscriptions.filter((s) => s.status === "active");
@@ -439,13 +476,16 @@ export default function Home() {
           perfectedPracticeCount={perfectedPracticeCount}
           masteryPct={masteryPct}
           remainingMinutes={remainingMinutes}
-          recentTrail={overview?.recentTrail ?? []}
+          recentTrail={projectedTrail}
           subjectStats={subjectStats}
           practiceCount={overview?.practiceQuestions.length ?? 0}
           flashcardCount={overview?.flashcards.length ?? 0}
           examCount={examsData?.exams.length ?? 0}
           attemptCount={examsData?.recentAttempts.length ?? 0}
           activeSubsCount={activeSubs.length}
+          todayRecommendations={todayQuery.data ?? null}
+          todayLoading={todayQuery.isLoading}
+          todayError={todayQuery.isError}
           onCardEnter={onCardEnter}
           onCardLeave={onCardLeave}
         />

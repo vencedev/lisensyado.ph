@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { aliasedTable, and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
@@ -16,6 +17,7 @@ import {
   subjects,
   users,
 } from '../../db/schema.js';
+import { QueuesService } from '../../infra/redis/queues.service.js';
 import { UsersService } from '../users/users.service.js';
 import type {
   CreateProgramDto,
@@ -95,8 +97,7 @@ function summarizeExamProgramJson(doc: Record<string, unknown>): {
   }
 
   const instructions = doc.general_instructions as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (instructions && typeof instructions === 'object') {
     const pushList = (heading: string, items: unknown) => {
       if (!Array.isArray(items) || items.length === 0) return;
@@ -106,15 +107,27 @@ function summarizeExamProgramJson(doc: Record<string, unknown>): {
       }
       guidelineLines.push('');
     };
-    pushList('Reporting & Verification', instructions.reporting_and_verification);
-    if (instructions.dress_code && typeof instructions.dress_code === 'object') {
+    pushList(
+      'Reporting & Verification',
+      instructions.reporting_and_verification,
+    );
+    if (
+      instructions.dress_code &&
+      typeof instructions.dress_code === 'object'
+    ) {
       const dc = instructions.dress_code as Record<string, unknown>;
       pushList('Dress Code (Male)', dc.male);
       pushList('Dress Code (Female)', dc.female);
     }
-    pushList('Required & Allowed Items', instructions.required_and_allowed_items);
+    pushList(
+      'Required & Allowed Items',
+      instructions.required_and_allowed_items,
+    );
     pushList('Exam Room Rules', instructions.exam_room_rules);
-    pushList('Strictly Prohibited Items', instructions.strictly_prohibited_items);
+    pushList(
+      'Strictly Prohibited Items',
+      instructions.strictly_prohibited_items,
+    );
   }
 
   const calcs = doc.allowed_calculators as Record<string, unknown> | undefined;
@@ -163,6 +176,7 @@ export class CoursesService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly usersService: UsersService,
+    @Optional() private readonly queuesService?: QueuesService,
   ) {}
 
   private requireDb(): Database {
@@ -194,7 +208,8 @@ export class CoursesService {
           examCoverage: programs.examCoverage,
           examProgramJson: programs.examProgramJson,
         });
-      if (!created) throw new ServiceUnavailableException('Unable to create Program');
+      if (!created)
+        throw new ServiceUnavailableException('Unable to create Program');
       return {
         id: created.id,
         code: created.code,
@@ -426,10 +441,7 @@ export class CoursesService {
           .select({ id: subjects.id })
           .from(subjects)
           .where(
-            and(
-              eq(subjects.id, parentId),
-              eq(subjects.programId, programId),
-            ),
+            and(eq(subjects.id, parentId), eq(subjects.programId, programId)),
           )
           .for('update')
           .limit(1);
@@ -711,7 +723,9 @@ export class CoursesService {
         )
         .limit(1);
       if (pending) {
-        throw new ConflictException('You already have a pending Program change request');
+        throw new ConflictException(
+          'You already have a pending Program change request',
+        );
       }
 
       const [current] = await tx
@@ -750,7 +764,9 @@ export class CoursesService {
         })
         .returning();
       if (!created) {
-        throw new ServiceUnavailableException('Unable to create Program change request');
+        throw new ServiceUnavailableException(
+          'Unable to create Program change request',
+        );
       }
 
       const [row] = await tx
@@ -778,7 +794,9 @@ export class CoursesService {
         .where(eq(programChangeRequests.id, created.id))
         .limit(1);
       if (!row) {
-        throw new ServiceUnavailableException('Unable to load Program change request');
+        throw new ServiceUnavailableException(
+          'Unable to load Program change request',
+        );
       }
       const [requestedProgram] = await tx
         .select({ code: programs.code, name: programs.name })
@@ -834,7 +852,9 @@ export class CoursesService {
         eq(requestedPrograms.id, programChangeRequests.requestedProgramId),
       );
     const rows = status
-      ? await query.where(eq(programChangeRequests.status, status)).orderBy(desc(programChangeRequests.requestedAt))
+      ? await query
+          .where(eq(programChangeRequests.status, status))
+          .orderBy(desc(programChangeRequests.requestedAt))
       : await query.orderBy(desc(programChangeRequests.requestedAt));
     return rows.map((row) => ({
       ...row,
@@ -856,9 +876,12 @@ export class CoursesService {
         .where(eq(programChangeRequests.id, requestId))
         .for('update')
         .limit(1);
-      if (!request) throw new NotFoundException('Program change request not found');
+      if (!request)
+        throw new NotFoundException('Program change request not found');
       if (request.status !== 'pending') {
-        throw new ConflictException('Program change request is no longer pending');
+        throw new ConflictException(
+          'Program change request is no longer pending',
+        );
       }
 
       await tx
@@ -883,7 +906,15 @@ export class CoursesService {
         .where(eq(programChangeRequests.id, requestId));
     });
     const requests = await this.listProgramChangeRequestsByStatus();
-    return requests.find((item) => item.id === requestId)!;
+    const approvedRequest = requests.find((item) => item.id === requestId);
+    if (!approvedRequest) {
+      throw new NotFoundException('Program change request not found');
+    }
+    await this.queuesService?.scheduleStudyPlanRefresh(
+      approvedRequest.userId,
+      approvedRequest.requestedProgramId,
+    );
+    return approvedRequest;
   }
 
   async rejectProgramChangeRequest(
@@ -892,30 +923,35 @@ export class CoursesService {
     reason?: string,
   ): Promise<ProgramChangeRequestDto> {
     const db = this.requireDb();
-    return db.transaction(async (tx) => {
-      const [request] = await tx
-        .select()
-        .from(programChangeRequests)
-        .where(eq(programChangeRequests.id, requestId))
-        .for('update')
-        .limit(1);
-      if (!request) throw new NotFoundException('Program change request not found');
-      if (request.status !== 'pending') {
-        throw new ConflictException('Program change request is no longer pending');
-      }
-      await tx
-        .update(programChangeRequests)
-        .set({
-          status: 'rejected',
-          decidedAt: new Date(),
-          decidedByUserId: adminUserId,
-          rejectionReason: reason?.trim() || null,
-        })
-        .where(eq(programChangeRequests.id, requestId));
-    }).then(async () => {
-      const requests = await this.listProgramChangeRequestsByStatus();
-      return requests.find((item) => item.id === requestId)!;
-    });
+    return db
+      .transaction(async (tx) => {
+        const [request] = await tx
+          .select()
+          .from(programChangeRequests)
+          .where(eq(programChangeRequests.id, requestId))
+          .for('update')
+          .limit(1);
+        if (!request)
+          throw new NotFoundException('Program change request not found');
+        if (request.status !== 'pending') {
+          throw new ConflictException(
+            'Program change request is no longer pending',
+          );
+        }
+        await tx
+          .update(programChangeRequests)
+          .set({
+            status: 'rejected',
+            decidedAt: new Date(),
+            decidedByUserId: adminUserId,
+            rejectionReason: reason?.trim() || null,
+          })
+          .where(eq(programChangeRequests.id, requestId));
+      })
+      .then(async () => {
+        const requests = await this.listProgramChangeRequestsByStatus();
+        return requests.find((item) => item.id === requestId)!;
+      });
   }
 
   async listRegisteredUserIds(programId: string): Promise<string[]> {
@@ -983,7 +1019,10 @@ export class CoursesService {
     };
   }
 
-  async unregisterFromProgram(userId: string, programId: string): Promise<void> {
+  async unregisterFromProgram(
+    userId: string,
+    programId: string,
+  ): Promise<void> {
     await this.requireDb()
       .delete(programRegistrations)
       .where(
@@ -1003,7 +1042,9 @@ export class CoursesService {
     const validPrograms = await db
       .select({ id: programs.id })
       .from(programs)
-      .where(and(inArray(programs.id, programIds), eq(programs.isActive, true)));
+      .where(
+        and(inArray(programs.id, programIds), eq(programs.isActive, true)),
+      );
 
     if (validPrograms.length === 0) {
       throw new NotFoundException('No valid active programs selected');

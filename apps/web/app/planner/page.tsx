@@ -1,629 +1,1102 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
+import type { components } from "@/lib/api.types";
 
-type ActivityType = "lesson" | "practice" | "flashcards" | "mock_exam";
+type StudyMethod = "pomodoro" | "deep_work" | "active_recall" | "spaced_rep";
+type Topic = components["schemas"]["SubjectTreeDto"];
+type StudyPlanner = components["schemas"]["StudyPlannerDto"];
+
+const STUDY_METHODS: Array<{
+  id: StudyMethod;
+  name: string;
+  detail: string;
+  minutesPerLesson: number;
+}> = [
+  {
+    id: "pomodoro",
+    name: "Pomodoro 25/5",
+    detail: "Focus in short rounds",
+    minutesPerLesson: 25,
+  },
+  {
+    id: "deep_work",
+    name: "Deep Work 50/10",
+    detail: "Long, focused blocks",
+    minutesPerLesson: 50,
+  },
+  {
+    id: "active_recall",
+    name: "Active Recall",
+    detail: "Retrieve before rereading",
+    minutesPerLesson: 30,
+  },
+  {
+    id: "spaced_rep",
+    name: "Spaced Rep",
+    detail: "Revisit topics over time",
+    minutesPerLesson: 25,
+  },
+];
+
+function getTopicIds(topic: Topic): Set<string> {
+  const ids = new Set([topic.id]);
+  const visit = (node: Topic) => {
+    for (const child of node.children) {
+      ids.add(child.id);
+      visit(child);
+    }
+  };
+  visit(topic);
+  return ids;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
+function getTopicPriority(accuracyPct: number): "High" | "Medium" | "Maintain" {
+  if (accuracyPct < 60) return "High";
+  if (accuracyPct < 80) return "Medium";
+  return "Maintain";
+}
+
+function formatDate(date: string): string {
+  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
 
 export default function StudyPlannerPage() {
   const queryClient = useQueryClient();
-  const { programId, isLoading: progLoading } = usePrimaryProgram();
-
-  const [dailyMinutes, setDailyMinutes] = useState("90");
-  const [newTaskTitle, setNewTaskTitle] = useState("");
-  const [newTaskSubject, setNewTaskSubject] = useState("");
-  const [newTaskDate, setNewTaskDate] = useState("");
-
-  const [sessionSubject, setSessionSubject] = useState("");
-  const [sessionType, setSessionType] = useState<ActivityType>("practice");
-  const [sessionMinutes, setSessionMinutes] = useState("30");
-  const [sessionNotes, setSessionNotes] = useState("");
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerSeconds, setTimerSeconds] = useState(0);
-
-  const [targetEdits, setTargetEdits] = useState<
-    Record<string, { weeklyTargetMinutes: string; targetMasteryPct: string }>
-  >({});
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => {
-      setTimerSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
+  const { primaryProgram, programId, isLoading: programLoading, overview } =
+    usePrimaryProgram();
+  const [studyMethod, setStudyMethod] = useState<StudyMethod>("pomodoro");
+  const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
+  const [activeTopicCode, setActiveTopicCode] = useState("all");
+  const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [planGenerated, setPlanGenerated] = useState(false);
 
   const plannerQuery = useQuery({
     queryKey: ["planner", programId],
     enabled: Boolean(programId),
+    refetchInterval: 5 * 60 * 1000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
+      if (!programId) throw new Error("Program not found");
       const res = await api.GET("/planner/programs/{programId}", {
         params: { path: { programId } },
       });
-      if (res.error || !res.data) throw new Error("Unable to load planner");
-      return res.data;
-    },
-  });
-
-  const refreshPlanner = () => {
-    void queryClient.invalidateQueries({ queryKey: ["planner", programId] });
-    void queryClient.invalidateQueries({ queryKey: ["learning", "streak"] });
-  };
-
-  const generatePlan = useMutation({
-    mutationFn: async () => {
-      const res = await api.POST("/planner/programs/{programId}/generate", {
-        params: { path: { programId } },
-        body: { dailyMinutes: Number(dailyMinutes) || 90 },
-      });
       if (res.error || !res.data) {
-        throw new Error("Failed to generate adaptive schedule");
+        throw new Error("Unable to load your study plan");
       }
       return res.data;
     },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(["planner", programId], updated);
-      refreshPlanner();
-    },
   });
 
-  const createItem = useMutation({
-    mutationFn: async () => {
-      const subjectCode =
-        newTaskSubject ||
-        plannerQuery.data?.subjectTargets[0]?.subjectCode ||
-        plannerQuery.data?.programCode ||
-        "GEN";
-      const res = await api.POST("/planner/programs/{programId}/items", {
-        params: { path: { programId } },
-        body: {
-          subjectCode,
-          title: newTaskTitle.trim(),
-          itemType: "lesson",
-          scheduledDate: newTaskDate || new Date().toISOString().slice(0, 10),
-          targetMinutes: 45,
-        },
-      });
-      if (res.error) throw new Error("Failed to add study item");
+  const diagnosticQuery = useQuery({
+    queryKey: ["learning", "practice", "diagnostics", programId],
+    enabled: Boolean(programId),
+    queryFn: async () => {
+      if (!programId) throw new Error("Program not found");
+      const res = await api.GET(
+        "/learning/practice/diagnostics/latest",
+        { params: { query: { programId } } },
+      );
+      if (res.error) throw new Error("Unable to load your latest diagnostic");
+      return res.data ?? null;
     },
-    onSuccess: () => {
-      setNewTaskTitle("");
-      refreshPlanner();
-    },
-  });
-
-  const toggleItem = useMutation({
-    mutationFn: async (itemId: string) => {
-      const res = await api.PATCH("/planner/items/{itemId}/toggle", {
-        params: { path: { itemId } },
-      });
-      if (res.error) throw new Error("Failed to update study item");
-    },
-    onSuccess: refreshPlanner,
-  });
-
-  const deleteItem = useMutation({
-    mutationFn: async (itemId: string) => {
-      const res = await api.DELETE("/planner/items/{itemId}", {
-        params: { path: { itemId } },
-      });
-      if (res.error) throw new Error("Failed to delete study item");
-    },
-    onSuccess: refreshPlanner,
-  });
-
-  const logSession = useMutation({
-    mutationFn: async (minutesOverride?: number) => {
-      const subjectCode =
-        sessionSubject ||
-        plannerQuery.data?.subjectTargets[0]?.subjectCode ||
-        plannerQuery.data?.programCode ||
-        "GEN";
-      const mins = Math.max(1, minutesOverride ?? (Number(sessionMinutes) || 30));
-      const res = await api.POST("/planner/programs/{programId}/sessions", {
-        params: { path: { programId } },
-        body: {
-          subjectCode,
-          activityType: sessionType,
-          durationMinutes: mins,
-          notes: sessionNotes.trim() || undefined,
-        },
-      });
-      if (res.error) throw new Error("Failed to log study session");
-    },
-    onSuccess: () => {
-      setTimerRunning(false);
-      setTimerSeconds(0);
-      setSessionNotes("");
-      refreshPlanner();
-    },
-  });
-
-  const saveTarget = useMutation({
-    mutationFn: async ({
-      subjectCode,
-      weeklyTargetMinutes,
-      targetMasteryPct,
-    }: {
-      subjectCode: string;
-      weeklyTargetMinutes: number;
-      targetMasteryPct: number;
-    }) => {
-      const res = await api.PUT("/planner/programs/{programId}/targets", {
-        params: { path: { programId } },
-        body: { subjectCode, weeklyTargetMinutes, targetMasteryPct },
-      });
-      if (res.error) throw new Error("Failed to save subject target");
-    },
-    onSuccess: refreshPlanner,
   });
 
   const planner = plannerQuery.data;
-  const completedCount =
-    planner?.schedule.filter((item) => Boolean(item.completedAt)).length ?? 0;
-  const totalScheduledCount = planner?.schedule.length ?? 0;
+  const attempt = diagnosticQuery.data;
+  const selectedTopics = useMemo(
+    () =>
+      (overview?.topics ?? []).filter((topic) =>
+        selectedTopicIds.includes(topic.id),
+      ),
+    [overview?.topics, selectedTopicIds],
+  );
+  const topicLessonCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const topic of overview?.topics ?? []) {
+      const subjectIds = getTopicIds(topic);
+      counts.set(
+        topic.id,
+        overview?.lessons.filter((lesson) => subjectIds.has(lesson.subjectId))
+          .length ?? 0,
+      );
+    }
+    return counts;
+  }, [overview]);
+  const selectedSubjectIds = useMemo(
+    () => new Set(selectedTopics.flatMap((topic) => Array.from(getTopicIds(topic)))),
+    [selectedTopics],
+  );
+  const selectedLessons =
+    overview?.lessons.filter(
+      (lesson) =>
+        selectedSubjectIds.has(lesson.subjectId) && !lesson.locked,
+    ) ?? [];
+  const remainingSelectedLessons = selectedLessons.filter(
+    (lesson) => !lesson.completed,
+  ).length;
+  const daysUntilExam = planner?.daysUntilExam ?? null;
+  const method = STUDY_METHODS.find((item) => item.id === studyMethod)!;
+  const practiceActivityCount =
+    selectedLessons.filter(
+      (lesson) =>
+        !lesson.practicePerfected &&
+        (overview?.practiceQuestions ?? []).some(
+          (question) => question.sourceLessonId === lesson.id,
+        ),
+    ).length +
+    selectedTopics.filter((topic) =>
+      (overview?.practiceQuestions ?? []).some(
+        (question) =>
+          question.sourceLessonId === null &&
+          getTopicIds(topic).has(question.subjectId),
+      ),
+    ).length;
+  const flashcardActivityCount =
+    selectedLessons.filter((lesson) =>
+      (overview?.flashcards ?? []).some(
+        (card) => card.sourceLessonId === lesson.id,
+      ),
+    ).length +
+    selectedTopics.filter((topic) =>
+      (overview?.flashcards ?? []).some(
+        (card) =>
+          card.sourceLessonId === null && getTopicIds(topic).has(card.subjectId),
+      ),
+    ).length;
+  const scheduleActivityCount =
+    remainingSelectedLessons + practiceActivityCount + flashcardActivityCount;
+  const averageLessonsPerDay =
+    remainingSelectedLessons > 0
+      ? Math.ceil(
+          remainingSelectedLessons / Math.max(1, daysUntilExam ?? 7),
+        )
+      : 0;
+  const estimatedTotalMinutes =
+    remainingSelectedLessons * method.minutesPerLesson +
+    practiceActivityCount * 20 +
+    flashcardActivityCount * 15;
+  const dailyMinutes = Math.min(
+    600,
+    Math.max(
+      30,
+      Math.ceil(estimatedTotalMinutes / Math.max(1, daysUntilExam ?? 7)),
+    ),
+  );
+
+  const refreshPlanner = () => {
+    void queryClient.invalidateQueries({ queryKey: ["planner", programId] });
+    void queryClient.invalidateQueries({
+      queryKey: ["planner", "today", programId],
+    });
+  };
+
+  const startDiagnostic = useMutation({
+    mutationFn: async () => {
+      if (!programId) throw new Error("Program not found");
+      if (selectedTopicIds.length !== 3) {
+        throw new Error("Select exactly three Topics to start the diagnostic.");
+      }
+      const res = await api.POST("/learning/practice/diagnostics", {
+        body: { programId, topicIds: selectedTopicIds },
+      });
+      if (!res.data) {
+        throw new Error(
+          "Unable to start the diagnostic. Check that every selected lesson has an eligible question.",
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (created) => {
+      queryClient.setQueryData(
+        ["learning", "practice", "diagnostics", programId],
+        created,
+      );
+      setAnswers({});
+      setActiveQuestionIndex(0);
+      setActiveTopicCode("all");
+    },
+  });
+
+  const generatePlan = useMutation({
+    mutationFn: async () => {
+      if (!programId) throw new Error("Program not found");
+      const res = await api.POST("/planner/programs/{programId}/setup", {
+        params: { path: { programId } },
+        body: { dailyMinutes },
+      });
+      if (!res.data) {
+        throw new Error("Unable to generate your adaptive plan.");
+      }
+      return res.data;
+    },
+    onSuccess: (updated: StudyPlanner) => {
+      queryClient.setQueryData(["planner", programId], updated);
+      setPlanGenerated(true);
+      refreshPlanner();
+    },
+  });
+
+  const submitDiagnostic = useMutation({
+    mutationFn: async () => {
+      if (!attempt) throw new Error("Diagnostic attempt not found");
+      const res = await api.POST(
+        "/learning/practice/attempts/{attemptId}/submit",
+        {
+          params: { path: { attemptId: attempt.id } },
+          body: {
+            answers: attempt.questions.map((question) => ({
+              questionId: question.questionId,
+              answer: answers[question.questionId] ?? "",
+            })),
+          },
+        },
+      );
+      if (!res.data) {
+        throw new Error(
+          "Unable to submit your diagnostic.",
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData(
+        ["learning", "practice", "diagnostics", programId],
+        result,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "practice", "diagnostics", programId],
+      });
+      generatePlan.mutate();
+    },
+  });
+
+  const questionTopics = useMemo(
+    () => Array.from(new Set(attempt?.questions.map((q) => q.subjectCode) ?? [])),
+    [attempt?.questions],
+  );
+  const visibleQuestions = useMemo(
+    () =>
+      (attempt?.questions ?? []).filter(
+        (question) =>
+          activeTopicCode === "all" ||
+          question.subjectCode === activeTopicCode,
+      ),
+    [activeTopicCode, attempt?.questions],
+  );
+  const currentQuestion = visibleQuestions[activeQuestionIndex] ?? null;
+  const answeredCount = attempt?.questions.filter((question) =>
+    (answers[question.questionId] ?? "").trim(),
+  ).length ?? 0;
+  const reportTopics = useMemo(() => {
+    if (attempt?.status !== "submitted") return [];
+    const results = new Map<
+      string,
+      { correct: number; total: number }
+    >();
+    for (const question of attempt.questions) {
+      const result = results.get(question.subjectCode) ?? {
+        correct: 0,
+        total: 0,
+      };
+      result.total += 1;
+      if (question.isCorrect) result.correct += 1;
+      results.set(question.subjectCode, result);
+    }
+    return Array.from(results, ([subjectCode, result]) => {
+      const topic = (overview?.topics ?? []).find(
+        (candidate) => candidate.code === subjectCode,
+      );
+      return {
+        subjectCode,
+        subjectName: topic?.name ?? subjectCode,
+        ...result,
+        accuracyPct: Math.round((result.correct / result.total) * 100),
+      };
+    }).sort((a, b) => a.accuracyPct - b.accuracyPct);
+  }, [attempt, overview?.topics]);
+
+  const targetExamDate = planner?.boardExamDate;
+  const planMatchesDiagnostic =
+    attempt?.status === "submitted" &&
+    Boolean(
+      planner?.setupCompletedAt &&
+        attempt.submittedAt &&
+        Date.parse(planner.setupCompletedAt) >= Date.parse(attempt.submittedAt),
+    );
+  const scheduleIsReady =
+    attempt?.status === "submitted" && (planGenerated || planMatchesDiagnostic);
+  const activeTopic = selectedTopics.find(
+    (topic) => topic.code === currentQuestion?.subjectCode,
+  );
+  const allQuestionsAnswered =
+    Boolean(attempt) && answeredCount === (attempt?.questionCount ?? 0);
+
+  const loading =
+    programLoading || plannerQuery.isLoading || diagnosticQuery.isLoading;
 
   return (
-    <WorkspaceShell title="Personalized Study Planner">
+    <WorkspaceShell title="Study Planner">
       <div className="space-y-5">
-        {(progLoading || plannerQuery.isLoading) && (
-          <div className="h-36 animate-pulse rounded-3xl bg-surface" />
+        <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface px-5 py-5 sm:px-7">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">
+                Plan · Diagnose · Adapt
+              </p>
+              <h1 className="mt-1 font-display text-2xl font-extrabold text-ink sm:text-3xl">
+                Study Planner
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm text-ink-secondary">
+                Choose how you study, check one question from every lesson in
+                three Topics, then let your results shape the schedule to your
+                exam date.
+              </p>
+            </div>
+            {primaryProgram && (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs">
+                <span className="font-bold text-ink">
+                  {primaryProgram.code}
+                </span>
+                <span className="ml-2 text-ink-secondary">
+                  {primaryProgram.name}
+                </span>
+              </div>
+            )}
+          </div>
+          <ol
+            aria-label="Study planner steps"
+            className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          >
+            {[
+              "Setup & method",
+              "Diagnostic",
+              "Priority report",
+              "Adaptive schedule",
+            ].map((label, index) => {
+              const complete =
+                index === 0
+                  ? selectedTopicIds.length === 3
+                  : index === 1
+                    ? attempt?.status === "submitted"
+                    : index === 2
+                      ? attempt?.status === "submitted" && scheduleIsReady
+                      : scheduleIsReady;
+              return (
+                <li
+                  key={label}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    complete
+                      ? "border-accent/40 bg-accent/10 text-accent"
+                      : "border-[var(--border-subtle)] bg-canvas text-ink-secondary"
+                  }`}
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface text-[10px] font-extrabold">
+                    {complete ? "✓" : index + 1}
+                  </span>
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+        </header>
+
+        {loading && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {[0, 1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="h-64 animate-pulse rounded-3xl border border-[var(--border-subtle)] bg-surface"
+              />
+            ))}
+          </div>
         )}
 
-        {planner && (
-          <>
-            <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Exam Countdown
-                </p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
-                  {planner.daysUntilExam !== null
-                    ? `${planner.daysUntilExam}d`
-                    : "—"}
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  {planner.boardExamDate
-                    ? `Target: ${planner.boardExamDate}`
-                    : "Set target exam date in Settings"}
-                </p>
-              </div>
+        {plannerQuery.isError && (
+          <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+            {getErrorMessage(
+              plannerQuery.error,
+              "Unable to load your study plan.",
+            )}
+          </p>
+        )}
+        {diagnosticQuery.isError && (
+          <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+            {getErrorMessage(
+              diagnosticQuery.error,
+              "Unable to load your latest diagnostic.",
+            )}
+          </p>
+        )}
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Weekly Study Time
-                </p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
-                  {planner.weeklyMinutesLogged}m
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  {planner.weeklyCompletionPct}% of{" "}
-                  {planner.weeklyMinutesTarget}m weekly target
-                </p>
+        {!loading && overview && planner && (
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <section
+              aria-labelledby="study-planner-setup-title"
+              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
+            >
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
+                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
+                  01
+                </span>
+                <h2
+                  id="study-planner-setup-title"
+                  className="font-display text-base font-bold text-ink"
+                >
+                  Setup &amp; Study Method
+                </h2>
+                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Configure
+                </span>
               </div>
+              <div className="space-y-5 p-4 sm:p-5">
+                <fieldset>
+                  <legend className="mb-2 text-xs font-bold text-ink">
+                    Choose your study method
+                  </legend>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {STUDY_METHODS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={studyMethod === option.id}
+                        onClick={() => setStudyMethod(option.id)}
+                        className={`min-h-[76px] rounded-xl border px-2 py-2 text-left transition-colors ${
+                          studyMethod === option.id
+                            ? "border-accent bg-accent/10"
+                            : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
+                        }`}
+                      >
+                        <span className="block text-xs font-bold text-ink">
+                          {option.name}
+                        </span>
+                        <span className="mt-1 block text-[10px] leading-snug text-ink-secondary">
+                          {option.detail}
+                        </span>
+                        {studyMethod === option.id && (
+                          <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
+                            Selected
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Consistency (7 Days)
-                </p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
-                  {planner.consistencyPctLast7Days}%
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  Current streak: {planner.streakCount} day
-                  {planner.streakCount === 1 ? "" : "s"}
-                </p>
-              </div>
+                <div>
+                  <h3 className="text-xs font-bold text-ink">
+                    Exam timeline &amp; lesson workload
+                  </h3>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                        Target exam date
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-ink">
+                        {targetExamDate ? formatDate(targetExamDate) : "Not set"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                        Time remaining
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-accent">
+                        {daysUntilExam === null
+                          ? "Set an exam date"
+                          : `${daysUntilExam} days`}
+                      </p>
+                    </div>
+                  </div>
+                </div>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Schedule Completion
-                </p>
-                <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
-                  {completedCount} / {totalScheduledCount}
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  tasks completed this week
-                </p>
+                <fieldset>
+                  <legend className="mb-2 text-xs font-bold text-ink">
+                    Select 3 Topics for your diagnostic
+                  </legend>
+                  {overview.topics.length < 3 ? (
+                    <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                      This Program needs at least three top-level Topics before
+                      The study planner can create the requested diagnostic.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {overview.topics.map((topic) => {
+                        const checked = selectedTopicIds.includes(topic.id);
+                        const count = topicLessonCounts.get(topic.id) ?? 0;
+                        return (
+                          <label
+                            key={topic.id}
+                            className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
+                              checked
+                                ? "border-accent bg-accent/10"
+                                : "border-[var(--border-subtle)] bg-canvas"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={
+                                attempt?.status === "in_progress" ||
+                                (!checked && selectedTopicIds.length >= 3)
+                              }
+                              onChange={(event) => {
+                                setSelectedTopicIds((current) =>
+                                  event.target.checked
+                                    ? current.length < 3
+                                      ? [...current, topic.id]
+                                      : current
+                                    : current.filter((id) => id !== topic.id),
+                                );
+                              }}
+                              className="mt-0.5 h-4 w-4 accent-[#148f83]"
+                            />
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-bold text-ink">
+                                {topic.code} · {topic.name}
+                              </span>
+                              <span className="mt-1 block text-[10px] text-ink-secondary">
+                                {count} {count === 1 ? "lesson" : "lessons"}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <p className="mt-2 text-[10px] text-ink-muted">
+                    One eligible question is sampled from every lesson in the
+                    selected Topics. All lessons must have an available
+                    question.
+                  </p>
+                </fieldset>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                  <p className="text-xs text-ink-secondary">
+                    {scheduleActivityCount} study activities ·{" "}
+                    {selectedTopics.reduce(
+                      (sum, topic) => sum + (topicLessonCounts.get(topic.id) ?? 0),
+                      0,
+                    )}{" "}
+                    lessons · estimated {dailyMinutes} min/day
+                  </p>
+                  <button
+                    type="button"
+                    disabled={
+                      selectedTopicIds.length !== 3 ||
+                      startDiagnostic.isPending ||
+                      attempt?.status === "in_progress"
+                    }
+                    onClick={() => startDiagnostic.mutate()}
+                    className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {attempt?.status === "in_progress"
+                      ? "Diagnostic in progress"
+                      : startDiagnostic.isPending
+                        ? "Preparing diagnostic..."
+                        : attempt?.status === "submitted"
+                          ? "Retake diagnostic"
+                          : "Start Diagnostic →"}
+                  </button>
+                </div>
+                {startDiagnostic.isError && (
+                  <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+                    {getErrorMessage(
+                      startDiagnostic.error,
+                      "Unable to start the diagnostic.",
+                    )}
+                  </p>
+                )}
               </div>
             </section>
 
-            <section className="grid gap-4 xl:grid-cols-12">
-              <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 space-y-4 xl:col-span-6">
-                <h2 className="font-display text-base font-bold text-ink">
-                  Adaptive Recommendations &amp; Weak-Topic Priority
+            <section
+              aria-labelledby="study-planner-diagnostic-title"
+              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
+            >
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
+                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
+                  02
+                </span>
+                <h2
+                  id="study-planner-diagnostic-title"
+                  className="font-display text-base font-bold text-ink"
+                >
+                  Diagnostic Exam
                 </h2>
-                {planner.recommendations.length > 0 && (
-                  <ul className="space-y-1.5 text-xs text-ink-secondary list-disc pl-5">
-                    {planner.recommendations.map((rec, idx) => (
-                      <li key={idx}>{rec}</li>
-                    ))}
-                  </ul>
-                )}
-                <div className="space-y-2.5 pt-2">
-                  {planner.weakTopics.map((topic) => (
-                    <div
-                      key={topic.subjectCode}
-                      className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-3.5 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-ink">
-                          {topic.subjectCode} · {topic.subjectName}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                            topic.priority === "high"
-                              ? "bg-red-100 text-red-800"
-                              : topic.priority === "medium"
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-surface-soft text-accent"
-                          }`}
-                        >
-                          {topic.priority} priority · {topic.masteryPct}%
-                        </span>
-                      </div>
-                      <p className="mt-1 text-ink-secondary">{topic.reason}</p>
-                    </div>
-                  ))}
-                </div>
+                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Assessment
+                </span>
               </div>
-
-              <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 space-y-4 xl:col-span-6">
-                <h2 className="font-display text-base font-bold text-ink">
-                  Study Session Tracker
-                </h2>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                      Live Session Timer
+              {attempt?.status === "in_progress" && currentQuestion ? (
+                <div className="space-y-4 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-ink-secondary">
+                      {answeredCount} / {attempt.questionCount} answered
                     </p>
-                    <p className="mt-1 font-mono text-2xl font-extrabold text-ink tabular-nums">
-                      {String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:
-                      {String(timerSeconds % 60).padStart(2, "0")}
-                    </p>
+                    <span className="rounded-lg border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink">
+                      {attempt.questionCount} items · Untimed
+                    </span>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-surface-soft"
+                    role="progressbar"
+                    aria-label="Diagnostic answer progress"
+                    aria-valuemin={0}
+                    aria-valuemax={attempt.questionCount}
+                    aria-valuenow={answeredCount}
+                  >
+                    <div
+                      className="h-full rounded-full bg-accent transition-[width]"
+                      style={{
+                        width: `${(answeredCount / attempt.questionCount) * 100}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setTimerRunning((r) => !r)}
-                      className="rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
+                      aria-pressed={activeTopicCode === "all"}
+                      onClick={() => {
+                        setActiveTopicCode("all");
+                        setActiveQuestionIndex(0);
+                      }}
+                      className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${
+                        activeTopicCode === "all"
+                          ? "border-accent bg-accent/10 text-accent"
+                          : "border-[var(--border-subtle)] text-ink-secondary"
+                      }`}
                     >
-                      {timerRunning ? "Pause" : "Start Timer"}
+                      All Topics
                     </button>
-                    {timerSeconds > 0 && (
+                    {questionTopics.map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-pressed={activeTopicCode === code}
+                        onClick={() => {
+                          setActiveTopicCode(code);
+                          setActiveQuestionIndex(0);
+                        }}
+                        className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${
+                          activeTopicCode === code
+                            ? "border-accent bg-accent/10 text-accent"
+                            : "border-[var(--border-subtle)] text-ink-secondary"
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                  <article className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-ink-muted">
+                        Question {activeQuestionIndex + 1} of{" "}
+                        {visibleQuestions.length}
+                      </span>
+                      <span className="rounded-full bg-accent/10 px-2.5 py-1 text-[10px] font-bold text-accent">
+                        {activeTopic?.code ?? currentQuestion.subjectCode}
+                      </span>
+                    </div>
+                    <div className="mt-4 text-sm leading-relaxed text-ink">
+                      <MathText text={currentQuestion.prompt} />
+                    </div>
+                    {currentQuestion.diagramSvg && (
+                      <div
+                        className="my-4 overflow-x-auto"
+                        dangerouslySetInnerHTML={{
+                          __html: currentQuestion.diagramSvg,
+                        }}
+                      />
+                    )}
+                    {currentQuestion.type === "mcq" ? (
+                      <div
+                        role="radiogroup"
+                        aria-label={`Answers for question ${activeQuestionIndex + 1}`}
+                        className="mt-4 grid gap-2 sm:grid-cols-2"
+                      >
+                        {currentQuestion.choices.map((choice) => {
+                          const isSelected =
+                            answers[currentQuestion.questionId] === choice;
+                          return (
+                            <label
+                              key={`${currentQuestion.questionId}-${choice}`}
+                              className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-xs font-semibold ${
+                                isSelected
+                                  ? "border-accent bg-accent/10"
+                                  : "border-[var(--border-subtle)] bg-surface hover:border-accent/60"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`answer-${currentQuestion.questionId}`}
+                                checked={isSelected}
+                                onChange={() =>
+                                  setAnswers((current) => ({
+                                    ...current,
+                                    [currentQuestion.questionId]: choice,
+                                  }))
+                                }
+                                className="mt-0.5 accent-[#148f83]"
+                              />
+                              <span className="text-ink">
+                                <MathText text={choice} />
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <label className="mt-4 block max-w-sm">
+                        <span className="sr-only">Numerical answer</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={answers[currentQuestion.questionId] ?? ""}
+                          onChange={(event) =>
+                            setAnswers((current) => ({
+                              ...current,
+                              [currentQuestion.questionId]: event.target.value,
+                            }))
+                          }
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2.5 text-sm text-ink"
+                        />
+                      </label>
+                    )}
+                  </article>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={activeQuestionIndex === 0}
+                      onClick={() =>
+                        setActiveQuestionIndex((index) => Math.max(0, index - 1))
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink-secondary disabled:opacity-40"
+                    >
+                      ← Previous
+                    </button>
+                    {activeQuestionIndex < visibleQuestions.length - 1 ? (
                       <button
                         type="button"
-                        disabled={logSession.isPending}
                         onClick={() =>
-                          logSession.mutate(
-                            Math.max(1, Math.round(timerSeconds / 60)),
-                          )
+                          setActiveQuestionIndex((index) => index + 1)
                         }
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-bold text-ink cursor-pointer"
+                        className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white"
                       >
-                        Log Timer Session
+                        Next Question →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!allQuestionsAnswered || submitDiagnostic.isPending}
+                        onClick={() => submitDiagnostic.mutate()}
+                        className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {submitDiagnostic.isPending
+                          ? "Scoring..."
+                          : "Submit Diagnostic"}
                       </button>
                     )}
                   </div>
-                </div>
-
-                <form
-                  className="grid gap-3 sm:grid-cols-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    logSession.mutate(undefined);
-                  }}
-                >
-                  <select
-                    aria-label="Session subject"
-                    value={
-                      sessionSubject ||
-                      planner.subjectTargets[0]?.subjectCode ||
-                      planner.programCode
-                    }
-                    onChange={(e) => setSessionSubject(e.target.value)}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                  >
-                    {planner.subjectTargets.map((t) => (
-                      <option key={t.subjectCode} value={t.subjectCode}>
-                        {t.subjectCode}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Session activity"
-                    value={sessionType}
-                    onChange={(e) =>
-                      setSessionType(e.target.value as ActivityType)
-                    }
-                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                  >
-                    <option value="lesson">Lesson</option>
-                    <option value="practice">Practice</option>
-                    <option value="flashcards">Flashcards</option>
-                    <option value="mock_exam">Mock Exam</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={600}
-                    aria-label="Session minutes"
-                    value={sessionMinutes}
-                    onChange={(e) => setSessionMinutes(e.target.value)}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Notes (optional)"
-                    value={sessionNotes}
-                    onChange={(e) => setSessionNotes(e.target.value)}
-                    className="sm:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                  />
-                  <button
-                    type="submit"
-                    disabled={logSession.isPending}
-                    className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Log Session
-                  </button>
-                </form>
-
-                {planner.recentSessions.length > 0 && (
-                  <div className="space-y-1.5 pt-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                      Recent Sessions
+                  {!allQuestionsAnswered && activeQuestionIndex === visibleQuestions.length - 1 && (
+                    <p className="text-right text-[11px] text-ink-muted">
+                      Answer all {attempt.questionCount} questions to submit.
                     </p>
-                    {planner.recentSessions.slice(0, 4).map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs"
-                      >
-                        <span className="font-semibold text-ink">
-                          {s.subjectCode} · {s.activityType.replace("_", " ")}
-                        </span>
-                        <span className="font-bold text-accent tabular-nums">
-                          {s.durationMinutes} min
-                        </span>
-                      </div>
-                    ))}
+                  )}
+                  {submitDiagnostic.isError && (
+                    <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+                      {getErrorMessage(
+                        submitDiagnostic.error,
+                        "Unable to submit your diagnostic.",
+                      )}
+                    </p>
+                  )}
+                </div>
+              ) : attempt?.status === "submitted" ? (
+                <div className="space-y-4 p-5">
+                  <div className="rounded-2xl bg-accent/10 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-accent">
+                      Latest diagnostic completed
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold text-ink">
+                      {attempt.correctCount ?? 0} / {attempt.questionCount}{" "}
+                      <span className="text-base text-ink-secondary">
+                        ({attempt.scorePercentage ?? 0}%)
+                      </span>
+                    </p>
                   </div>
-                )}
-              </div>
-            </section>
-
-            <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-base font-bold text-ink">
-                    7-Day Study Schedule
-                  </h2>
-                  <p className="text-xs text-ink-secondary">
-                    Auto-prioritizes weak subjects or add custom study blocks.
+                  <p className="text-xs leading-relaxed text-ink-secondary">
+                    Your report below ranks the selected Topics by diagnostic
+                    accuracy. Generate or refresh your plan to schedule the
+                    weakest Topics first.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="number"
-                    min={30}
-                    max={600}
-                    aria-label="Daily study minutes"
-                    value={dailyMinutes}
-                    onChange={(e) => setDailyMinutes(e.target.value)}
-                    className="w-20 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs text-ink"
-                  />
-                  <button
-                    type="button"
-                    disabled={generatePlan.isPending}
-                    onClick={() => generatePlan.mutate()}
-                    className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    {generatePlan.isPending
-                      ? "Generating..."
-                      : "Generate Adaptive 7-Day Plan"}
-                  </button>
-                </div>
-              </div>
-
-              <form
-                className="grid gap-2 sm:grid-cols-5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createItem.mutate();
-                }}
-              >
-                <input
-                  type="text"
-                  required
-                  placeholder="Add custom study task..."
-                  value={newTaskTitle}
-                  onChange={(e) => setNewTaskTitle(e.target.value)}
-                  className="sm:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                />
-                <select
-                  aria-label="Task subject"
-                  value={
-                    newTaskSubject ||
-                    planner.subjectTargets[0]?.subjectCode ||
-                    planner.programCode
-                  }
-                  onChange={(e) => setNewTaskSubject(e.target.value)}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                >
-                  {planner.subjectTargets.map((t) => (
-                    <option key={t.subjectCode} value={t.subjectCode}>
-                      {t.subjectCode}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={newTaskDate}
-                  onChange={(e) => setNewTaskDate(e.target.value)}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                />
-                <button
-                  type="submit"
-                  disabled={newTaskTitle.trim().length < 2 || createItem.isPending}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-bold text-ink hover:border-accent cursor-pointer"
-                >
-                  Add Task
-                </button>
-              </form>
-
-              {planner.schedule.length === 0 ? (
-                <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary">
-                  No tasks scheduled for the next 7 days yet. Click{" "}
-                  <strong>Generate Adaptive 7-Day Plan</strong> to build one
-                  automatically.
-                </p>
               ) : (
-                <div className="space-y-2">
-                  {planner.schedule.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas px-4 py-3 text-xs"
-                    >
-                      <label className="flex cursor-pointer items-center gap-3 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(item.completedAt)}
-                          onChange={() => toggleItem.mutate(item.id)}
-                          className="h-4 w-4 accent-[#3E5F44]"
-                        />
-                        <div className="min-w-0">
-                          <p
-                            className={`font-semibold ${
-                              item.completedAt
-                                ? "line-through text-ink-muted"
-                                : "text-ink"
-                            }`}
-                          >
-                            {item.title}
-                          </p>
-                          <p className="text-[11px] text-ink-muted">
-                            {item.scheduledDate} · {item.subjectCode} ·{" "}
-                            {item.targetMinutes} min
-                          </p>
-                        </div>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => deleteItem.mutate(item.id)}
-                        className="text-red-700 font-semibold hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
+                <div className="flex min-h-56 flex-col items-center justify-center p-6 text-center">
+                  <p className="font-semibold text-ink">
+                    Your diagnostic is ready when you are.
+                  </p>
+                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-ink-secondary">
+                    Select three Topics in Setup. The diagnostic includes one
+                    question from every lesson, then show your results by Topic.
+                  </p>
                 </div>
               )}
             </section>
 
-            <section className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 space-y-4">
-              <h2 className="font-display text-base font-bold text-ink">
-                Subject-Based Study Targets
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {planner.subjectTargets.map((target) => {
-                  const draft = targetEdits[target.subjectCode] ?? {
-                    weeklyTargetMinutes: String(target.weeklyTargetMinutes),
-                    targetMasteryPct: String(target.targetMasteryPct),
-                  };
-                  const pct =
-                    target.weeklyTargetMinutes > 0
-                      ? Math.min(
-                          100,
-                          Math.round(
-                            (target.loggedMinutesThisWeek /
-                              target.weeklyTargetMinutes) *
-                              100,
-                          ),
-                        )
-                      : 0;
-                  return (
-                    <div
-                      key={target.subjectCode}
-                      className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-ink">
-                          {target.subjectCode} · {target.subjectName}
-                        </span>
-                        <span className="font-semibold text-accent tabular-nums">
-                          {target.loggedMinutesThisWeek} /{" "}
-                          {target.weeklyTargetMinutes}m ({pct}%)
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
-                        <div
-                          className="h-full rounded-full bg-accent"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-end gap-2 pt-1">
-                        <label className="grid gap-1 text-[11px] text-ink-muted">
-                          Weekly min
-                          <input
-                            type="number"
-                            min={30}
-                            max={2500}
-                            value={draft.weeklyTargetMinutes}
-                            onChange={(e) =>
-                              setTargetEdits((prev) => ({
-                                ...prev,
-                                [target.subjectCode]: {
-                                  ...draft,
-                                  weeklyTargetMinutes: e.target.value,
-                                },
-                              }))
-                            }
-                            className="w-24 rounded-lg border border-[var(--border-subtle)] bg-surface px-2 py-1 text-xs text-ink"
-                          />
-                        </label>
-                        <label className="grid gap-1 text-[11px] text-ink-muted">
-                          Target mastery %
-                          <input
-                            type="number"
-                            min={50}
-                            max={100}
-                            value={draft.targetMasteryPct}
-                            onChange={(e) =>
-                              setTargetEdits((prev) => ({
-                                ...prev,
-                                [target.subjectCode]: {
-                                  ...draft,
-                                  targetMasteryPct: e.target.value,
-                                },
-                              }))
-                            }
-                            className="w-24 rounded-lg border border-[var(--border-subtle)] bg-surface px-2 py-1 text-xs text-ink"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            saveTarget.mutate({
-                              subjectCode: target.subjectCode,
-                              weeklyTargetMinutes:
-                                Number(draft.weeklyTargetMinutes) || 180,
-                              targetMasteryPct:
-                                Number(draft.targetMasteryPct) || 80,
-                            })
-                          }
-                          className="rounded-lg bg-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+            <section
+              aria-labelledby="study-planner-report-title"
+              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
+            >
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
+                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
+                  03
+                </span>
+                <h2
+                  id="study-planner-report-title"
+                  className="font-display text-base font-bold text-ink"
+                >
+                  Diagnostic Report
+                </h2>
+                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Results
+                </span>
               </div>
+              {attempt?.status === "submitted" ? (
+                <div className="space-y-4 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="rounded-full bg-accent/10 px-3 py-1 text-[10px] font-bold text-accent">
+                      Auto-weighted plan
+                    </span>
+                    <span className="text-xs font-bold text-ink">
+                      Diagnostic score: {attempt.scorePercentage ?? 0}% avg
+                    </span>
+                  </div>
+                  <h3 className="text-xs font-bold text-ink">
+                    Topic Priority &amp; Mastery Breakdown
+                  </h3>
+                  <div className="space-y-4">
+                    {reportTopics.map((topic) => {
+                      const priority = getTopicPriority(topic.accuracyPct);
+                      const color =
+                        priority === "High"
+                          ? "#EF4444"
+                          : priority === "Medium"
+                            ? "#F59E0B"
+                            : "#15998C";
+                      return (
+                        <div
+                          key={topic.subjectCode}
+                          className="grid grid-cols-[52px_1fr_auto] items-center gap-2 text-[11px]"
+                        >
+                          <span className="font-semibold text-ink">
+                            {topic.subjectCode}
+                          </span>
+                          <div
+                            role="meter"
+                            aria-label={`${topic.subjectName} diagnostic accuracy`}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={topic.accuracyPct}
+                            className="h-2.5 overflow-hidden rounded-full bg-surface-soft"
+                          >
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${topic.accuracyPct}%`,
+                                backgroundColor: color,
+                              }}
+                            />
+                          </div>
+                          <span
+                            className="min-w-24 text-right font-bold"
+                            style={{ color }}
+                          >
+                            {topic.accuracyPct}% · {priority}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {reportTopics[0] && (
+                    <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-[11px] text-ink-secondary">
+                      Priority assigned to {reportTopics[0].subjectCode}:{" "}
+                      {reportTopics[0].total - reportTopics[0].correct} missed
+                      items across {topicLessonCounts.get(
+                        selectedTopics.find(
+                          (topic) => topic.code === reportTopics[0].subjectCode,
+                        )?.id ?? "",
+                      ) ?? reportTopics[0].total}{" "}
+                      lessons.
+                    </p>
+                  )}
+                  {generatePlan.isError && (
+                    <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+                      {getErrorMessage(
+                        generatePlan.error,
+                        "Unable to generate your adaptive plan.",
+                      )}
+                    </p>
+                  )}
+                  {generatePlan.isPending && (
+                    <p role="status" className="text-xs text-ink-secondary">
+                      Generating your adaptive schedule from these results...
+                    </p>
+                  )}
+                  <p className="rounded-xl bg-canvas p-3 text-xs text-ink-secondary">
+                    Your schedule updates automatically after each diagnostic.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex min-h-56 flex-col items-center justify-center p-6 text-center">
+                  <p className="font-semibold text-ink">
+                    Your topic priorities will appear here.
+                  </p>
+                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-ink-secondary">
+                    Complete the diagnostic to see accuracy and identify which
+                    Topics need attention first.
+                  </p>
+                </div>
+              )}
             </section>
-          </>
+
+            <section
+              aria-labelledby="study-planner-schedule-title"
+              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
+            >
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
+                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
+                  04
+                </span>
+                <h2
+                  id="study-planner-schedule-title"
+                  className="font-display text-base font-bold text-ink"
+                >
+                  Adaptive Schedule
+                </h2>
+                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Calendar
+                </span>
+              </div>
+              {scheduleIsReady ? (
+                <div className="space-y-4 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-[10px]">
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 font-semibold text-ink">
+                        {averageLessonsPerDay || "—"} lessons/day
+                      </span>
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                        ● Adaptive: On
+                      </span>
+                      <span className="rounded-full bg-surface-soft px-2.5 py-1 font-semibold text-ink-secondary">
+                        {method.name}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-ink-secondary">
+                      Target:{" "}
+                      {targetExamDate ? formatDate(targetExamDate) : "Set date in profile"}
+                    </span>
+                  </div>
+                  {planner.schedule.length > 0 ? (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {planner.schedule.map((item) => {
+                        const topic = reportTopics.find(
+                          (result) => result.subjectCode === item.subjectCode,
+                        );
+                        const activityLabel =
+                          item.itemType === "practice"
+                            ? "Practice problems"
+                            : item.itemType === "flashcards"
+                              ? "Flashcards"
+                              : item.itemType === "mock_exam"
+                                ? "Mock exam"
+                                : "Lesson";
+                        const color =
+                          topic && topic.accuracyPct < 60
+                            ? "border-l-red-500 bg-red-500/10"
+                            : topic && topic.accuracyPct < 80
+                              ? "border-l-amber-500 bg-amber-500/10"
+                              : "border-l-teal-600 bg-teal-600/10";
+                        return (
+                          <article
+                            key={item.id}
+                            className={`rounded-xl border border-[var(--border-subtle)] border-l-4 p-3 ${color}`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-bold text-ink-secondary">
+                                {formatDate(item.scheduledDate)}
+                              </span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">
+                                  {activityLabel}
+                                </span>
+                                <span className="text-[10px] font-bold text-ink">
+                                  {item.subjectCode}
+                                </span>
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs font-semibold text-ink">
+                              {item.title.replace(/^Study Lesson: /, "")}
+                            </p>
+                            <p className="mt-1 text-[10px] text-ink-secondary">
+                              {item.targetMinutes} min · {method.name}
+                            </p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary">
+                      No incomplete, accessible lessons are scheduled. Update
+                      the plan after adding lessons or recording new results.
+                    </p>
+                  )}
+                  <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-[11px] text-ink-secondary">
+                    The adaptive schedule updates daily at 12:05 AM Manila time,
+                    and whenever your exam date or diagnostic results change.
+                  </p>
+                  {generatePlan.isError && (
+                    <p role="alert" className="text-xs text-red-700">
+                      {getErrorMessage(
+                        generatePlan.error,
+                        "Unable to refresh your schedule.",
+                      )}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex min-h-56 flex-col items-center justify-center p-6 text-center">
+                  <p className="font-semibold text-ink">
+                    Your schedule will be built from your report.
+                  </p>
+                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-ink-secondary">
+                    The planner spreads remaining lessons across the days before
+                    your exam, giving weaker Topics earlier priority.
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </div>
     </WorkspaceShell>

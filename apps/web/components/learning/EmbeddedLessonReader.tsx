@@ -1153,7 +1153,7 @@ export function EmbeddedLessonReader({
             >
               <summary
                 aria-controls="lesson-table-of-contents"
-                className="flex cursor-pointer list-none items-center gap-2 rounded-xl border bg-white px-3 py-2 text-xs font-semibold text-ink-secondary"
+                className="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs font-semibold text-ink-secondary"
               >
                 Table of contents
                 <span
@@ -1164,7 +1164,7 @@ export function EmbeddedLessonReader({
               <nav
                 id="lesson-table-of-contents"
                 aria-label="Lesson table of contents"
-                className="absolute left-0 top-full z-40 mt-2 max-h-80 w-72 max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-white p-3 shadow-xl"
+                className="absolute left-0 top-full z-40 mt-2 max-h-80 w-72 max-w-[calc(100vw-2rem)] space-y-1 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-surface p-3 shadow-xl"
               >
                 <button
                   type="button"
@@ -1220,7 +1220,7 @@ export function EmbeddedLessonReader({
           >
             <summary
               aria-controls="lesson-notes-and-marks"
-              className="flex cursor-pointer list-none items-center gap-2 rounded-xl border bg-white px-3 py-2 text-xs font-semibold text-ink-secondary"
+              className="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-xs font-semibold text-ink-secondary"
             >
               Notes &amp; marks
               <span
@@ -1252,7 +1252,7 @@ export function EmbeddedLessonReader({
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="Markdown note..."
                 aria-label="Markdown note"
-                className="mt-3 min-h-28 w-full rounded-xl border border-[var(--border-subtle)] p-2 text-xs"
+                className="mt-3 min-h-28 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas p-2 text-xs text-ink placeholder:text-ink-muted"
               />
               <button
                 type="button"
@@ -1269,7 +1269,7 @@ export function EmbeddedLessonReader({
                   {annotations.map((annotation) => (
                     <div
                       key={annotation.id || `annotation-${annotations.indexOf(annotation)}`}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-white p-2 text-xs"
+                      className="rounded-lg border border-[var(--border-subtle)] bg-surface p-2 text-xs"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-semibold capitalize">
@@ -1314,7 +1314,7 @@ export function EmbeddedLessonReader({
       </div>
       <div className="min-w-0">
         {protectStudyContent && (
-          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+          <p className="rounded-lg border border-[var(--border-subtle)] bg-surface-soft px-3 py-2 text-xs font-semibold text-ink-secondary">
             Study material copying is disabled.
           </p>
         )}
@@ -1326,7 +1326,7 @@ export function EmbeddedLessonReader({
           onContextMenu={preventLessonContextMenu}
           onDragStart={preventLessonCopy}
           onKeyDown={preventLessonKeyboardCopy}
-          className="rounded-2xl border border-[var(--border-subtle)] bg-white p-4 sm:p-5"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 sm:p-5"
         >
           {visibleBlocks.map((block, index) => (
             <Fragment
@@ -1353,7 +1353,7 @@ export function EmbeddedLessonReader({
             left: selectionAnchor.left,
             zIndex: 50,
           }}
-          className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-lg"
+          className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-surface p-1.5 shadow-lg"
         >
           <span className="max-w-36 truncate px-2 text-xs text-ink-muted">
             {selectionAnchor.selectedText}
@@ -1362,7 +1362,7 @@ export function EmbeddedLessonReader({
             type="button"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => void saveAnnotation("highlight", selectionAnchor)}
-            className="rounded-lg bg-yellow-200 px-2.5 py-2 text-xs font-semibold text-ink"
+            className="rounded-lg bg-yellow-200 px-2.5 py-2 text-xs font-semibold text-slate-950"
           >
             Highlight
           </button>

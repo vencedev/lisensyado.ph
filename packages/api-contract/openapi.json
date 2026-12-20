@@ -1815,6 +1815,86 @@
         ]
       }
     },
+    "/planner/programs/{programId}/setup": {
+      "post": {
+        "operationId": "PlannerController_completeSetup",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateAdaptivePlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyPlannerDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/planner/programs/{programId}/today": {
+      "get": {
+        "operationId": "PlannerController_getTodayRecommendations",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayRecommendationsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "planner"
+        ]
+      }
+    },
     "/planner/programs/{programId}/items": {
       "post": {
         "operationId": "PlannerController_createPlanItem",
@@ -1965,6 +2045,313 @@
         ],
         "tags": [
           "planner"
+        ]
+      }
+    },
+    "/progress/analytics/overview": {
+      "get": {
+        "operationId": "AnalyticsController_getOverview",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/analytics/subjects": {
+      "get": {
+        "operationId": "AnalyticsController_getSubjects",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubjectAnalyticsDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/analytics/trends": {
+      "get": {
+        "operationId": "AnalyticsController_getTrends",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AnalyticsTrendPointDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/readiness": {
+      "get": {
+        "operationId": "AnalyticsController_getReadiness",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessEstimateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/recommendations": {
+      "get": {
+        "operationId": "AnalyticsController_getRecommendations",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/recommendations/{id}/dismiss": {
+      "post": {
+        "operationId": "AnalyticsController_dismissRecommendation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/recommendations/{id}/complete": {
+      "post": {
+        "operationId": "AnalyticsController_completeRecommendation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/progress/recommendations/{id}/feedback": {
+      "post": {
+        "operationId": "AnalyticsController_submitFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationFeedbackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
         ]
       }
     },
@@ -3091,6 +3478,591 @@
         ]
       }
     },
+    "/learning/time-sessions/start": {
+      "post": {
+        "operationId": "TimeSessionController_start",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTimeSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/active": {
+      "get": {
+        "operationId": "TimeSessionController_getActive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/{sessionId}/heartbeat": {
+      "post": {
+        "operationId": "TimeSessionController_heartbeat",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeSessionEventInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/{sessionId}/pause": {
+      "post": {
+        "operationId": "TimeSessionController_pause",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeSessionEventInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/{sessionId}/resume": {
+      "post": {
+        "operationId": "TimeSessionController_resume",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeSessionEventInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/{sessionId}/stop": {
+      "post": {
+        "operationId": "TimeSessionController_stop",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeSessionEventInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/summary": {
+      "get": {
+        "operationId": "TimeSessionController_getSummary",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/time-sessions/history": {
+      "get": {
+        "operationId": "TimeSessionController_getHistory",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSessionHistoryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/availability": {
+      "get": {
+        "operationId": "PracticeAttemptController_getAvailability",
+        "parameters": [
+          {
+            "name": "sourceType",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "topic",
+                "lesson",
+                "diagnostic"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAvailabilityDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/diagnostics": {
+      "post": {
+        "operationId": "PracticeAttemptController_startDiagnostic",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartDiagnosticAttemptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAttemptDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/diagnostics/latest": {
+      "get": {
+        "operationId": "PracticeAttemptController_getLatestDiagnostic",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "nullable": true,
+                  "type": "object",
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PracticeAttemptDto"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/attempts": {
+      "post": {
+        "operationId": "PracticeAttemptController_startAttempt",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPracticeAttemptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAttemptDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/attempts/{attemptId}": {
+      "get": {
+        "operationId": "PracticeAttemptController_getAttempt",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAttemptDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/attempts/{attemptId}/submit": {
+      "post": {
+        "operationId": "PracticeAttemptController_submitAttempt",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitPracticeAttemptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeAttemptDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
     "/content/programs/{programId}/authoring": {
       "get": {
         "operationId": "ContentController_getProgramAuthoring",
@@ -4138,6 +5110,41 @@
         ]
       }
     },
+    "/exams/programs/{programId}/readiness-status": {
+      "get": {
+        "operationId": "ExaminationsController_getReadinessStatus",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "exams"
+        ]
+      }
+    },
     "/exams/{examId}/attempts": {
       "post": {
         "operationId": "ExaminationsController_startAttempt",
@@ -4266,6 +5273,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExamAttemptDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "exams"
+        ]
+      }
+    },
+    "/exams/attempts/{attemptId}/diagnostic": {
+      "get": {
+        "operationId": "ExaminationsController_getAttemptDiagnostic",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamDiagnosticDto"
                 }
               }
             }
@@ -5581,7 +6623,8 @@
             "enum": [
               "other",
               "mock_board",
-              "evaluation"
+              "evaluation",
+              "readiness_check"
             ]
           },
           "isPublished": {
@@ -5640,7 +6683,8 @@
             "enum": [
               "other",
               "mock_board",
-              "evaluation"
+              "evaluation",
+              "readiness_check"
             ]
           }
         },
@@ -5668,7 +6712,8 @@
             "enum": [
               "other",
               "mock_board",
-              "evaluation"
+              "evaluation",
+              "readiness_check"
             ],
             "default": "mock_board"
           },
@@ -6261,6 +7306,23 @@
             "items": {
               "type": "string"
             }
+          },
+          "setupCompleted": {
+            "type": "boolean",
+            "default": false
+          },
+          "setupCompletedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "savedDailyMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "overdueCount": {
+            "type": "number",
+            "default": 0
           }
         },
         "required": [
@@ -6278,7 +7340,11 @@
           "subjectTargets",
           "schedule",
           "recentSessions",
-          "recommendations"
+          "recommendations",
+          "setupCompleted",
+          "setupCompletedAt",
+          "savedDailyMinutes",
+          "overdueCount"
         ]
       },
       "UpdateSubjectTargetDto": {
@@ -6314,6 +7380,94 @@
             "default": 90
           }
         }
+      },
+      "TodayRecommendationItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "planner_setup",
+              "planner_diagnostic",
+              "overdue_task",
+              "today_task"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "href": {
+            "type": "string"
+          },
+          "ctaLabel": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "scheduledDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "isOverdue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "href",
+          "ctaLabel",
+          "subjectCode",
+          "scheduledDate",
+          "isOverdue"
+        ]
+      },
+      "TodayRecommendationsDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "all_done",
+              "empty"
+            ]
+          },
+          "todayDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "plannerSetupCompleted": {
+            "type": "boolean"
+          },
+          "plannerDiagnosticCompleted": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodayRecommendationItemDto"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "todayDate",
+          "plannerSetupCompleted",
+          "plannerDiagnosticCompleted",
+          "items"
+        ]
       },
       "CreateStudyPlanItemDto": {
         "type": "object",
@@ -6384,6 +7538,454 @@
           "subjectCode",
           "activityType",
           "durationMinutes"
+        ]
+      },
+      "EngagementMetricsDto": {
+        "type": "object",
+        "properties": {
+          "activeMinutesToday": {
+            "type": "number"
+          },
+          "activeMinutes7d": {
+            "type": "number"
+          },
+          "sessions7d": {
+            "type": "number"
+          },
+          "activeDays7d": {
+            "type": "number"
+          },
+          "averageSessionMinutes": {
+            "type": "number"
+          },
+          "streakCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeMinutesToday",
+          "activeMinutes7d",
+          "sessions7d",
+          "activeDays7d",
+          "averageSessionMinutes",
+          "streakCount"
+        ]
+      },
+      "CoverageMetricsDto": {
+        "type": "object",
+        "properties": {
+          "lessonsCompleted": {
+            "type": "number"
+          },
+          "lessonsTotal": {
+            "type": "number"
+          },
+          "lessonsCoveragePct": {
+            "type": "number"
+          },
+          "flashcardsReviewed": {
+            "type": "number"
+          },
+          "flashcardsTotal": {
+            "type": "number"
+          },
+          "flashcardsCoveragePct": {
+            "type": "number"
+          },
+          "topicsStarted": {
+            "type": "number"
+          },
+          "topicsTotal": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lessonsCompleted",
+          "lessonsTotal",
+          "lessonsCoveragePct",
+          "flashcardsReviewed",
+          "flashcardsTotal",
+          "flashcardsCoveragePct",
+          "topicsStarted",
+          "topicsTotal"
+        ]
+      },
+      "MasteryMetricsDto": {
+        "type": "object",
+        "properties": {
+          "practiceAttemptsCount": {
+            "type": "number"
+          },
+          "practiceAveragePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "examsCompleted": {
+            "type": "number"
+          },
+          "averageExamPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "latestExamPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "examTrendDeltaPct": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "practiceAttemptsCount",
+          "practiceAveragePct",
+          "examsCompleted",
+          "averageExamPct",
+          "latestExamPct",
+          "examTrendDeltaPct"
+        ]
+      },
+      "ReadinessEstimateDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "readinessScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "confidenceLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "confidenceExplanation": {
+            "type": "string"
+          },
+          "algorithmVersion": {
+            "type": "string"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "engagement": {
+            "$ref": "#/components/schemas/EngagementMetricsDto"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/CoverageMetricsDto"
+          },
+          "mastery": {
+            "$ref": "#/components/schemas/MasteryMetricsDto"
+          }
+        },
+        "required": [
+          "programId",
+          "readinessScore",
+          "confidenceLevel",
+          "confidenceExplanation",
+          "algorithmVersion",
+          "disclaimer",
+          "engagement",
+          "coverage",
+          "mastery"
+        ]
+      },
+      "SubjectEngagementDto": {
+        "type": "object",
+        "properties": {
+          "activeMinutes7d": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeMinutes7d"
+        ]
+      },
+      "SubjectCoverageDto": {
+        "type": "object",
+        "properties": {
+          "lessonsCompleted": {
+            "type": "number"
+          },
+          "lessonsTotal": {
+            "type": "number"
+          },
+          "flashcardsReviewed": {
+            "type": "number"
+          },
+          "flashcardsTotal": {
+            "type": "number"
+          },
+          "coveragePct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lessonsCompleted",
+          "lessonsTotal",
+          "flashcardsReviewed",
+          "flashcardsTotal",
+          "coveragePct"
+        ]
+      },
+      "SubjectMasteryDto": {
+        "type": "object",
+        "properties": {
+          "practiceAttemptsCount": {
+            "type": "number"
+          },
+          "practiceAveragePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "masteryPct": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "practiceAttemptsCount",
+          "practiceAveragePct",
+          "masteryPct"
+        ]
+      },
+      "SubjectAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "engagement": {
+            "$ref": "#/components/schemas/SubjectEngagementDto"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/SubjectCoverageDto"
+          },
+          "mastery": {
+            "$ref": "#/components/schemas/SubjectMasteryDto"
+          },
+          "needsAttention": {
+            "type": "boolean"
+          },
+          "attentionReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "subjectId",
+          "subjectCode",
+          "subjectName",
+          "engagement",
+          "coverage",
+          "mastery",
+          "needsAttention",
+          "attentionReason"
+        ]
+      },
+      "RecommendationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recommendationType": {
+            "type": "string",
+            "enum": [
+              "lesson",
+              "flashcards",
+              "practice",
+              "diagnostic",
+              "mixed_exam"
+            ]
+          },
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "DIAGNOSTIC_GAP",
+              "LOW_RECENT_ACCURACY",
+              "TOPIC_NOT_REVIEWED",
+              "LOW_TOPIC_COVERAGE",
+              "DECLINING_EXAM_PERFORMANCE",
+              "INCONSISTENT_STUDY",
+              "READY_FOR_MIXED_PRACTICE"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "evidenceSnapshot": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "dismissed",
+              "completed",
+              "expired"
+            ]
+          },
+          "feedback": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "useful",
+              "not_useful"
+            ]
+          },
+          "algorithmVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "programId",
+          "recommendationType",
+          "reasonCode",
+          "title",
+          "description",
+          "targetType",
+          "targetId",
+          "priority",
+          "evidenceSnapshot",
+          "status",
+          "feedback",
+          "algorithmVersion",
+          "createdAt",
+          "expiresAt"
+        ]
+      },
+      "AnalyticsOverviewDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "programName": {
+            "type": "string"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/ReadinessEstimateDto"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectAnalyticsDto"
+            }
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationDto"
+            }
+          }
+        },
+        "required": [
+          "programId",
+          "programCode",
+          "programName",
+          "readiness",
+          "subjects",
+          "recommendations"
+        ]
+      },
+      "AnalyticsTrendPointDto": {
+        "type": "object",
+        "properties": {
+          "snapshotDate": {
+            "type": "string",
+            "example": "2026-12-19"
+          },
+          "readinessScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "confidenceLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "activeMinutes7d": {
+            "type": "number"
+          },
+          "lessonsCompleted": {
+            "type": "number"
+          },
+          "algorithmVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshotDate",
+          "readinessScore",
+          "confidenceLevel",
+          "activeMinutes7d",
+          "lessonsCompleted",
+          "algorithmVersion"
+        ]
+      },
+      "RecommendationFeedbackDto": {
+        "type": "object",
+        "properties": {
+          "feedback": {
+            "type": "string",
+            "enum": [
+              "useful",
+              "not_useful"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "feedback"
         ]
       },
       "SubjectDto": {
@@ -7540,6 +9142,603 @@
           "checkedInToday"
         ]
       },
+      "StartTimeSessionDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "lesson",
+              "practice",
+              "flashcards",
+              "review",
+              "other"
+            ],
+            "default": "lesson"
+          },
+          "activityId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "activityType"
+        ]
+      },
+      "TimeSessionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "lesson",
+              "practice",
+              "flashcards",
+              "review",
+              "other"
+            ]
+          },
+          "activityId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "expired",
+              "abandoned"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastHeartbeatAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pausedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "activeSeconds": {
+            "type": "number"
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "heartbeatTimeoutSeconds": {
+            "type": "number"
+          },
+          "recommendedHeartbeatSeconds": {
+            "type": "number"
+          },
+          "deduplicated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "programId",
+          "subjectId",
+          "lessonId",
+          "activityType",
+          "activityId",
+          "status",
+          "startedAt",
+          "lastHeartbeatAt",
+          "pausedAt",
+          "endedAt",
+          "activeSeconds",
+          "serverTime",
+          "heartbeatTimeoutSeconds",
+          "recommendedHeartbeatSeconds"
+        ]
+      },
+      "TimeSessionEventInputDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "DailyStudyMinutesDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-19"
+          },
+          "activeSeconds": {
+            "type": "number"
+          },
+          "activeMinutes": {
+            "type": "number"
+          },
+          "sessionCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "activeSeconds",
+          "activeMinutes",
+          "sessionCount"
+        ]
+      },
+      "SubjectStudyTimeDto": {
+        "type": "object",
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "subjectName": {
+            "type": "string"
+          },
+          "activeSeconds": {
+            "type": "number"
+          },
+          "activeMinutes": {
+            "type": "number"
+          },
+          "sessionCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "subjectId",
+          "subjectCode",
+          "subjectName",
+          "activeSeconds",
+          "activeMinutes",
+          "sessionCount"
+        ]
+      },
+      "ActivityStudyTimeDto": {
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": "string",
+            "enum": [
+              "lesson",
+              "practice",
+              "flashcards",
+              "review",
+              "other"
+            ]
+          },
+          "activeSeconds": {
+            "type": "number"
+          },
+          "activeMinutes": {
+            "type": "number"
+          },
+          "sessionCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activityType",
+          "activeSeconds",
+          "activeMinutes",
+          "sessionCount"
+        ]
+      },
+      "TimeSessionSummaryDto": {
+        "type": "object",
+        "properties": {
+          "fromDate": {
+            "type": "string"
+          },
+          "toDate": {
+            "type": "string"
+          },
+          "todayActiveSeconds": {
+            "type": "number"
+          },
+          "todayActiveMinutes": {
+            "type": "number"
+          },
+          "weekActiveSeconds": {
+            "type": "number"
+          },
+          "weekActiveMinutes": {
+            "type": "number"
+          },
+          "totalActiveSeconds": {
+            "type": "number"
+          },
+          "totalActiveMinutes": {
+            "type": "number"
+          },
+          "totalSessions": {
+            "type": "number"
+          },
+          "averageSessionMinutes": {
+            "type": "number"
+          },
+          "activeDaysCount": {
+            "type": "number"
+          },
+          "byDay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyStudyMinutesDto"
+            }
+          },
+          "bySubject": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectStudyTimeDto"
+            }
+          },
+          "byActivityType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityStudyTimeDto"
+            }
+          }
+        },
+        "required": [
+          "fromDate",
+          "toDate",
+          "todayActiveSeconds",
+          "todayActiveMinutes",
+          "weekActiveSeconds",
+          "weekActiveMinutes",
+          "totalActiveSeconds",
+          "totalActiveMinutes",
+          "totalSessions",
+          "averageSessionMinutes",
+          "activeDaysCount",
+          "byDay",
+          "bySubject",
+          "byActivityType"
+        ]
+      },
+      "TimeSessionHistoryDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimeSessionDto"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total",
+          "hasMore"
+        ]
+      },
+      "PracticeAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "lesson",
+              "diagnostic"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceTitle": {
+            "type": "string"
+          },
+          "availableCount": {
+            "type": "number"
+          },
+          "maxSelectableCount": {
+            "type": "number"
+          },
+          "defaultCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sourceType",
+          "sourceId",
+          "sourceTitle",
+          "availableCount",
+          "maxSelectableCount",
+          "defaultCount"
+        ]
+      },
+      "StartDiagnosticAttemptDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topicIds": {
+            "minItems": 3,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "programId",
+          "topicIds"
+        ]
+      },
+      "PracticeAttemptQuestionDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mcq",
+              "numerical"
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "diagramSvg": {
+            "type": "string",
+            "nullable": true
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selectedAnswer": {
+            "type": "string",
+            "nullable": true
+          },
+          "isCorrect": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "correctAnswer": {
+            "type": "string",
+            "nullable": true
+          },
+          "explanation": {
+            "type": "string",
+            "nullable": true
+          },
+          "detailedSolution": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DetailedSolutionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "questionId",
+          "subjectCode",
+          "type",
+          "prompt",
+          "diagramSvg",
+          "choices"
+        ]
+      },
+      "PracticeAttemptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "lesson",
+              "diagnostic"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceTitle": {
+            "type": "string"
+          },
+          "requestedQuestionCount": {
+            "type": "number"
+          },
+          "questionCount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "submitted",
+              "abandoned"
+            ]
+          },
+          "correctCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "scorePercentage": {
+            "type": "number",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PracticeAttemptQuestionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "programId",
+          "sourceType",
+          "sourceId",
+          "sourceTitle",
+          "requestedQuestionCount",
+          "questionCount",
+          "status",
+          "correctCount",
+          "scorePercentage",
+          "startedAt",
+          "submittedAt",
+          "questions"
+        ]
+      },
+      "StartPracticeAttemptDto": {
+        "type": "object",
+        "properties": {
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "lesson",
+              "diagnostic"
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "questionCount": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "sourceType",
+          "sourceId",
+          "questionCount"
+        ]
+      },
+      "PracticeAttemptAnswerInputDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ]
+      },
+      "SubmitPracticeAttemptDto": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PracticeAttemptAnswerInputDto"
+            }
+          }
+        },
+        "required": [
+          "answers"
+        ]
+      },
       "AuthoringSubjectDto": {
         "type": "object",
         "properties": {
@@ -8325,6 +10524,15 @@
           "durationMinutes": {
             "type": "number"
           },
+          "examType": {
+            "type": "string",
+            "enum": [
+              "other",
+              "mock_board",
+              "evaluation",
+              "readiness_check"
+            ]
+          },
           "isFreePreview": {
             "type": "boolean"
           }
@@ -8334,6 +10542,7 @@
           "title",
           "description",
           "durationMinutes",
+          "examType",
           "isFreePreview"
         ]
       },
@@ -8406,6 +10615,77 @@
         "required": [
           "exams",
           "recentAttempts"
+        ]
+      },
+      "ReadinessStatusDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "locked",
+              "unavailable"
+            ]
+          },
+          "availabilityReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "exam": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExamSummaryDto"
+              }
+            ]
+          },
+          "latestSubmittedAttemptId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "latestSubmittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "latestScore": {
+            "type": "number",
+            "nullable": true
+          },
+          "latestTotalItems": {
+            "type": "number",
+            "nullable": true
+          },
+          "latestAccuracyPct": {
+            "type": "number",
+            "nullable": true
+          },
+          "submittedAttemptCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "programId",
+          "completed",
+          "availability",
+          "availabilityReason",
+          "exam",
+          "latestSubmittedAttemptId",
+          "latestSubmittedAt",
+          "latestScore",
+          "latestTotalItems",
+          "latestAccuracyPct",
+          "submittedAttemptCount"
         ]
       },
       "SubjectScoreDto": {
@@ -8572,6 +10852,142 @@
         "required": [
           "questionId",
           "answer"
+        ]
+      },
+      "DiagnosticSubjectResultDto": {
+        "type": "object",
+        "properties": {
+          "subjectCode": {
+            "type": "string"
+          },
+          "correct": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "accuracyPct": {
+            "type": "number"
+          },
+          "band": {
+            "type": "string",
+            "enum": [
+              "not_enough_data",
+              "needs_review",
+              "developing",
+              "strong"
+            ]
+          }
+        },
+        "required": [
+          "subjectCode",
+          "correct",
+          "total",
+          "accuracyPct",
+          "band"
+        ]
+      },
+      "DiagnosticPreviousAttemptDto": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "accuracyPct": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "attemptId",
+          "score",
+          "totalItems",
+          "accuracyPct",
+          "submittedAt"
+        ]
+      },
+      "ExamDiagnosticDto": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "examId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "examTitle": {
+            "type": "string"
+          },
+          "examType": {
+            "type": "string",
+            "enum": [
+              "other",
+              "mock_board",
+              "evaluation",
+              "readiness_check"
+            ]
+          },
+          "scoringVersion": {
+            "type": "string"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "accuracyPct": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticSubjectResultDto"
+            }
+          },
+          "previousAttempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticPreviousAttemptDto"
+            }
+          }
+        },
+        "required": [
+          "attemptId",
+          "examId",
+          "examTitle",
+          "examType",
+          "scoringVersion",
+          "disclaimer",
+          "score",
+          "totalItems",
+          "accuracyPct",
+          "submittedAt",
+          "subjects",
+          "previousAttempts"
         ]
       }
     }

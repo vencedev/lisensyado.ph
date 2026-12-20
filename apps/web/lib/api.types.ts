@@ -750,6 +750,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/planner/programs/{programId}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PlannerController_completeSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/planner/programs/{programId}/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PlannerController_getTodayRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/planner/programs/{programId}/items": {
         parameters: {
             query?: never;
@@ -808,6 +840,134 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["PlannerController_logStudySession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnalyticsController_getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/analytics/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnalyticsController_getSubjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/analytics/trends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnalyticsController_getTrends"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnalyticsController_getReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AnalyticsController_getRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/recommendations/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AnalyticsController_dismissRecommendation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/recommendations/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AnalyticsController_completeRecommendation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/recommendations/{id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AnalyticsController_submitFeedback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1262,6 +1422,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/time-sessions/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TimeSessionController_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TimeSessionController_getActive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/{sessionId}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TimeSessionController_heartbeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/{sessionId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TimeSessionController_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/{sessionId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TimeSessionController_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/{sessionId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TimeSessionController_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TimeSessionController_getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/time-sessions/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TimeSessionController_getHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PracticeAttemptController_getAvailability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PracticeAttemptController_startDiagnostic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/diagnostics/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PracticeAttemptController_getLatestDiagnostic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PracticeAttemptController_startAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PracticeAttemptController_getAttempt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/attempts/{attemptId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PracticeAttemptController_submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/content/programs/{programId}/authoring": {
         parameters: {
             query?: never;
@@ -1662,6 +2046,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exams/programs/{programId}/readiness-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExaminationsController_getReadinessStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/exams/{examId}/attempts": {
         parameters: {
             query?: never;
@@ -1720,6 +2120,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ExaminationsController_submitAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/exams/attempts/{attemptId}/diagnostic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExaminationsController_getAttemptDiagnostic"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2060,7 +2476,7 @@ export interface components {
             id: string;
             title: string;
             /** @enum {string} */
-            examType: "other" | "mock_board" | "evaluation";
+            examType: "other" | "mock_board" | "evaluation" | "readiness_check";
             isPublished: boolean;
         };
         AdminLeaderboardManagementDto: {
@@ -2076,7 +2492,7 @@ export interface components {
         };
         UpdateExamTypeDto: {
             /** @enum {string} */
-            examType: "other" | "mock_board" | "evaluation";
+            examType: "other" | "mock_board" | "evaluation" | "readiness_check";
         };
         CreateAdminExamDto: {
             title: string;
@@ -2086,7 +2502,7 @@ export interface components {
              * @default mock_board
              * @enum {string}
              */
-            examType: "other" | "mock_board" | "evaluation";
+            examType: "other" | "mock_board" | "evaluation" | "readiness_check";
             /** @default false */
             isFreePreview: boolean;
             /** @default true */
@@ -2231,6 +2647,13 @@ export interface components {
             schedule: components["schemas"]["StudyPlanItemDto"][];
             recentSessions: components["schemas"]["StudySessionDto"][];
             recommendations: string[];
+            /** @default false */
+            setupCompleted: boolean;
+            /** Format: date-time */
+            setupCompletedAt: string | null;
+            savedDailyMinutes: number | null;
+            /** @default 0 */
+            overdueCount: number;
         };
         UpdateSubjectTargetDto: {
             subjectCode: string;
@@ -2240,6 +2663,28 @@ export interface components {
         GenerateAdaptivePlanDto: {
             /** @default 90 */
             dailyMinutes: number;
+        };
+        TodayRecommendationItemDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "planner_setup" | "planner_diagnostic" | "overdue_task" | "today_task";
+            title: string;
+            subtitle: string;
+            href: string;
+            ctaLabel: string;
+            subjectCode: string | null;
+            /** Format: date */
+            scheduledDate: string | null;
+            isOverdue: boolean;
+        };
+        TodayRecommendationsDto: {
+            /** @enum {string} */
+            status: "ok" | "all_done" | "empty";
+            /** Format: date */
+            todayDate: string;
+            plannerSetupCompleted: boolean;
+            plannerDiagnosticCompleted: boolean;
+            items: components["schemas"]["TodayRecommendationItemDto"][];
         };
         CreateStudyPlanItemDto: {
             subjectCode: string;
@@ -2261,6 +2706,120 @@ export interface components {
             notes?: string;
             /** Format: date-time */
             startedAt?: string;
+        };
+        EngagementMetricsDto: {
+            activeMinutesToday: number;
+            activeMinutes7d: number;
+            sessions7d: number;
+            activeDays7d: number;
+            averageSessionMinutes: number;
+            streakCount: number;
+        };
+        CoverageMetricsDto: {
+            lessonsCompleted: number;
+            lessonsTotal: number;
+            lessonsCoveragePct: number;
+            flashcardsReviewed: number;
+            flashcardsTotal: number;
+            flashcardsCoveragePct: number;
+            topicsStarted: number;
+            topicsTotal: number;
+        };
+        MasteryMetricsDto: {
+            practiceAttemptsCount: number;
+            practiceAveragePct: number | null;
+            examsCompleted: number;
+            averageExamPct: number | null;
+            latestExamPct: number | null;
+            examTrendDeltaPct: number | null;
+        };
+        ReadinessEstimateDto: {
+            /** Format: uuid */
+            programId: string;
+            readinessScore: number | null;
+            /** @enum {string} */
+            confidenceLevel: "low" | "medium" | "high";
+            confidenceExplanation: string;
+            algorithmVersion: string;
+            disclaimer: string;
+            engagement: components["schemas"]["EngagementMetricsDto"];
+            coverage: components["schemas"]["CoverageMetricsDto"];
+            mastery: components["schemas"]["MasteryMetricsDto"];
+        };
+        SubjectEngagementDto: {
+            activeMinutes7d: number;
+        };
+        SubjectCoverageDto: {
+            lessonsCompleted: number;
+            lessonsTotal: number;
+            flashcardsReviewed: number;
+            flashcardsTotal: number;
+            coveragePct: number;
+        };
+        SubjectMasteryDto: {
+            practiceAttemptsCount: number;
+            practiceAveragePct: number | null;
+            masteryPct: number | null;
+        };
+        SubjectAnalyticsDto: {
+            /** Format: uuid */
+            subjectId: string;
+            subjectCode: string;
+            subjectName: string;
+            engagement: components["schemas"]["SubjectEngagementDto"];
+            coverage: components["schemas"]["SubjectCoverageDto"];
+            mastery: components["schemas"]["SubjectMasteryDto"];
+            needsAttention: boolean;
+            attentionReason: string | null;
+        };
+        RecommendationDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            programId: string;
+            /** @enum {string} */
+            recommendationType: "lesson" | "flashcards" | "practice" | "diagnostic" | "mixed_exam";
+            /** @enum {string} */
+            reasonCode: "DIAGNOSTIC_GAP" | "LOW_RECENT_ACCURACY" | "TOPIC_NOT_REVIEWED" | "LOW_TOPIC_COVERAGE" | "DECLINING_EXAM_PERFORMANCE" | "INCONSISTENT_STUDY" | "READY_FOR_MIXED_PRACTICE";
+            title: string;
+            description: string;
+            targetType: string;
+            targetId: string;
+            priority: number;
+            evidenceSnapshot: Record<string, never>;
+            /** @enum {string} */
+            status: "active" | "dismissed" | "completed" | "expired";
+            /** @enum {string|null} */
+            feedback: "useful" | "not_useful" | null;
+            algorithmVersion: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        AnalyticsOverviewDto: {
+            /** Format: uuid */
+            programId: string;
+            programCode: string;
+            programName: string;
+            readiness: components["schemas"]["ReadinessEstimateDto"];
+            subjects: components["schemas"]["SubjectAnalyticsDto"][];
+            recommendations: components["schemas"]["RecommendationDto"][];
+        };
+        AnalyticsTrendPointDto: {
+            /** @example 2026-12-19 */
+            snapshotDate: string;
+            readinessScore: number | null;
+            /** @enum {string} */
+            confidenceLevel: "low" | "medium" | "high";
+            activeMinutes7d: number;
+            lessonsCompleted: number;
+            algorithmVersion: string;
+        };
+        RecommendationFeedbackDto: {
+            /** @enum {string} */
+            feedback: "useful" | "not_useful";
+            note?: string;
         };
         SubjectDto: {
             id: string;
@@ -2559,6 +3118,166 @@ export interface components {
             streakCount: number;
             checkedInToday: boolean;
         };
+        StartTimeSessionDto: {
+            /** Format: uuid */
+            programId?: string;
+            /** Format: uuid */
+            subjectId?: string;
+            /** Format: uuid */
+            lessonId?: string;
+            /**
+             * @default lesson
+             * @enum {string}
+             */
+            activityType: "lesson" | "practice" | "flashcards" | "review" | "other";
+            activityId?: string;
+            idempotencyKey?: string;
+        };
+        TimeSessionDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            programId: string | null;
+            /** Format: uuid */
+            subjectId: string | null;
+            /** Format: uuid */
+            lessonId: string | null;
+            /** @enum {string} */
+            activityType: "lesson" | "practice" | "flashcards" | "review" | "other";
+            activityId: string | null;
+            /** @enum {string} */
+            status: "active" | "paused" | "completed" | "expired" | "abandoned";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            lastHeartbeatAt: string;
+            /** Format: date-time */
+            pausedAt: string | null;
+            /** Format: date-time */
+            endedAt: string | null;
+            activeSeconds: number;
+            /** Format: date-time */
+            serverTime: string;
+            heartbeatTimeoutSeconds: number;
+            recommendedHeartbeatSeconds: number;
+            deduplicated?: boolean;
+        };
+        TimeSessionEventInputDto: {
+            clientEventId?: string;
+        };
+        DailyStudyMinutesDto: {
+            /** @example 2026-12-19 */
+            date: string;
+            activeSeconds: number;
+            activeMinutes: number;
+            sessionCount: number;
+        };
+        SubjectStudyTimeDto: {
+            /** Format: uuid */
+            subjectId: string | null;
+            subjectCode: string;
+            subjectName: string;
+            activeSeconds: number;
+            activeMinutes: number;
+            sessionCount: number;
+        };
+        ActivityStudyTimeDto: {
+            /** @enum {string} */
+            activityType: "lesson" | "practice" | "flashcards" | "review" | "other";
+            activeSeconds: number;
+            activeMinutes: number;
+            sessionCount: number;
+        };
+        TimeSessionSummaryDto: {
+            fromDate: string;
+            toDate: string;
+            todayActiveSeconds: number;
+            todayActiveMinutes: number;
+            weekActiveSeconds: number;
+            weekActiveMinutes: number;
+            totalActiveSeconds: number;
+            totalActiveMinutes: number;
+            totalSessions: number;
+            averageSessionMinutes: number;
+            activeDaysCount: number;
+            byDay: components["schemas"]["DailyStudyMinutesDto"][];
+            bySubject: components["schemas"]["SubjectStudyTimeDto"][];
+            byActivityType: components["schemas"]["ActivityStudyTimeDto"][];
+        };
+        TimeSessionHistoryDto: {
+            items: components["schemas"]["TimeSessionDto"][];
+            page: number;
+            limit: number;
+            total: number;
+            hasMore: boolean;
+        };
+        PracticeAvailabilityDto: {
+            /** @enum {string} */
+            sourceType: "topic" | "lesson" | "diagnostic";
+            /** Format: uuid */
+            sourceId: string;
+            sourceTitle: string;
+            availableCount: number;
+            maxSelectableCount: number;
+            defaultCount: number;
+        };
+        StartDiagnosticAttemptDto: {
+            /** Format: uuid */
+            programId: string;
+            topicIds: string[];
+        };
+        PracticeAttemptQuestionDto: {
+            /** Format: uuid */
+            questionId: string;
+            subjectCode: string;
+            /** @enum {string} */
+            type: "mcq" | "numerical";
+            prompt: string;
+            diagramSvg: string | null;
+            choices: string[];
+            selectedAnswer?: string | null;
+            isCorrect?: boolean | null;
+            correctAnswer?: string | null;
+            explanation?: string | null;
+            detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
+        };
+        PracticeAttemptDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            programId: string;
+            /** @enum {string} */
+            sourceType: "topic" | "lesson" | "diagnostic";
+            /** Format: uuid */
+            sourceId: string;
+            sourceTitle: string;
+            requestedQuestionCount: number;
+            questionCount: number;
+            /** @enum {string} */
+            status: "in_progress" | "submitted" | "abandoned";
+            correctCount: number | null;
+            scorePercentage: number | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            submittedAt: string | null;
+            questions: components["schemas"]["PracticeAttemptQuestionDto"][];
+        };
+        StartPracticeAttemptDto: {
+            /** @enum {string} */
+            sourceType: "topic" | "lesson" | "diagnostic";
+            /** Format: uuid */
+            sourceId: string;
+            questionCount: number;
+        };
+        PracticeAttemptAnswerInputDto: {
+            /** Format: uuid */
+            questionId: string;
+            answer: string;
+        };
+        SubmitPracticeAttemptDto: {
+            answers: components["schemas"]["PracticeAttemptAnswerInputDto"][];
+        };
         AuthoringSubjectDto: {
             id: string;
             parentId: string | null;
@@ -2766,6 +3485,8 @@ export interface components {
             title: string;
             description: string;
             durationMinutes: number;
+            /** @enum {string} */
+            examType: "other" | "mock_board" | "evaluation" | "readiness_check";
             isFreePreview: boolean;
         };
         ExamAttemptSummaryDto: {
@@ -2783,6 +3504,23 @@ export interface components {
         ProgramExamsDto: {
             exams: components["schemas"]["ExamSummaryDto"][];
             recentAttempts: components["schemas"]["ExamAttemptSummaryDto"][];
+        };
+        ReadinessStatusDto: {
+            /** Format: uuid */
+            programId: string;
+            completed: boolean;
+            /** @enum {string} */
+            availability: "available" | "locked" | "unavailable";
+            availabilityReason: string | null;
+            exam: components["schemas"]["ExamSummaryDto"] | null;
+            /** Format: uuid */
+            latestSubmittedAttemptId: string | null;
+            /** Format: date-time */
+            latestSubmittedAt: string | null;
+            latestScore: number | null;
+            latestTotalItems: number | null;
+            latestAccuracyPct: number | null;
+            submittedAttemptCount: number;
         };
         SubjectScoreDto: {
             subjectCode: string;
@@ -2821,6 +3559,41 @@ export interface components {
             /** Format: uuid */
             questionId: string;
             answer: string;
+        };
+        DiagnosticSubjectResultDto: {
+            subjectCode: string;
+            correct: number;
+            total: number;
+            accuracyPct: number;
+            /** @enum {string} */
+            band: "not_enough_data" | "needs_review" | "developing" | "strong";
+        };
+        DiagnosticPreviousAttemptDto: {
+            /** Format: uuid */
+            attemptId: string;
+            score: number | null;
+            totalItems: number;
+            accuracyPct: number;
+            /** Format: date-time */
+            submittedAt: string | null;
+        };
+        ExamDiagnosticDto: {
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: uuid */
+            examId: string;
+            examTitle: string;
+            /** @enum {string} */
+            examType: "other" | "mock_board" | "evaluation" | "readiness_check";
+            scoringVersion: string;
+            disclaimer: string;
+            score: number | null;
+            totalItems: number;
+            accuracyPct: number;
+            /** Format: date-time */
+            submittedAt: string | null;
+            subjects: components["schemas"]["DiagnosticSubjectResultDto"][];
+            previousAttempts: components["schemas"]["DiagnosticPreviousAttemptDto"][];
         };
     };
     responses: never;
@@ -3934,6 +4707,52 @@ export interface operations {
             };
         };
     };
+    PlannerController_completeSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateAdaptivePlanDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyPlannerDto"];
+                };
+            };
+        };
+    };
+    PlannerController_getTodayRecommendations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodayRecommendationsDto"];
+                };
+            };
+        };
+    };
     PlannerController_createPlanItem: {
         parameters: {
             query?: never;
@@ -4020,6 +4839,179 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StudyPlannerDto"];
+                };
+            };
+        };
+    };
+    AnalyticsController_getOverview: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsOverviewDto"];
+                };
+            };
+        };
+    };
+    AnalyticsController_getSubjects: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectAnalyticsDto"][];
+                };
+            };
+        };
+    };
+    AnalyticsController_getTrends: {
+        parameters: {
+            query: {
+                programId: string;
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsTrendPointDto"][];
+                };
+            };
+        };
+    };
+    AnalyticsController_getReadiness: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessEstimateDto"];
+                };
+            };
+        };
+    };
+    AnalyticsController_getRecommendations: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationDto"][];
+                };
+            };
+        };
+    };
+    AnalyticsController_dismissRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationDto"];
+                };
+            };
+        };
+    };
+    AnalyticsController_completeRecommendation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationDto"];
+                };
+            };
+        };
+    };
+    AnalyticsController_submitFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecommendationFeedbackDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationDto"];
                 };
             };
         };
@@ -4698,6 +5690,329 @@ export interface operations {
             };
         };
     };
+    TimeSessionController_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTimeSessionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_getActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeSessionEventInputDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeSessionEventInputDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeSessionEventInputDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimeSessionEventInputDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_getSummary: {
+        parameters: {
+            query?: {
+                programId?: string;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionSummaryDto"];
+                };
+            };
+        };
+    };
+    TimeSessionController_getHistory: {
+        parameters: {
+            query?: {
+                programId?: string;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSessionHistoryDto"];
+                };
+            };
+        };
+    };
+    PracticeAttemptController_getAvailability: {
+        parameters: {
+            query: {
+                sourceType: "topic" | "lesson" | "diagnostic";
+                sourceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAvailabilityDto"];
+                };
+            };
+        };
+    };
+    PracticeAttemptController_startDiagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartDiagnosticAttemptDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptDto"];
+                };
+            };
+        };
+    };
+    PracticeAttemptController_getLatestDiagnostic: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptDto"] | null;
+                };
+            };
+        };
+    };
+    PracticeAttemptController_startAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartPracticeAttemptDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptDto"];
+                };
+            };
+        };
+    };
+    PracticeAttemptController_getAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptDto"];
+                };
+            };
+        };
+    };
+    PracticeAttemptController_submitAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPracticeAttemptDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptDto"];
+                };
+            };
+        };
+    };
     ContentController_getProgramAuthoring: {
         parameters: {
             query?: never;
@@ -5283,6 +6598,27 @@ export interface operations {
             };
         };
     };
+    ExaminationsController_getReadinessStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessStatusDto"];
+                };
+            };
+        };
+    };
     ExaminationsController_startAttempt: {
         parameters: {
             query?: never;
@@ -5365,6 +6701,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExamAttemptDetailDto"];
+                };
+            };
+        };
+    };
+    ExaminationsController_getAttemptDiagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamDiagnosticDto"];
                 };
             };
         };

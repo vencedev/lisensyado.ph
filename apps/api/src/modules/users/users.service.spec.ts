@@ -4,6 +4,33 @@ import type { StorageService } from '../../common/storage.service.js';
 import type { Database } from '../../db/index.js';
 import { UsersService } from './users.service.js';
 
+function makeExamDateUpdateService(previousDate: string) {
+  const existingUser = {
+    id: 'user-1',
+    email: 'reviewee@example.test',
+    fullName: 'Reviewee',
+    nickname: null,
+    role: 'reviewee',
+    targetExamDate: previousDate,
+    avatarObjectKey: null,
+  };
+  const limit = vi.fn().mockResolvedValue([existingUser]);
+  const selectWhere = vi.fn().mockReturnValue({ limit });
+  const selectFrom = vi.fn().mockReturnValue({ where: selectWhere });
+  const select = vi.fn().mockReturnValue({ from: selectFrom });
+  const returning = vi
+    .fn()
+    .mockResolvedValue([{ ...existingUser, targetExamDate: '2027-06-10' }]);
+  const updateWhere = vi.fn().mockReturnValue({ returning });
+  const set = vi.fn().mockReturnValue({ where: updateWhere });
+  const update = vi.fn().mockReturnValue({ set });
+  const scheduleStudyPlanRefresh = vi.fn().mockResolvedValue(undefined);
+  const db = { select, update } as unknown as Database;
+  const queues = { scheduleStudyPlanRefresh };
+  const service = new UsersService(db, {} as StorageService, queues as never);
+  return { service, scheduleStudyPlanRefresh };
+}
+
 describe('UsersService profile images', () => {
   it('returns temporary image URLs for leaderboard profiles with avatars', async () => {
     const where = vi.fn().mockResolvedValue([
@@ -31,15 +58,16 @@ describe('UsersService profile images', () => {
     const storage = { createPresignedDownloadUrl } as unknown as StorageService;
     const service = new UsersService(db, storage);
 
-    await expect(service.listLeaderboardProfiles(['user-1', 'user-2'])).resolves
-      .toEqual([
-        {
-          id: 'user-1',
-          displayName: 'Bhea',
-          avatarUrl: 'https://images.test/bhea.png',
-        },
-        { id: 'user-2', displayName: 'Alex Example', avatarUrl: null },
-      ]);
+    await expect(
+      service.listLeaderboardProfiles(['user-1', 'user-2']),
+    ).resolves.toEqual([
+      {
+        id: 'user-1',
+        displayName: 'Bhea',
+        avatarUrl: 'https://images.test/bhea.png',
+      },
+      { id: 'user-2', displayName: 'Alex Example', avatarUrl: null },
+    ]);
     expect(createPresignedDownloadUrl).toHaveBeenCalledOnce();
     expect(createPresignedDownloadUrl).toHaveBeenCalledWith(
       'profile-images/user-1/avatar.png',
@@ -60,7 +88,11 @@ describe('UsersService profile images', () => {
       service.createProfileImageUploadUrl('user-1', 'application/pdf', 100),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.createProfileImageUploadUrl('user-1', 'image/png', 5 * 1024 * 1024 + 1),
+      service.createProfileImageUploadUrl(
+        'user-1',
+        'image/png',
+        5 * 1024 * 1024 + 1,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(createPresignedUploadUrl).not.toHaveBeenCalled();
 
@@ -96,11 +128,31 @@ describe('UsersService profile images', () => {
     const service = new UsersService(null, storage);
 
     await expect(
-      service.setProfileImage(
-        'user-1',
-        'profile-images/user-1/avatar.png',
-      ),
+      service.setProfileImage('user-1', 'profile-images/user-1/avatar.png'),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('UsersService exam date changes', () => {
+  it('schedules adaptive plan refresh after a profile exam-date change', async () => {
+    const { service, scheduleStudyPlanRefresh } =
+      makeExamDateUpdateService('2027-06-01');
+
+    await service.updateProfile('user-1', {
+      fullName: 'Reviewee',
+      targetExamDate: '2027-06-10',
+    });
+
+    expect(scheduleStudyPlanRefresh).toHaveBeenCalledWith('user-1');
+  });
+
+  it('schedules adaptive plan refresh after a program exam-date change', async () => {
+    const { service, scheduleStudyPlanRefresh } =
+      makeExamDateUpdateService('2027-06-01');
+
+    await service.setTargetExamDate('user-1', '2027-06-10');
+
+    expect(scheduleStudyPlanRefresh).toHaveBeenCalledWith('user-1');
   });
 });
 

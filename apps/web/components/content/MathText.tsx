@@ -86,10 +86,12 @@ export function MathText({
   text,
   highlights = [],
   trackSourceOffsets = false,
+  forceDisplayMath = false,
 }: {
   text: string;
   highlights?: readonly MathTextHighlight[];
   trackSourceOffsets?: boolean;
+  forceDisplayMath?: boolean;
 }) {
   let sourceOffset = 0;
 
@@ -107,8 +109,9 @@ export function MathText({
       );
     }
 
+    const displayMode = forceDisplayMath || parsed.displayMode;
     const html = renderToString(parsed.latex, {
-      displayMode: parsed.displayMode,
+      displayMode,
       throwOnError: false,
       trust: false,
     });
@@ -118,7 +121,7 @@ export function MathText({
         key={index}
         data-source-math={trackSourceOffsets ? "" : undefined}
         className={
-          parsed.displayMode
+          displayMode
             ? "my-3 block max-w-full overflow-x-auto"
             : "inline-block max-w-full align-middle"
         }

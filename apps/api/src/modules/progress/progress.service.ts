@@ -10,6 +10,11 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { programExamSeasons } from '../../db/schema.js';
+import {
+  buildRootProjectionIndex,
+  flattenTopicTreeNodes,
+  resolveRootTopic,
+} from '../courses/root-projection.js';
 import { CoursesService } from '../courses/courses.service.js';
 import { ExaminationsService } from '../examinations/examinations.service.js';
 import { LearningService } from '../learning/learning.service.js';
@@ -312,11 +317,41 @@ export class ProgressService {
       this.examinationsService.listProgramExams(userId, programId),
     ]);
 
+    const rootIndex = buildRootProjectionIndex(
+      flattenTopicTreeNodes(overview.topics),
+    );
+    const rootSubjects =
+      rootIndex.roots.length > 0
+        ? rootIndex.roots.map((r) => ({ code: r.code, name: r.name }))
+        : program.subjects;
+
+    const projectedLessons = overview.lessons.map((lesson) => {
+      const root = resolveRootTopic(rootIndex, {
+        subjectId: lesson.subjectId,
+        subjectCode: lesson.subjectCode,
+      });
+      return {
+        ...lesson,
+        subjectCode: root ? root.code : '__unmapped__',
+      };
+    });
+
+    const projectedFlashcards = overview.flashcards.map((card) => {
+      const root = resolveRootTopic(rootIndex, {
+        subjectId: card.subjectId,
+        subjectCode: card.subjectCode,
+      });
+      return {
+        ...card,
+        subjectCode: root ? root.code : '__unmapped__',
+      };
+    });
+
     return computeProgramProgress({
-      program,
+      program: { ...program, subjects: rootSubjects },
       streak,
-      lessons: overview.lessons,
-      flashcards: overview.flashcards,
+      lessons: projectedLessons,
+      flashcards: projectedFlashcards,
       attempts: examData.recentAttempts,
     });
   }

@@ -798,6 +798,7 @@ function WorkspaceShellInner({
             <Link
               key={label}
               href={href}
+              onClick={() => setIsMobileNavExpanded(false)}
               style={{
                 color: active ? theme.accent : theme.textMuted,
                 backgroundColor: active ? theme.surfaceSoft : "transparent",

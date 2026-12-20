@@ -225,6 +225,34 @@
       "when": 1797383344021,
       "tag": "0031_perfect_jasper_sitwell",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797642544414,
+      "tag": "0032_time_sessions_and_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797647832100,
+      "tag": "0033_practice_attempts_and_readiness_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797739934061,
+      "tag": "0034_study_planner_setups",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797776813857,
+      "tag": "0035_wayfinder_diagnostic_source",
+      "breakpoints": true
     }
   ]
 }

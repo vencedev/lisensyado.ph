@@ -435,45 +435,87 @@ test.describe("Lisensyado E2E journeys", () => {
       name: "Flashcard filters",
     });
     await expect(filterDialog).toBeVisible();
+    await expect(filterDialog).toHaveAttribute("aria-modal", "true");
+    const reviewStatusGroup = filterDialog.getByRole("radiogroup", {
+      name: "Review status",
+    });
     await expect(
-      filterDialog.getByRole("group", { name: "Review status" }),
+      reviewStatusGroup.getByRole("radio", { name: "All flashcards" }),
+    ).toBeChecked();
+    const topicsGroup = filterDialog.getByRole("group", { name: "Topics" });
+    await expect(
+      topicsGroup.getByRole("checkbox", { name: /Beam Analysis/ }),
+    ).toHaveCount(0);
+    await expect(
+      topicsGroup.getByRole("checkbox", {
+        name: /Select all in STR · Structural Mechanics/,
+      }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(filterDialog).not.toBeVisible();
     await expect(filterButton).toBeFocused();
 
     await filterButton.click();
-    await page
-      .getByRole("dialog", { name: "Flashcard filters" })
-      .getByRole("group", { name: "Review status" })
-      .getByRole("button", { name: "Again" })
-      .click();
+    const activeTopics = filterDialog.getByRole("group", { name: "Topics" });
+    const structuralSelectAll = activeTopics.getByRole("checkbox", {
+      name: /Select all in STR · Structural Mechanics/,
+    });
+    const structuralTopic = activeTopics.getByRole("button", {
+      name: /Open subtopics of STR · Structural Mechanics/,
+    });
+    const subtopicDialog = page.getByRole("dialog", {
+      name: "Subtopics of STR · Structural Mechanics",
+    });
+    await structuralTopic.click();
+    await expect(subtopicDialog).toBeVisible();
+    await expect(
+      page.getByText(
+        new RegExp(`Card 1 \\/ ${overview.flashcards.length}`),
+      ),
+    ).toBeVisible();
+    await subtopicDialog.getByRole("button", { name: "Back" }).click();
+    await expect(structuralSelectAll).not.toBeChecked();
+
+    await structuralSelectAll.check();
+    await expect(structuralSelectAll).toBeChecked();
+    await structuralTopic.click();
+    await expect(subtopicDialog).toBeVisible();
+    const beamTopic = subtopicDialog.getByRole("checkbox", {
+      name: /Beam Analysis/,
+    });
+    await expect(beamTopic).toBeVisible();
+    await beamTopic.check();
+    await expect(beamTopic).toBeChecked();
+    await beamTopic.uncheck();
+    await subtopicDialog.getByRole("button", { name: "Back" }).click();
+    await expect(structuralSelectAll).toBeChecked();
+    await activeTopics
+      .getByLabel(/Number of flashcards to show from BM/)
+      .fill("1");
+    await activeTopics
+      .getByRole("checkbox", { name: /Other Topic/ })
+      .check();
+    await activeTopics
+      .getByLabel(/Number of flashcards to show from OTH/)
+      .fill("1");
+    await filterDialog.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByText(/Card 1 \/ 2/)).toBeVisible();
+
+    await filterButton.click();
+    await filterDialog
+      .getByRole("radiogroup", { name: "Review status" })
+      .getByRole("radio", { name: "Again" })
+      .check();
     await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
     await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card one");
 
     await filterButton.click();
-    await page
-      .getByRole("dialog", { name: "Flashcard filters" })
-      .getByRole("group", { name: "Review status" })
-      .getByRole("button", { name: "Not reviewed" })
-      .click();
+    await filterDialog
+      .getByRole("radiogroup", { name: "Review status" })
+      .getByRole("radio", { name: "Not reviewed" })
+      .check();
     await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
     await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card two");
-
-    await filterButton.click();
-    await page
-      .getByRole("dialog", { name: "Flashcard filters" })
-      .getByRole("group", { name: "Topics" })
-      .getByRole("button", { name: /Structural Mechanics/ })
-      .click();
-    await expect(page.getByText(/Card 1 \/ 4/)).toBeVisible();
-    await filterButton.click();
-    await page
-      .getByRole("dialog", { name: "Flashcard filters" })
-      .getByRole("group", { name: "Topics" })
-      .getByRole("button", { name: /Beam Analysis/ })
-      .click();
-    await expect(page.getByText(/Card 1 \/ 2/)).toBeVisible();
 
     await page.goto("/flash-cards?lessonId=lesson-1&programId=program-1");
     await expect(
@@ -2411,6 +2453,8 @@ test.describe("Lisensyado E2E journeys", () => {
               targetExamDate: null,
               avatarUrl: null,
             }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
           : [];
       await route.fulfill({
         status: 200,
@@ -2437,6 +2481,18 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(
       moreMenu.getByRole("link", { name: "Billing & Chat" }),
     ).toBeVisible();
+    await page.getByRole("link", { name: "Practice", exact: true }).click();
+    await expect(page).toHaveURL(/\/practice$/);
+    await expect(moreMenu).toBeHidden();
+    await expect(moreButton).toHaveAttribute("aria-expanded", "false");
+
+    await moreButton.click();
+    await expect(moreMenu).toBeVisible();
+    await page.getByRole("link", { name: "Practice", exact: true }).click();
+    await expect(moreMenu).toBeHidden();
+    await expect(moreButton).toHaveAttribute("aria-expanded", "false");
+
+    await moreButton.click();
     await moreMenu.getByRole("link", { name: "Question Bank" }).click();
     await expect(page).toHaveURL(/\/question-bank$/);
     await expect(moreButton).toHaveAttribute("aria-expanded", "false");
@@ -3564,6 +3620,118 @@ test.describe("Lisensyado E2E journeys", () => {
     });
   });
 
+  test("Practice topic lesson dialog fits a mobile viewport", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const lessonTitle =
+      "Civil Engineering MSTC — Definition of Terms & Past Board Exam Concepts (2011–2023)";
+
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "reviewee-mobile",
+              email: "reviewee@example.test",
+              fullName: "Mobile Reviewee",
+              nickname: null,
+              role: "reviewee",
+            }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "program-mobile",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname ===
+                  "/learning/programs/program-mobile/overview"
+                ? {
+                    topics: [
+                      {
+                        id: "topic-mste",
+                        parentId: null,
+                        code: "MSTE",
+                        name: "Mathematics, Surveying, and Transportation Engineering",
+                        description: "",
+                        sortOrder: 0,
+                        children: [
+                          {
+                            id: "topic-terms",
+                            parentId: "topic-mste",
+                            code: "TERMS",
+                            name: "TERMS",
+                            description: "",
+                            sortOrder: 0,
+                            children: [],
+                          },
+                        ],
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "lesson-terms",
+                        subjectId: "topic-terms",
+                        subjectCode: "TERMS",
+                        title: lessonTitle,
+                        summary: "",
+                        bodyMarkdown: "",
+                        isFreePreview: true,
+                        locked: false,
+                        completed: false,
+                        materials: [],
+                      },
+                    ],
+                    practiceQuestions: [
+                      {
+                        id: "question-terms",
+                        subjectId: "topic-terms",
+                        subjectCode: "TERMS",
+                        sourceLessonId: "lesson-terms",
+                        lessonTitle,
+                        type: "mcq",
+                        prompt: "Choose a term.",
+                        diagramSvg: null,
+                        tags: [],
+                        choices: ["A. Example", "B. Example two"],
+                        answerKey: "A. Example",
+                        explanation: "Example.",
+                        isFreePreview: true,
+                      },
+                    ],
+                    flashcards: [],
+                  }
+                : [];
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/practice");
+    await page
+      .getByRole("button", { name: /MSTE Mathematics, Surveying/ })
+      .click();
+    const parentDialog = page.getByRole("dialog", {
+      name: /MSTE · Mathematics, Surveying/,
+    });
+    await expect(parentDialog).toBeVisible();
+    await parentDialog.getByRole("button", { name: /TERMS/ }).click();
+    const dialog = page.getByRole("dialog", { name: "TERMS · TERMS" });
+    await expect(dialog).toBeVisible();
+    const widths = await dialog.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(widths.scrollWidth).toBeLessThanOrEqual(widths.clientWidth + 1);
+  });
+
   test("flashcards empty state prompts to activate on lessons and practice center supports cards, past board filter, random and timed practice", async ({
     page,
   }) => {
@@ -3681,10 +3849,23 @@ test.describe("Lisensyado E2E journeys", () => {
 
     await page.goto("/practice");
     await expect(
-      page.getByRole("heading", { name: "Integral Calculus 1" }),
-    ).toBeVisible();
+      page.getByRole("navigation", { name: "Practice topic breadcrumb" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
+    const topicDialog = page.getByRole("dialog", {
+      name: "MSTE · Mathematics",
+    });
+    await expect(topicDialog.getByText("Integral Calculus 1")).toBeVisible();
+    await topicDialog
+      .getByRole("checkbox", { name: /Step 1 · MSTE Integral Calculus 1/ })
+      .check();
+    await topicDialog
+      .getByLabel("Custom question count for Integral Calculus 1")
+      .fill("1");
+    await topicDialog.getByRole("button", { name: "Close" }).click();
+    await expect(topicDialog).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Mathematics" }),
+      page.getByRole("button", { name: /Generate Random Practice \(1\)/i }),
     ).toBeVisible();
 
     await page
@@ -3692,16 +3873,19 @@ test.describe("Lisensyado E2E journeys", () => {
       .click();
     await expect(
       page.getByRole("button", {
-        name: /Generate Random Practice \(1 available\)/i,
+        name: /Generate Random Practice \(1\)/i,
       }),
     ).toBeVisible();
 
     await page.getByLabel(/Timed practice \(Board Exam mode\)/i).check();
+    const timerInput = page.getByLabel("Timer (HH:MM:SS)");
+    await expect(timerInput).toHaveValue("00:04:00");
+    await timerInput.fill("00:06:00");
     await page
       .getByRole("button", { name: /Generate Random Practice/i })
       .click();
 
-    await expect(page.getByText(/Time left:/i)).toBeVisible();
+    await expect(page.getByText("Time left: 00:06:00")).toBeVisible();
     await page.getByRole("button", { name: "B. 2.828" }).click();
     await page.getByRole("button", { name: "Finish & Score" }).click();
     await expect(page.getByRole("status")).toContainText(

@@ -23,6 +23,18 @@ function formatTrailTime(iso: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+export interface TodayRecommendationItem {
+  id: string;
+  kind: "planner_setup" | "planner_diagnostic" | "overdue_task" | "today_task";
+  title: string;
+  subtitle: string;
+  href: string;
+  ctaLabel: string;
+  subjectCode: string | null;
+  scheduledDate: string | null;
+  isOverdue: boolean;
+}
+
 export function StudyBentoGrid({
   theme,
   programCode,
@@ -30,14 +42,14 @@ export function StudyBentoGrid({
   totalLessons,
   perfectedPracticeCount = 0,
   masteryPct: masteryPctProp,
-  remainingMinutes = 0,
   recentTrail = [],
   subjectStats,
   practiceCount,
   flashcardCount,
-  examCount,
-  attemptCount,
   activeSubsCount,
+  todayRecommendations,
+  todayLoading = false,
+  todayError = false,
   onCardEnter,
   onCardLeave,
 }: {
@@ -65,6 +77,13 @@ export function StudyBentoGrid({
   examCount: number;
   attemptCount: number;
   activeSubsCount: number;
+  todayRecommendations?: {
+    status: "ok" | "all_done" | "empty";
+    todayDate?: string;
+    items: TodayRecommendationItem[];
+  } | null;
+  todayLoading?: boolean;
+  todayError?: boolean;
   onCardEnter: (e: MouseEvent<HTMLElement>) => void;
   onCardLeave: (e: MouseEvent<HTMLElement>) => void;
 }) {
@@ -97,49 +116,25 @@ export function StudyBentoGrid({
     gsap.to(ring, { strokeDashoffset: offset, duration: 0.85, ease: "power3.out" });
   }, [masteryPct]);
 
-  const tasks = [
-    {
-      id: "lessons",
-      title: allLessonsDone
-        ? allPracticePerfected
-          ? `Review ${programCode} Lessons`
-          : "Perfect Lesson Practice"
-        : `Continue ${programCode} Lessons`,
-      sub: allLessonsDone
-        ? `${perfectedPracticeCount}/${totalLessons} practice sets perfected`
-        : `${completedLessons}/${totalLessons} completed${remainingMinutes > 0 ? ` · ~${remainingMinutes} min left` : ""}`,
-      href: "/modules",
-      badge: allLessonsDone && !allPracticePerfected ? "Practice" : "Learn",
-    },
-    {
-      id: "flashcards",
-      title:
-        flashcardCount === 0
-          ? "Activate Lesson Flash Cards"
-          : "Review Flash Cards",
-      sub:
-        flashcardCount === 0
-          ? "Open a lesson to activate cards"
-          : `${flashcardCount} spaced-repetition card${flashcardCount === 1 ? "" : "s"}`,
-      href: flashcardCount === 0 ? "/modules" : "/flash-cards",
-      badge: "Cards",
-    },
-    {
-      id: "exams",
-      title:
-        examCount === 0
-          ? "Mock Exams Coming Soon"
-          : attemptCount === 0
-            ? "Take Baseline Mock Exam"
-            : `Mock Exams (${attemptCount} taken)`,
-      sub:
-        examCount === 0
-          ? "No published exams yet"
-          : `${examCount} timed assessment${examCount === 1 ? "" : "s"}`,
-      href: "/mock-exams",
-      badge: "Exam",
-    },
-  ];
+  const todayItems = todayRecommendations?.items ?? [];
+  const todayStatus = todayRecommendations?.status ?? "empty";
+  const todayDate = todayRecommendations?.todayDate ?? null;
+
+  const badgeForItem = (item: TodayRecommendationItem) => {
+    switch (item.kind) {
+      case "planner_setup":
+        return "Setup";
+      case "planner_diagnostic":
+        return "Diagnosis";
+      case "overdue_task":
+        return "Overdue";
+      case "today_task":
+        if (todayDate && item.scheduledDate && item.scheduledDate > todayDate) {
+          return item.scheduledDate.slice(5);
+        }
+        return "Today";
+    }
+  };
 
   return (
     <section className="dash-reveal mt-5 w-full grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
@@ -386,7 +381,7 @@ export function StudyBentoGrid({
           </div>
         </div>
 
-        <Link
+        <a
           href={resumeHref}
           className="w-full h-10 rounded-[13px] border-none text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-transform active:scale-95"
           style={{
@@ -404,7 +399,7 @@ export function StudyBentoGrid({
                 ? "Practice to Master →"
                 : "Review Lessons →"}
           </span>
-        </Link>
+        </a>
       </article>
 
       {/* 3. Recommended for Today */}
@@ -423,7 +418,7 @@ export function StudyBentoGrid({
             className="text-[11px] font-extrabold uppercase tracking-wider"
             style={{ color: theme.textMuted }}
           >
-            Recommended for Today
+            Recommended Studies
           </span>
           <span
             className="px-2.5 py-1 rounded-full text-[11px] font-bold"
@@ -433,33 +428,83 @@ export function StudyBentoGrid({
               color: theme.accentSoft,
             }}
           >
-            {tasks.length} Tasks
+            {todayError
+              ? "Unavailable"
+              : todayLoading
+                ? "Loading"
+                : `${todayItems.length} ${todayItems.length === 1 ? "Task" : "Tasks"}`}
           </span>
         </div>
 
-        <div className="flex flex-col gap-2.5">
-          {tasks.map((task) => (
-            <Link
-              key={task.id}
-              href={task.href}
-              className="px-3 py-2.5 rounded-[14px] flex items-center justify-between gap-2.5 transition-transform active:scale-[0.98]"
+        <div className="flex flex-col gap-2.5 max-h-[260px] overflow-y-auto pr-1">
+          {todayLoading ? (
+            <div className="h-24 animate-pulse rounded-[14px]" style={{ backgroundColor: theme.surfaceSoft }} />
+          ) : todayError ? (
+            <div
+              role="alert"
+              className="px-3.5 py-3 rounded-[14px] text-xs"
               style={{
                 backgroundColor: theme.surfaceSoft,
                 border: `1px solid ${theme.border}`,
+                color: theme.textSecondary,
               }}
             >
-              <div className="min-w-0">
-                <div className="text-xs font-bold truncate">{task.title}</div>
-                <div className="text-[10.5px] opacity-65 mt-0.5">
-                  {task.sub}
+              Unable to load recommendations right now. You can still open your full planner.
+            </div>
+          ) : todayItems.length > 0 ? (
+            todayItems.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                className="px-3 py-2.5 rounded-[14px] flex items-center justify-between gap-2.5 transition-transform active:scale-[0.98]"
+                style={{
+                  backgroundColor: theme.surfaceSoft,
+                  border: `1px solid ${theme.border}`,
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{item.title}</div>
+                  <div className="text-[10.5px] opacity-65 mt-0.5 truncate">
+                    {item.subtitle}
+                  </div>
                 </div>
-              </div>
-              <span className="text-[10.5px] font-bold opacity-75 shrink-0">
-                {task.badge}
-              </span>
-            </Link>
-          ))}
+                <span className="text-[10.5px] font-bold opacity-75 shrink-0">
+                  {badgeForItem(item)}
+                </span>
+              </Link>
+            ))
+          ) : todayStatus === "all_done" ? (
+            <div
+              className="px-3.5 py-3 rounded-[14px] text-xs"
+              style={{
+                backgroundColor: theme.surfaceSoft,
+                border: `1px solid ${theme.border}`,
+                color: theme.textSecondary,
+              }}
+            >
+              All scheduled tasks are complete. Great work!
+            </div>
+          ) : (
+            <div
+              className="px-3.5 py-3 rounded-[14px] text-xs"
+              style={{
+                backgroundColor: theme.surfaceSoft,
+                border: `1px solid ${theme.border}`,
+                color: theme.textSecondary,
+              }}
+            >
+              No tasks scheduled yet. Open your Study Planner to set your method and complete the diagnostic.
+            </div>
+          )}
         </div>
+
+        <Link
+          href="/planner"
+          className="text-xs font-bold hover:underline self-end"
+          style={{ color: theme.accentSoft }}
+        >
+          Open full planner →
+        </Link>
       </article>
     </section>
   );

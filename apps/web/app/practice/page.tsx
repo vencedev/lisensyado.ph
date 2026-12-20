@@ -18,7 +18,7 @@ type PracticeSession = {
   title: string;
   questions: PracticeQuestion[];
   timed: boolean;
-  durationMinutes: number;
+  durationSeconds: number;
   pastBoardOnly: boolean;
 };
 
@@ -42,42 +42,6 @@ function shuffleQuestions(items: PracticeQuestion[]): PracticeQuestion[] {
   return copy;
 }
 
-function findTopicNode(
-  topics: SubjectTreeNode[],
-  topicId: string | null,
-): SubjectTreeNode | null {
-  if (!topicId) return null;
-  const pending = [...topics];
-  while (pending.length > 0) {
-    const topic = pending.pop();
-    if (!topic) continue;
-    if (topic.id === topicId) return topic;
-    if (topic.children?.length) pending.push(...topic.children);
-  }
-  return null;
-}
-
-function findTopicPath(
-  topics: SubjectTreeNode[],
-  topicId: string,
-): SubjectTreeNode[] {
-  const pending = topics.map((topic) => ({ topic, path: [topic] }));
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (!current) continue;
-    if (current.topic.id === topicId) return current.path;
-    if (current.topic.children?.length) {
-      pending.push(
-        ...current.topic.children.map((topic) => ({
-          topic,
-          path: [...current.path, topic],
-        })),
-      );
-    }
-  }
-  return [];
-}
-
 function topicSubtreeIds(topic: SubjectTreeNode): Set<string> {
   const ids = new Set<string>();
   const pending = [topic];
@@ -92,9 +56,18 @@ function topicSubtreeIds(topic: SubjectTreeNode): Set<string> {
 
 function formatTimer(seconds: number): string {
   const clamped = Math.max(0, seconds);
-  const mins = Math.floor(clamped / 60);
+  const hours = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
   const secs = clamped % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function parseTimerDuration(value: string): number | null {
+  const match = /^(\d+):([0-5]\d):([0-5]\d)$/.exec(value);
+  if (!match) return null;
+  const seconds =
+    Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
 function PracticeCenter() {
@@ -107,13 +80,16 @@ function PracticeCenter() {
     const lessonId = searchParams.get("lessonId");
     return lessonId ? [lessonId] : [];
   });
-  const [questionCount, setQuestionCount] = useState("10");
-  const [timedMode, setTimedMode] = useState(false);
-  const [durationMinutes, setDurationMinutes] = useState("30");
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [expandedGeneratorTopicIds, setExpandedGeneratorTopicIds] = useState<
-    Record<string, boolean>
+  const [lessonQuestionLimits, setLessonQuestionLimits] = useState<
+    Record<string, string>
   >({});
+  const [timedMode, setTimedMode] = useState(false);
+  const [durationTime, setDurationTime] = useState("");
+  const [generatorTopicDialogStack, setGeneratorTopicDialogStack] = useState<
+    SubjectTreeNode[]
+  >([]);
+  const generatorTopicDialog =
+    generatorTopicDialogStack[generatorTopicDialogStack.length - 1] ?? null;
 
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -121,6 +97,8 @@ function PracticeCenter() {
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [timedSubmitted, setTimedSubmitted] = useState(false);
   const [isScoringTimed, setIsScoringTimed] = useState(false);
+  const [showUnansweredConfirmation, setShowUnansweredConfirmation] =
+    useState(false);
 
   const allQuestions = useMemo(
     () => overview?.practiceQuestions ?? [],
@@ -176,35 +154,6 @@ function PracticeCenter() {
     () => overview?.topics ?? [],
     [overview?.topics],
   );
-  const selectedTopic = useMemo(
-    () => findTopicNode(topicRoots, selectedTopicId),
-    [topicRoots, selectedTopicId],
-  );
-  const selectedPath = useMemo(
-    () => (selectedTopic ? findTopicPath(topicRoots, selectedTopic.id) : []),
-    [topicRoots, selectedTopic],
-  );
-  const visibleTopics = selectedTopic ? selectedTopic.children : topicRoots;
-  const currentTopicQuestions = useMemo(() => {
-    if (!selectedTopic) return [];
-    const subtree = topicSubtreeIds(selectedTopic);
-    return filteredPool.filter((q) => subtree.has(q.subjectId));
-  }, [filteredPool, selectedTopic]);
-  const currentTopicLessons = useMemo(() => {
-    if (!selectedTopic) return [];
-    const lessonById = new Map(
-      (overview?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
-    );
-    return lessonCards.filter((card) => {
-      const lesson = lessonById.get(card.id);
-      if (lesson) return lesson.subjectId === selectedTopic.id;
-      return card.subjectCode === selectedTopic.code;
-    });
-  }, [lessonCards, overview?.lessons, selectedTopic]);
-  const unlinkedLessons = useMemo(() => {
-    if (topicRoots.length === 0) return lessonCards;
-    return lessonCards.filter((card) => card.id === "unlinked");
-  }, [lessonCards, topicRoots.length]);
   const lessonById = useMemo(
     () =>
       new Map((overview?.lessons ?? []).map((lesson) => [lesson.id, lesson])),
@@ -233,6 +182,14 @@ function PracticeCenter() {
     [requestedLessonId, selectedLessonIds],
   );
 
+  function openGeneratorTopicDialog(topic: SubjectTreeNode) {
+    setGeneratorTopicDialogStack((current) => [...current, topic]);
+  }
+
+  function closeGeneratorTopicDialog() {
+    setGeneratorTopicDialogStack((current) => current.slice(0, -1));
+  }
+
   function toggleGeneratorTopicSelection(topic: SubjectTreeNode) {
     const ids = lessonCardIdsForTopic(topic);
     if (ids.length === 0) return;
@@ -248,7 +205,7 @@ function PracticeCenter() {
     });
   }
 
-  function renderGeneratorTopic(topic: SubjectTreeNode, depth = 0) {
+  function renderGeneratorTopic(topic: SubjectTreeNode) {
     const subtree = topicSubtreeIds(topic);
     const branchIds = lessonCardIdsForTopic(topic);
     const selectedInBranch = branchIds.filter((id) =>
@@ -264,14 +221,10 @@ function PracticeCenter() {
     const branchQuestions = filteredPool.filter((q) =>
       subtree.has(q.subjectId),
     ).length;
-    const isExpanded = Boolean(expandedGeneratorTopicIds[topic.id]);
-
     return (
       <div
         key={topic.id}
-        className={`rounded-2xl border border-[var(--border-subtle)] bg-canvas ${
-          depth > 0 ? "ml-3 sm:ml-5" : ""
-        }`}
+        className="rounded-2xl border border-[var(--border-subtle)] bg-canvas"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 p-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -285,13 +238,8 @@ function PracticeCenter() {
             />
             <button
               type="button"
-              onClick={() =>
-                setExpandedGeneratorTopicIds((prev) => ({
-                  ...prev,
-                  [topic.id]: !isExpanded,
-                }))
-              }
-              aria-expanded={isExpanded}
+              onClick={() => openGeneratorTopicDialog(topic)}
+              aria-haspopup="dialog"
               className="flex flex-wrap items-center gap-2 text-left cursor-pointer min-w-0"
             >
               <span className="rounded-full bg-surface-soft px-2.5 py-0.5 text-[11px] font-extrabold text-accent shrink-0">
@@ -306,77 +254,97 @@ function PracticeCenter() {
               </span>
             </button>
           </div>
-          {(topic.children.length > 0 || directLessons.length > 0) && (
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedGeneratorTopicIds((prev) => ({
-                  ...prev,
-                  [topic.id]: !isExpanded,
-                }))
-              }
-              className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[11px] font-semibold text-ink-secondary hover:text-ink cursor-pointer"
-            >
-              {isExpanded ? "Hide" : "Expand"}
-            </button>
-          )}
         </div>
+      </div>
+    );
+  }
 
-        {isExpanded && (
-          <div className="space-y-2 border-t border-[var(--border-subtle)] p-3">
-            {topic.children.length > 0 && (
-              <div className="space-y-2">
-                {topic.children.map((child) =>
-                  renderGeneratorTopic(child, depth + 1),
-                )}
-              </div>
-            )}
-            {directLessons.length > 0 && (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {directLessons.map((card, idx) => {
-                  const checked = effectiveSelectedLessonIds.includes(card.id);
-                  return (
-                    <label
-                      key={card.id}
-                      className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${
-                        checked
-                          ? "border-accent bg-surface-soft/50"
-                          : "border-[var(--border-subtle)] bg-surface"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setSelectedLessonIds((prev) =>
-                            checked
-                              ? prev.filter((id) => id !== card.id)
-                              : [...prev, card.id],
-                          )
-                        }
-                        className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
-                      />
-                      <div className="min-w-0">
-                        <span className="font-bold text-accent">
-                          Step {idx + 1} · {card.subjectCode}
-                        </span>
-                        <p className="font-semibold text-ink truncate">
-                          {card.title}
-                        </p>
-                        <p className="text-[11px] text-ink-muted">
-                          {card.questions.length} question
-                          {card.questions.length === 1 ? "" : "s"}
-                          {card.pastBoardCount > 0
-                            ? ` · ${card.pastBoardCount} past board`
-                            : ""}
-                        </p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
+  function renderGeneratorTopicDialogContent(topic: SubjectTreeNode) {
+    const directLessons = lessonCards.filter((card) => {
+      const lesson = lessonById.get(card.id);
+      if (lesson) return lesson.subjectId === topic.id;
+      return card.subjectCode === topic.code;
+    });
+
+    return (
+      <div className="space-y-3">
+        {topic.children.length > 0 && (
+          <div className="space-y-2">
+            {topic.children.map((child) => renderGeneratorTopic(child))}
           </div>
+        )}
+        {directLessons.length > 0 && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {directLessons.map((card, idx) => {
+              const checked = effectiveSelectedLessonIds.includes(card.id);
+              const rawLimit = lessonQuestionLimits[card.id] ?? "";
+              return (
+                <div
+                  key={card.id}
+                  className={`flex items-start justify-between gap-2.5 rounded-xl border p-3 text-xs ${
+                    checked
+                      ? "border-accent bg-surface-soft/50"
+                      : "border-[var(--border-subtle)] bg-surface"
+                  }`}
+                >
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedLessonIds((prev) =>
+                          checked
+                            ? prev.filter((id) => id !== card.id)
+                            : [...prev, card.id],
+                        )
+                      }
+                      className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                    />
+                    <div className="min-w-0">
+                      <span className="font-bold text-accent">
+                        Step {idx + 1} · {card.subjectCode}
+                      </span>
+                      <p className="font-semibold text-ink truncate">
+                        {card.title}
+                      </p>
+                      <p className="text-[11px] text-ink-muted">
+                        {card.questions.length} question
+                        {card.questions.length === 1 ? "" : "s"}
+                        {card.pastBoardCount > 0
+                          ? ` · ${card.pastBoardCount} past board`
+                          : ""}
+                      </p>
+                    </div>
+                  </label>
+                  {checked && (
+                    <label className="flex shrink-0 flex-col items-end gap-0.5 text-[10px] font-semibold text-ink-secondary">
+                      Use qty
+                      <input
+                        type="number"
+                        min={1}
+                        max={card.questions.length}
+                        placeholder={`All (${card.questions.length})`}
+                        aria-label={`Custom question count for ${card.title}`}
+                        value={rawLimit}
+                        onChange={(e) =>
+                          setLessonQuestionLimits((prev) => ({
+                            ...prev,
+                            [card.id]: e.target.value,
+                          }))
+                        }
+                        className="w-20 rounded-lg border border-[var(--border-subtle)] bg-canvas px-2 py-1 text-right text-xs text-ink"
+                      />
+                    </label>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {topic.children.length === 0 && directLessons.length === 0 && (
+          <p className="rounded-xl border border-dashed border-[var(--border-subtle)] p-4 text-xs text-ink-secondary">
+            No subtopics or lessons available.
+          </p>
         )}
       </div>
     );
@@ -389,6 +357,37 @@ function PracticeCenter() {
       selectedSet.has(q.sourceLessonId ?? "unlinked"),
     );
   }, [effectiveSelectedLessonIds, filteredPool]);
+  const selectedQuestionCount = useMemo(() => {
+    if (effectiveSelectedLessonIds.length === 0) return generatorPool.length;
+    const countsByLesson = new Map<string, number>();
+    for (const question of generatorPool) {
+      const lessonId = question.sourceLessonId ?? "unlinked";
+      countsByLesson.set(lessonId, (countsByLesson.get(lessonId) ?? 0) + 1);
+    }
+    return Array.from(countsByLesson.entries()).reduce(
+      (total, [lessonId, count]) => {
+        const rawLimit = lessonQuestionLimits[lessonId]?.trim();
+        const limit = rawLimit
+          ? Math.min(count, Math.max(1, Number(rawLimit) || count))
+          : count;
+        return total + limit;
+      },
+      0,
+    );
+  }, [
+    effectiveSelectedLessonIds.length,
+    generatorPool,
+    lessonQuestionLimits,
+  ]);
+  const presetDurationMinutes = Math.max(1, selectedQuestionCount * 4);
+  const customDurationSeconds = durationTime
+    ? parseTimerDuration(durationTime)
+    : null;
+  const selectedDurationSeconds = durationTime
+    ? customDurationSeconds
+    : presetDurationMinutes * 60;
+  const invalidDurationTime =
+    timedMode && selectedDurationSeconds === null;
 
   const checkPractice = useMutation({
     mutationFn: async ({
@@ -455,22 +454,45 @@ function PracticeCenter() {
     setAnswers({});
     setResults({});
     setTimedSubmitted(false);
-    setSecondsRemaining(next.timed ? next.durationMinutes * 60 : 0);
+    setShowUnansweredConfirmation(false);
+    setSecondsRemaining(next.timed ? next.durationSeconds : 0);
   }
 
   function startRandomPractice() {
-    if (generatorPool.length === 0) return;
-    const parsedCount =
-      questionCount === "all"
-        ? generatorPool.length
-        : Math.max(1, Number(questionCount) || 10);
-    const picked = shuffleQuestions(generatorPool).slice(0, parsedCount);
-    const parsedDuration = Math.max(1, Number(durationMinutes) || 30);
+    if (selectedQuestionCount === 0 || invalidDurationTime) return;
+
+    // Respect per-lesson custom question limits when specific lessons are checked
+    let candidatePool: PracticeQuestion[];
+    if (effectiveSelectedLessonIds.length > 0) {
+      const grouped = new Map<string, PracticeQuestion[]>();
+      for (const q of generatorPool) {
+        const key = q.sourceLessonId ?? "unlinked";
+        const list = grouped.get(key) ?? [];
+        list.push(q);
+        grouped.set(key, list);
+      }
+      candidatePool = [];
+      for (const [lessonId, qs] of grouped.entries()) {
+        const raw = lessonQuestionLimits[lessonId]?.trim();
+        const limit = raw
+          ? Math.min(qs.length, Math.max(1, Number(raw) || qs.length))
+          : null;
+        if (limit !== null) {
+          candidatePool.push(...shuffleQuestions(qs).slice(0, limit));
+        } else {
+          candidatePool.push(...qs);
+        }
+      }
+    } else {
+      candidatePool = generatorPool;
+    }
+
+    const picked = shuffleQuestions(candidatePool);
     startSession({
       title: `Random Practice (${picked.length} question${picked.length === 1 ? "" : "s"})`,
       questions: picked,
       timed: timedMode,
-      durationMinutes: parsedDuration,
+      durationSeconds: selectedDurationSeconds ?? presetDurationMinutes * 60,
       pastBoardOnly,
     });
   }
@@ -487,6 +509,34 @@ function PracticeCenter() {
       pct: total > 0 ? Math.round((correctCount / total) * 100) : 0,
     };
   }, [results, session, timedSubmitted]);
+  const unansweredQuestions = useMemo(
+    () =>
+      session?.questions.flatMap((question, index) =>
+        answers[question.id]?.trim()
+          ? []
+          : [{ question, number: index + 1 }],
+      ) ?? [],
+    [answers, session],
+  );
+
+  function requestTimedFinish() {
+    if (unansweredQuestions.length > 0) {
+      setShowUnansweredConfirmation(true);
+      return;
+    }
+    void finishTimedSession();
+  }
+
+  useEffect(() => {
+    if (!showUnansweredConfirmation) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setShowUnansweredConfirmation(false);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showUnansweredConfirmation]);
 
   return (
     <WorkspaceShell title="Practice Center">
@@ -666,23 +716,6 @@ function PracticeCenter() {
               )}
 
               <div className="flex flex-wrap items-end gap-4 pt-1">
-                <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
-                  Questions
-                  <select
-                    aria-label="Number of questions"
-                    value={questionCount}
-                    onChange={(e) => setQuestionCount(e.target.value)}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                  >
-                    <option value="5">5 questions</option>
-                    <option value="10">10 questions</option>
-                    <option value="20">20 questions</option>
-                    <option value="all">
-                      All ({generatorPool.length})
-                    </option>
-                  </select>
-                </label>
-
                 <label className="flex items-center gap-2 py-2 text-xs font-semibold text-ink">
                   <input
                     type="checkbox"
@@ -694,31 +727,93 @@ function PracticeCenter() {
                 </label>
 
                 {timedMode && (
-                  <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
-                    Timer (minutes)
+                  <div className="grid gap-1 text-xs font-semibold text-ink-secondary">
+                    <label htmlFor="practice-timer-duration">
+                      Timer (HH:MM:SS)
+                    </label>
                     <input
-                      type="number"
-                      min={1}
-                      max={300}
-                      value={durationMinutes}
-                      onChange={(e) => setDurationMinutes(e.target.value)}
-                      className="w-28 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
+                      id="practice-timer-duration"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="HH:MM:SS"
+                      aria-invalid={invalidDurationTime}
+                      aria-describedby={
+                        invalidDurationTime
+                          ? "practice-timer-duration-error"
+                          : undefined
+                      }
+                      value={
+                        durationTime ||
+                        formatTimer(presetDurationMinutes * 60)
+                      }
+                      onChange={(e) => setDurationTime(e.target.value)}
+                      className="w-32 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
                     />
-                  </label>
+                    {invalidDurationTime && (
+                      <span
+                        id="practice-timer-duration-error"
+                        role="alert"
+                        className="font-normal text-red-700"
+                      >
+                        Enter a valid time as HH:MM:SS.
+                      </span>
+                    )}
+                  </div>
                 )}
 
                 <button
                   type="button"
-                  disabled={generatorPool.length === 0}
+                  disabled={
+                    selectedQuestionCount === 0 || invalidDurationTime
+                  }
                   onClick={startRandomPractice}
                   className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
                 >
-                  Generate Random Practice ({generatorPool.length} available)
+                  Generate Random Practice ({selectedQuestionCount})
                 </button>
               </div>
             </section>
 
-            {requestedLessonId ? (
+            {generatorTopicDialog && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) {
+                    closeGeneratorTopicDialog();
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") closeGeneratorTopicDialog();
+                }}
+              >
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="generator-topic-dialog-title"
+                  className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-xl"
+                >
+                  <header className="mb-4 flex items-center justify-between gap-4">
+                    <h2
+                      id="generator-topic-dialog-title"
+                      className="font-display text-lg font-bold text-ink"
+                    >
+                      {generatorTopicDialog.code} · {generatorTopicDialog.name}
+                    </h2>
+                    <button
+                      type="button"
+                      autoFocus
+                      onClick={closeGeneratorTopicDialog}
+                      className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink"
+                    >
+                      Close
+                    </button>
+                  </header>
+                  {renderGeneratorTopicDialogContent(generatorTopicDialog)}
+                </section>
+              </div>
+            )}
+
+            {requestedLessonId && (
               <section className="space-y-3">
                 <h3 className="font-display text-base font-bold text-ink">
                   Practice by Lesson
@@ -757,7 +852,7 @@ function PracticeCenter() {
                                 title: card.title,
                                 questions: card.questions,
                                 timed: false,
-                                durationMinutes: 0,
+                                durationSeconds: 0,
                                 pastBoardOnly,
                               })
                             }
@@ -772,10 +867,8 @@ function PracticeCenter() {
                                 title: `${card.title} (Timed)`,
                                 questions: shuffleQuestions(card.questions),
                                 timed: true,
-                                durationMinutes: Math.max(
-                                  5,
-                                  card.questions.length * 2,
-                                ),
+                                durationSeconds:
+                                  Math.max(5, card.questions.length * 2) * 60,
                                 pastBoardOnly,
                               })
                             }
@@ -789,276 +882,6 @@ function PracticeCenter() {
                   </div>
                 )}
               </section>
-            ) : (
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selectedTopic && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedTopicId(selectedTopic.parentId ?? null)
-                        }
-                        className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
-                      >
-                        ←{" "}
-                        {selectedTopic.parentId
-                          ? `Back to ${findTopicNode(topicRoots, selectedTopic.parentId)?.name ?? "Parent Topic"}`
-                          : "Back to Topics"}
-                      </button>
-                    )}
-                    <nav
-                      aria-label="Practice topic breadcrumb"
-                      className="flex items-center gap-1 text-xs font-semibold"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTopicId(null)}
-                        className={`${selectedTopic ? "text-ink-secondary hover:text-accent cursor-pointer" : "text-ink"}`}
-                      >
-                        All Topics
-                      </button>
-                      {selectedPath.map((topic, idx) => (
-                        <span key={topic.id} className="flex items-center gap-1">
-                          <span aria-hidden="true" className="text-ink-muted">
-                            /
-                          </span>
-                          <button
-                            type="button"
-                            aria-current={
-                              idx === selectedPath.length - 1 ? "page" : undefined
-                            }
-                            onClick={() => setSelectedTopicId(topic.id)}
-                            className={`${
-                              idx === selectedPath.length - 1
-                                ? "text-ink font-bold"
-                                : "text-ink-secondary hover:text-accent cursor-pointer"
-                            }`}
-                          >
-                            {topic.name}
-                          </button>
-                        </span>
-                      ))}
-                    </nav>
-                  </div>
-
-                  {selectedTopic && currentTopicQuestions.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          startSession({
-                            title: `${selectedTopic.code} · ${selectedTopic.name}`,
-                            questions: shuffleQuestions(currentTopicQuestions),
-                            timed: false,
-                            durationMinutes: 0,
-                            pastBoardOnly,
-                          })
-                        }
-                        className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                      >
-                        Practice Topic ({currentTopicQuestions.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          startSession({
-                            title: `${selectedTopic.code} · ${selectedTopic.name} (Timed)`,
-                            questions: shuffleQuestions(currentTopicQuestions),
-                            timed: true,
-                            durationMinutes: Math.max(
-                              5,
-                              currentTopicQuestions.length * 2,
-                            ),
-                            pastBoardOnly,
-                          })
-                        }
-                        className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                      >
-                        Timed
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {visibleTopics.length > 0 && (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {visibleTopics.map((topic) => {
-                      const subtree = topicSubtreeIds(topic);
-                      const questionsInTree = filteredPool.filter((q) =>
-                        subtree.has(q.subjectId),
-                      );
-                      const pastBoardCount =
-                        questionsInTree.filter(isPastBoardQuestion).length;
-                      const lessonsInTree = (overview?.lessons ?? []).filter(
-                        (lesson) => subtree.has(lesson.subjectId),
-                      ).length;
-
-                      return (
-                        <button
-                          key={topic.id}
-                          type="button"
-                          onClick={() => setSelectedTopicId(topic.id)}
-                          className="flex flex-col justify-between gap-4 rounded-[24px] border border-[var(--border-subtle)] bg-surface p-5 text-left shadow-sm transition-colors hover:border-accent cursor-pointer"
-                        >
-                          <div className="flex w-full items-center justify-between gap-2">
-                            <span className="rounded-full bg-surface-soft px-3 py-1 text-xs font-extrabold text-accent">
-                              {topic.code}
-                            </span>
-                            <span className="text-xs font-bold text-ink-muted">
-                              {topic.children.length > 0
-                                ? `${topic.children.length} subtopic${topic.children.length === 1 ? "" : "s"}`
-                                : `${lessonsInTree} lesson${lessonsInTree === 1 ? "" : "s"}`}
-                            </span>
-                          </div>
-                          <div>
-                            <h4 className="font-display text-base font-bold text-ink">
-                              {topic.name}
-                            </h4>
-                            {topic.description && (
-                              <p className="mt-1 text-xs text-ink-secondary line-clamp-2">
-                                <MathText text={topic.description} />
-                              </p>
-                            )}
-                          </div>
-                          <p className="text-[11px] font-semibold text-ink-muted">
-                            {questionsInTree.length} problem
-                            {questionsInTree.length === 1 ? "" : "s"}
-                            {pastBoardCount > 0
-                              ? ` · ${pastBoardCount} Past Board`
-                              : ""}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedTopic && currentTopicLessons.length > 0 && (
-                  <div className="space-y-2.5">
-                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-ink-muted">
-                      Lessons in {selectedTopic.code}
-                    </h4>
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                      {currentTopicLessons.map((card, idx) => (
-                        <article
-                          key={card.id}
-                          className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm space-y-4"
-                        >
-                          <div>
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                              Step {idx + 1} · {card.subjectCode}
-                            </span>
-                            <h4 className="mt-1 font-display text-base font-bold text-ink">
-                              {card.title}
-                            </h4>
-                            <p className="mt-1 text-xs text-ink-secondary">
-                              {card.questions.length} problem
-                              {card.questions.length === 1 ? "" : "s"}
-                              {card.pastBoardCount > 0
-                                ? ` · ${card.pastBoardCount} Past Board`
-                                : ""}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                startSession({
-                                  title: card.title,
-                                  questions: card.questions,
-                                  timed: false,
-                                  durationMinutes: 0,
-                                  pastBoardOnly,
-                                })
-                              }
-                              className="flex-1 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
-                            >
-                              Practice Lesson
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                startSession({
-                                  title: `${card.title} (Timed)`,
-                                  questions: shuffleQuestions(card.questions),
-                                  timed: true,
-                                  durationMinutes: Math.max(
-                                    5,
-                                    card.questions.length * 2,
-                                  ),
-                                  pastBoardOnly,
-                                })
-                              }
-                              className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                            >
-                              Timed
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {!selectedTopic && unlinkedLessons.length > 0 && (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {unlinkedLessons.map((card) => (
-                      <article
-                        key={card.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm space-y-4"
-                      >
-                        <div>
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                            {card.subjectCode}
-                          </span>
-                          <h4 className="mt-1 font-display text-base font-bold text-ink">
-                            {card.title}
-                          </h4>
-                          <p className="mt-1 text-xs text-ink-secondary">
-                            {card.questions.length} problem
-                            {card.questions.length === 1 ? "" : "s"}
-                            {card.pastBoardCount > 0
-                              ? ` · ${card.pastBoardCount} Past Board`
-                              : ""}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            startSession({
-                              title: card.title,
-                              questions: card.questions,
-                              timed: false,
-                              durationMinutes: 0,
-                              pastBoardOnly,
-                            })
-                          }
-                          className="rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white cursor-pointer"
-                        >
-                          Practice Lesson
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                )}
-
-                {selectedTopic &&
-                  visibleTopics.length === 0 &&
-                  currentTopicLessons.length === 0 && (
-                    <p className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-5 text-xs text-ink-secondary">
-                      No matching practice problems in this Topic yet.
-                    </p>
-                  )}
-
-                {!selectedTopic &&
-                  visibleTopics.length === 0 &&
-                  unlinkedLessons.length === 0 && (
-                    <p className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 text-xs text-ink-secondary">
-                      No matching practice problems available.
-                    </p>
-                  )}
-              </section>
             )}
           </>
         )}
@@ -1067,13 +890,15 @@ function PracticeCenter() {
           <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
               <div>
-                <button
-                  type="button"
-                  onClick={() => setSession(null)}
-                  className="text-xs font-semibold text-accent hover:underline cursor-pointer"
-                >
-                  ← Back to Practice Center
-                </button>
+                {(!session.timed || timedSubmitted) && (
+                  <button
+                    type="button"
+                    onClick={() => setSession(null)}
+                    className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                  >
+                    ← Back to Practice Center
+                  </button>
+                )}
                 <h2 className="mt-1 text-xl font-bold text-ink">
                   {session.title}
                 </h2>
@@ -1095,16 +920,6 @@ function PracticeCenter() {
                   >
                     Time left: {formatTimer(secondsRemaining)}
                   </span>
-                  {!timedSubmitted && (
-                    <button
-                      type="button"
-                      disabled={isScoringTimed}
-                      onClick={() => void finishTimedSession()}
-                      className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
-                    >
-                      {isScoringTimed ? "Scoring..." : "Finish & Score"}
-                    </button>
-                  )}
                 </div>
               )}
             </div>
@@ -1126,6 +941,8 @@ function PracticeCenter() {
                 return (
                   <div
                     key={q.id}
+                    role="group"
+                    aria-label={`Question ${idx + 1}`}
                     className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-5 space-y-3"
                   >
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
@@ -1225,6 +1042,82 @@ function PracticeCenter() {
                 );
               })}
             </div>
+            {session.timed && !timedSubmitted && (
+              <div
+                role="group"
+                aria-label="Timed practice actions"
+                className="flex justify-end border-t border-[var(--border-subtle)] pt-4"
+              >
+                <button
+                  type="button"
+                  disabled={isScoringTimed}
+                  onClick={requestTimedFinish}
+                  className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
+                >
+                  {isScoringTimed ? "Scoring..." : "Finish & Score"}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {showUnansweredConfirmation && session?.timed && !timedSubmitted && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setShowUnansweredConfirmation(false);
+              }
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="unanswered-confirmation-title"
+              className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-2xl sm:p-6"
+            >
+              <h2
+                id="unanswered-confirmation-title"
+                className="font-display text-lg font-bold text-ink"
+              >
+                Unanswered questions
+              </h2>
+              <p className="mt-2 text-sm text-ink-secondary">
+                You have {unansweredQuestions.length} unanswered question
+                {unansweredQuestions.length === 1 ? "" : "s"}. Ignore them and
+                proceed to finish scoring?
+              </p>
+              <ol className="mt-4 max-h-64 list-decimal space-y-2 overflow-y-auto pl-5 text-sm text-ink">
+                {unansweredQuestions.map(({ question, number }) => (
+                  <li key={question.id} className="rounded-xl bg-canvas p-3">
+                    <span className="font-semibold">Q{number}</span>
+                    <p className="mt-1 text-ink-secondary">
+                      <MathText text={question.prompt} />
+                    </p>
+                  </li>
+                ))}
+              </ol>
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setShowUnansweredConfirmation(false)}
+                  className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-surface-soft cursor-pointer"
+                >
+                  Continue answering
+                </button>
+                <button
+                  type="button"
+                  disabled={isScoringTimed}
+                  onClick={() => {
+                    setShowUnansweredConfirmation(false);
+                    void finishTimedSession();
+                  }}
+                  className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
+                >
+                  Ignore unanswered and finish
+                </button>
+              </div>
+            </section>
           </div>
         )}
       </div>

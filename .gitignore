@@ -3,9 +3,11 @@ dist/
 .next/
 .turbo/
 coverage/
+graphify-out/
 playwright-report/
 test-results/
 *.tsbuildinfo
+
 
 # Environment secrets (never commit real credentials)
 .env

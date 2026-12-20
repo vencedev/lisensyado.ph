@@ -1,28 +1,222 @@
 import {
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
+  QueuesService,
+  type StudyPlanRefreshPayload,
+} from '../../infra/redis/queues.service.js';
+import {
   studyPlanItems,
+  studyPlannerSetups,
   studySessions,
   studySubjectTargets,
 } from '../../db/schema.js';
-import { LearningService, toManilaDateStr } from '../learning/learning.service.js';
+import {
+  LearningService,
+  toManilaDateStr,
+} from '../learning/learning.service.js';
+import { PracticeAttemptService } from '../learning/practice-attempt.service.js';
 import { UsersService } from '../users/users.service.js';
 import type {
   CreateStudyPlanItemDto,
   LogStudySessionDto,
+  PlannerActivityType,
   StudyPlanItemDto,
   StudyPlannerDto,
+  TodayRecommendationItemDto,
+  TodayRecommendationsDto,
   UpdateSubjectTargetDto,
   WeakTopicDto,
 } from './planner.dto.js';
 import { ProgressService } from './progress.service.js';
+
+export function resolveTaskHref(
+  task: { subjectCode: string; title: string; itemType: string },
+  lessons: Array<{
+    id: string;
+    subjectCode: string;
+    rootSubjectCode?: string;
+    title: string;
+    completed: boolean;
+    locked: boolean;
+  }>,
+): { href: string; isCompletedLesson: boolean } {
+  if (
+    task.itemType === 'practice' &&
+    task.title.startsWith('Topic Practice Problems: ')
+  ) {
+    return { href: '/practice', isCompletedLesson: false };
+  }
+  if (
+    task.itemType === 'flashcards' &&
+    task.title.startsWith('Topic Flashcards: ')
+  ) {
+    return { href: '/flash-cards', isCompletedLesson: false };
+  }
+
+  const prefix = 'Study Lesson: ';
+  const explicitTitle = task.title.startsWith(prefix)
+    ? task.title.slice(prefix.length).trim().toLowerCase()
+    : null;
+
+  const matchedByTitle = explicitTitle
+    ? lessons.find((l) => l.title.trim().toLowerCase() === explicitTitle)
+    : lessons.find(
+        (l) =>
+          (l.subjectCode === task.subjectCode ||
+            l.rootSubjectCode === task.subjectCode) &&
+          task.title.toLowerCase().includes(l.title.trim().toLowerCase()),
+      );
+
+  const firstIncompleteInSubject =
+    lessons.find(
+      (l) => l.subjectCode === task.subjectCode && !l.completed && !l.locked,
+    ) ?? lessons.find((l) => l.subjectCode === task.subjectCode && !l.locked);
+
+  const targetLesson = matchedByTitle ?? firstIncompleteInSubject ?? null;
+
+  if (task.itemType === 'lesson') {
+    const isCompletedLesson = Boolean(matchedByTitle?.completed);
+    return {
+      href: targetLesson
+        ? `/modules?lessonId=${encodeURIComponent(targetLesson.id)}`
+        : '/modules',
+      isCompletedLesson,
+    };
+  }
+  if (task.itemType === 'practice') {
+    return {
+      href: targetLesson
+        ? `/practice?lessonId=${encodeURIComponent(targetLesson.id)}`
+        : '/practice',
+      isCompletedLesson: false,
+    };
+  }
+  if (task.itemType === 'flashcards') {
+    return {
+      href: targetLesson
+        ? `/flash-cards?lessonId=${encodeURIComponent(targetLesson.id)}`
+        : '/flash-cards',
+      isCompletedLesson: false,
+    };
+  }
+  if (task.itemType === 'mock_exam') {
+    return { href: '/mock-exams', isCompletedLesson: false };
+  }
+  return {
+    href: targetLesson
+      ? `/modules?lessonId=${encodeURIComponent(targetLesson.id)}`
+      : '/modules',
+    isCompletedLesson: false,
+  };
+}
+
+export function buildTodayRecommendations(input: {
+  todayDate: string;
+  visibleScheduleThrough: string;
+  plannerSetupCompleted: boolean;
+  plannerDiagnosticCompleted: boolean;
+  incompleteScheduleTasks: Array<{
+    id: string;
+    subjectCode: string;
+    title: string;
+    itemType: string;
+    scheduledDate: string;
+    targetMinutes: number;
+    createdAt: Date;
+    href?: string;
+  }>;
+  hasCompletedTaskToday: boolean;
+}): TodayRecommendationsDto {
+  const items: TodayRecommendationItemDto[] = [];
+
+  if (!input.plannerSetupCompleted) {
+    items.push({
+      id: 'setup-planner',
+      kind: 'planner_setup',
+      title: 'Set up your Study Planner',
+      subtitle:
+        'Choose a study method and three Topics, then build a plan for lessons, practice, and flashcards.',
+      href: '/planner',
+      ctaLabel: 'Set up planner',
+      subjectCode: null,
+      scheduledDate: null,
+      isOverdue: false,
+    });
+  }
+
+  if (input.plannerSetupCompleted && !input.plannerDiagnosticCompleted) {
+    items.push({
+      id: 'complete-planner-diagnostic',
+      kind: 'planner_diagnostic',
+      title: 'Complete your planner diagnostic',
+      subtitle:
+        'Assess your selected Topics to prioritize practice, flashcards, and lessons in your schedule.',
+      href: '/planner',
+      ctaLabel: 'Open planner',
+      subjectCode: null,
+      scheduledDate: null,
+      isOverdue: false,
+    });
+  }
+
+  const orderedTasks = input.incompleteScheduleTasks
+    .filter(
+      (task) =>
+        task.scheduledDate >= input.todayDate &&
+        task.scheduledDate <= input.visibleScheduleThrough,
+    )
+    .sort(
+      (a, b) =>
+        a.scheduledDate.localeCompare(b.scheduledDate) ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+
+  for (const task of orderedTasks) {
+    const isOverdue = task.scheduledDate < input.todayDate;
+    const isUpcoming = task.scheduledDate > input.todayDate;
+    const subtitle = isOverdue
+      ? `Overdue from ${task.scheduledDate} · ${task.targetMinutes} min`
+      : isUpcoming
+        ? `Scheduled for ${task.scheduledDate} · ${task.targetMinutes} min`
+        : `Scheduled for today · ${task.targetMinutes} min`;
+    items.push({
+      id: `task-${task.id}`,
+      kind: isOverdue ? 'overdue_task' : 'today_task',
+      title: task.title,
+      subtitle,
+      href: task.href ?? '/modules',
+      ctaLabel: isOverdue ? 'Catch up' : 'Open task',
+      subjectCode: task.subjectCode,
+      scheduledDate: task.scheduledDate,
+      isOverdue,
+    });
+  }
+
+  const status: 'ok' | 'all_done' | 'empty' =
+    items.length > 0
+      ? 'ok'
+      : input.hasCompletedTaskToday
+        ? 'all_done'
+        : 'empty';
+
+  return {
+    status,
+    todayDate: input.todayDate,
+    plannerSetupCompleted: input.plannerSetupCompleted,
+    plannerDiagnosticCompleted: input.plannerDiagnosticCompleted,
+    items,
+  };
+}
 
 function addDaysManila(baseDateStr: string, offsetDays: number): string {
   const [y, m, d] = baseDateStr.split('-').map(Number);
@@ -36,14 +230,232 @@ function diffDays(fromDateStr: string, toDateStr: string): number {
   return Math.max(0, Math.ceil((to - from) / 86_400_000));
 }
 
+export function getAverageLessonsPerDay(
+  remainingLessons: number,
+  daysUntilExam: number | null,
+): number {
+  if (remainingLessons <= 0) return 0;
+  const planningDays = Math.max(1, daysUntilExam ?? 7);
+  return Math.ceil(remainingLessons / planningDays);
+}
+
+export function getTopicPriority(
+  masteryPct: number,
+  diagnosticAccuracyPct: number | null,
+): 'high' | 'medium' | 'low' {
+  const score = diagnosticAccuracyPct ?? masteryPct;
+  return score < 60 ? 'high' : score < 80 ? 'medium' : 'low';
+}
+
+type SubjectTreeNode = {
+  id: string;
+  code: string;
+  children: SubjectTreeNode[];
+};
+
+type AdaptiveStudyActivity = {
+  subjectCode: string;
+  title: string;
+  itemType: PlannerActivityType;
+  targetMinutes: number;
+};
+
+export function buildAdaptiveStudyActivities(input: {
+  topics: SubjectTreeNode[];
+  lessons: Array<{
+    id: string;
+    subjectId: string;
+    subjectCode: string;
+    title: string;
+    estimatedMinutes: number;
+    locked: boolean;
+    completed: boolean;
+    practicePerfected: boolean;
+  }>;
+  practiceQuestions: Array<{
+    subjectId: string;
+    subjectCode: string;
+    sourceLessonId: string | null;
+  }>;
+  flashcards: Array<{
+    subjectId: string;
+    subjectCode: string;
+    sourceLessonId: string | null;
+  }>;
+  prioritizedSubjectCodes: string[];
+  diagnosticTopicCodes: Set<string>;
+}): AdaptiveStudyActivity[] {
+  const rootCodeBySubjectId = mapSubjectToRootTopicCode(input.topics);
+  const priorityBySubject = new Map(
+    input.prioritizedSubjectCodes.map((code, index) => [code, index]),
+  );
+  const activities: AdaptiveStudyActivity[] = [];
+
+  for (const lesson of input.lessons) {
+    if (lesson.locked) continue;
+    const subjectCode =
+      rootCodeBySubjectId.get(lesson.subjectId) ?? lesson.subjectCode;
+    if (
+      input.diagnosticTopicCodes.size > 0 &&
+      !input.diagnosticTopicCodes.has(subjectCode)
+    ) {
+      continue;
+    }
+
+    if (!lesson.completed) {
+      activities.push({
+        subjectCode,
+        title: `Study Lesson: ${lesson.title}`,
+        itemType: 'lesson',
+        targetMinutes: Math.max(10, lesson.estimatedMinutes),
+      });
+    }
+    if (
+      !lesson.practicePerfected &&
+      input.practiceQuestions.some(
+        (question) => question.sourceLessonId === lesson.id,
+      )
+    ) {
+      activities.push({
+        subjectCode,
+        title: `Practice Problems: ${lesson.title}`,
+        itemType: 'practice',
+        targetMinutes: 20,
+      });
+    }
+    if (input.flashcards.some((card) => card.sourceLessonId === lesson.id)) {
+      activities.push({
+        subjectCode,
+        title: `Flashcards: ${lesson.title}`,
+        itemType: 'flashcards',
+        targetMinutes: 15,
+      });
+    }
+  }
+
+  for (const root of input.topics) {
+    const subjectCode = root.code;
+    if (
+      input.diagnosticTopicCodes.size > 0 &&
+      !input.diagnosticTopicCodes.has(subjectCode)
+    ) {
+      continue;
+    }
+    const hasUnlinkedQuestions = input.practiceQuestions.some(
+      (question) =>
+        question.sourceLessonId === null &&
+        (rootCodeBySubjectId.get(question.subjectId) ??
+          question.subjectCode) === subjectCode,
+    );
+    const hasUnlinkedCards = input.flashcards.some(
+      (card) =>
+        card.sourceLessonId === null &&
+        (rootCodeBySubjectId.get(card.subjectId) ?? card.subjectCode) ===
+          subjectCode,
+    );
+    if (hasUnlinkedQuestions) {
+      activities.push({
+        subjectCode,
+        title: `Topic Practice Problems: ${subjectCode}`,
+        itemType: 'practice',
+        targetMinutes: 20,
+      });
+    }
+    if (hasUnlinkedCards) {
+      activities.push({
+        subjectCode,
+        title: `Topic Flashcards: ${subjectCode}`,
+        itemType: 'flashcards',
+        targetMinutes: 15,
+      });
+    }
+  }
+
+  return activities.sort(
+    (a, b) =>
+      (priorityBySubject.get(a.subjectCode) ?? Number.MAX_SAFE_INTEGER) -
+      (priorityBySubject.get(b.subjectCode) ?? Number.MAX_SAFE_INTEGER),
+  );
+}
+
+function mapSubjectToRootTopicCode(
+  topics: SubjectTreeNode[],
+): Map<string, string> {
+  const rootCodeBySubjectId = new Map<string, string>();
+  const visit = (topic: SubjectTreeNode, rootCode: string) => {
+    rootCodeBySubjectId.set(topic.id, rootCode);
+    for (const child of topic.children) {
+      visit(child, rootCode);
+    }
+  };
+  for (const root of topics) visit(root, root.code);
+  return rootCodeBySubjectId;
+}
+
 @Injectable()
-export class PlannerService {
+export class PlannerService implements OnModuleInit {
+  private readonly logger = new Logger(PlannerService.name);
+
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly progressService: ProgressService,
     private readonly learningService: LearningService,
     private readonly usersService: UsersService,
+    private readonly practiceAttemptService: PracticeAttemptService,
+    @Optional() private readonly queuesService?: QueuesService,
   ) {}
+
+  onModuleInit(): void {
+    this.queuesService?.registerStudyPlanRefreshHandler((payload) =>
+      this.refreshConfiguredSchedules(payload),
+    );
+  }
+
+  async refreshConfiguredSchedules(
+    payload: StudyPlanRefreshPayload = {},
+  ): Promise<void> {
+    const schedules = await this.requireDb()
+      .select({
+        userId: studyPlannerSetups.userId,
+        programId: studyPlannerSetups.programId,
+        dailyMinutes: studyPlannerSetups.dailyMinutes,
+      })
+      .from(studyPlannerSetups)
+      .where(
+        and(
+          payload.userId
+            ? eq(studyPlannerSetups.userId, payload.userId)
+            : undefined,
+          payload.programId
+            ? eq(studyPlannerSetups.programId, payload.programId)
+            : undefined,
+        ),
+      );
+
+    const failures: string[] = [];
+    for (const schedule of schedules) {
+      try {
+        await this.generateAdaptiveSchedule(
+          schedule.userId,
+          schedule.programId,
+          schedule.dailyMinutes,
+        );
+      } catch (error) {
+        failures.push(`${schedule.userId}/${schedule.programId}`);
+        this.logger.error(
+          `Unable to refresh study plan for ${schedule.userId}/${schedule.programId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    if (failures.length > 0) {
+      throw new Error(
+        `Failed to refresh ${failures.length} configured study plan(s)`,
+      );
+    }
+  }
 
   private requireDb(): Database {
     if (!this.db) {
@@ -70,6 +482,10 @@ export class PlannerService {
       targetRows,
       planRows,
       sessionRows,
+      setupRows,
+      overdueRows,
+      anyPlanRows,
+      diagnosticPerformance,
     ] = await Promise.all([
       this.progressService.getProgramProgress(userId, programId),
       this.usersService.findById(userId),
@@ -95,7 +511,10 @@ export class PlannerService {
             lte(studyPlanItems.scheduledDate, weekEndStr),
           ),
         )
-        .orderBy(asc(studyPlanItems.scheduledDate), asc(studyPlanItems.createdAt)),
+        .orderBy(
+          asc(studyPlanItems.scheduledDate),
+          asc(studyPlanItems.createdAt),
+        ),
       db
         .select()
         .from(studySessions)
@@ -107,17 +526,59 @@ export class PlannerService {
         )
         .orderBy(desc(studySessions.completedAt))
         .limit(20),
+      db
+        .select()
+        .from(studyPlannerSetups)
+        .where(
+          and(
+            eq(studyPlannerSetups.userId, userId),
+            eq(studyPlannerSetups.programId, programId),
+          ),
+        )
+        .limit(1),
+      db
+        .select({
+          id: studyPlanItems.id,
+          scheduledDate: studyPlanItems.scheduledDate,
+        })
+        .from(studyPlanItems)
+        .where(
+          and(
+            eq(studyPlanItems.userId, userId),
+            eq(studyPlanItems.programId, programId),
+            isNull(studyPlanItems.completedAt),
+            lte(studyPlanItems.scheduledDate, todayStr),
+          ),
+        ),
+      db
+        .select({ id: studyPlanItems.id })
+        .from(studyPlanItems)
+        .where(
+          and(
+            eq(studyPlanItems.userId, userId),
+            eq(studyPlanItems.programId, programId),
+          ),
+        )
+        .limit(1),
+      this.practiceAttemptService.getLatestDiagnosticPerformance(
+        userId,
+        programId,
+      ),
     ]);
 
-    const boardExamDate =
-      user?.targetExamDate ?? season?.boardExamDate ?? null;
+    const setupRow = setupRows[0] ?? null;
+    const setupCompleted =
+      Boolean(setupRow) || anyPlanRows.length > 0 || targetRows.length > 0;
+    const overdueCount = overdueRows.filter(
+      (r) => r.scheduledDate < todayStr,
+    ).length;
+
+    const boardExamDate = user?.targetExamDate ?? season?.boardExamDate ?? null;
     const daysUntilExam = boardExamDate
       ? diffDays(todayStr, boardExamDate)
       : null;
 
-    const targetMap = new Map(
-      targetRows.map((row) => [row.subjectCode, row]),
-    );
+    const targetMap = new Map(targetRows.map((row) => [row.subjectCode, row]));
 
     const loggedBySubjectThisWeek = new Map<string, number>();
     const activeDaySet = new Set<string>();
@@ -146,12 +607,22 @@ export class PlannerService {
       ),
     );
 
+    const diagnosticByTopic = new Map(
+      (diagnosticPerformance?.topics ?? []).map((topic) => [
+        topic.subjectCode,
+        topic,
+      ]),
+    );
     const weakTopics: WeakTopicDto[] = progress.subjects
       .map((sub) => {
-        const priority: 'high' | 'medium' | 'low' =
-          sub.masteryPct < 50 ? 'high' : sub.masteryPct < 75 ? 'medium' : 'low';
-        const reason =
-          sub.lessonsCompleted === 0
+        const diagnostic = diagnosticByTopic.get(sub.subjectCode);
+        const priority = getTopicPriority(
+          sub.masteryPct,
+          diagnostic?.accuracyPct ?? null,
+        );
+        const reason = diagnostic
+          ? `Diagnostic accuracy ${diagnostic.accuracyPct}% across ${diagnostic.total} questions.`
+          : sub.lessonsCompleted === 0
             ? 'No lessons completed yet in this subject.'
             : sub.masteryPct < 50
               ? `Low mastery (${sub.masteryPct}%) — prioritize lessons and practice drills.`
@@ -164,7 +635,7 @@ export class PlannerService {
           masteryPct: sub.masteryPct,
           lessonsCompleted: sub.lessonsCompleted,
           lessonsTotal: sub.lessonsTotal,
-          examAccuracyPct: progress.averageExamPct,
+          examAccuracyPct: diagnostic?.accuracyPct ?? progress.averageExamPct,
           priority,
           reason,
         };
@@ -261,7 +732,164 @@ export class PlannerService {
         completedAt: row.completedAt.toISOString(),
       })),
       recommendations,
+      setupCompleted,
+      setupCompletedAt: setupRow
+        ? setupRow.setupCompletedAt.toISOString()
+        : null,
+      savedDailyMinutes: setupRow?.dailyMinutes ?? null,
+      overdueCount,
     };
+  }
+
+  /**
+   * Saves the dailyMinutes preference and replaces the user's plan with the
+   * activities generated from their current planner setup and diagnostic.
+   */
+  async completeSetup(
+    userId: string,
+    programId: string,
+    dailyMinutes = 90,
+  ): Promise<StudyPlannerDto> {
+    const safeMinutes = Math.min(600, Math.max(30, Math.round(dailyMinutes)));
+    const db = this.requireDb();
+    const now = new Date();
+    await db
+      .insert(studyPlannerSetups)
+      .values({
+        userId,
+        programId,
+        dailyMinutes: safeMinutes,
+        setupCompletedAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [studyPlannerSetups.userId, studyPlannerSetups.programId],
+        set: {
+          dailyMinutes: safeMinutes,
+          setupCompletedAt: now,
+          updatedAt: now,
+        },
+      });
+    return this.generateAdaptiveSchedule(userId, programId, safeMinutes);
+  }
+
+  /**
+   * Planner-driven recommendations mirror the schedule visible for the current week.
+   */
+  async getTodayRecommendations(
+    userId: string,
+    programId: string,
+    now = new Date(),
+  ): Promise<TodayRecommendationsDto> {
+    const db = this.requireDb();
+    const todayDate = toManilaDateStr(now);
+    const visibleScheduleThrough = addDaysManila(todayDate, 6);
+
+    const [
+      setupRows,
+      anyPlanRows,
+      anyTargetRows,
+      planRows,
+      diagnostic,
+      overview,
+    ] = await Promise.all([
+      db
+        .select({ id: studyPlannerSetups.id })
+        .from(studyPlannerSetups)
+        .where(
+          and(
+            eq(studyPlannerSetups.userId, userId),
+            eq(studyPlannerSetups.programId, programId),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: studyPlanItems.id })
+        .from(studyPlanItems)
+        .where(
+          and(
+            eq(studyPlanItems.userId, userId),
+            eq(studyPlanItems.programId, programId),
+          ),
+        )
+        .limit(1),
+      db
+        .select({ id: studySubjectTargets.id })
+        .from(studySubjectTargets)
+        .where(
+          and(
+            eq(studySubjectTargets.userId, userId),
+            eq(studySubjectTargets.programId, programId),
+          ),
+        )
+        .limit(1),
+      db
+        .select({
+          id: studyPlanItems.id,
+          subjectCode: studyPlanItems.subjectCode,
+          title: studyPlanItems.title,
+          itemType: studyPlanItems.itemType,
+          scheduledDate: studyPlanItems.scheduledDate,
+          targetMinutes: studyPlanItems.targetMinutes,
+          completedAt: studyPlanItems.completedAt,
+          createdAt: studyPlanItems.createdAt,
+        })
+        .from(studyPlanItems)
+        .where(
+          and(
+            eq(studyPlanItems.userId, userId),
+            eq(studyPlanItems.programId, programId),
+            gte(studyPlanItems.scheduledDate, todayDate),
+            lte(studyPlanItems.scheduledDate, visibleScheduleThrough),
+          ),
+        )
+        .orderBy(
+          asc(studyPlanItems.scheduledDate),
+          asc(studyPlanItems.createdAt),
+        ),
+      this.practiceAttemptService.getLatestDiagnosticPerformance(
+        userId,
+        programId,
+      ),
+      this.learningService.getProgramOverview(userId, programId),
+    ]);
+
+    const plannerSetupCompleted =
+      setupRows.length > 0 ||
+      anyPlanRows.length > 0 ||
+      anyTargetRows.length > 0;
+    const rootCodeBySubjectId = mapSubjectToRootTopicCode(overview.topics);
+    const lessonsWithRootCode = overview.lessons.map((lesson) => ({
+      id: lesson.id,
+      subjectCode: lesson.subjectCode,
+      rootSubjectCode: rootCodeBySubjectId.get(lesson.subjectId),
+      title: lesson.title,
+      completed: lesson.completed,
+      locked: lesson.locked,
+    }));
+    const incompleteTasks = planRows
+      .filter((r) => r.completedAt === null)
+      .map((r) => {
+        const resolved = resolveTaskHref(r, lessonsWithRootCode);
+        return {
+          ...r,
+          href: resolved.href,
+          isCompletedLesson: resolved.isCompletedLesson,
+        };
+      })
+      .filter((r) => !r.isCompletedLesson);
+    const hasCompletedTaskToday = planRows.some(
+      (r) => r.scheduledDate === todayDate && r.completedAt !== null,
+    );
+
+    return buildTodayRecommendations({
+      todayDate,
+      visibleScheduleThrough,
+      plannerSetupCompleted,
+      plannerDiagnosticCompleted: diagnostic !== null,
+      incompleteScheduleTasks: incompleteTasks,
+      hasCompletedTaskToday,
+    });
   }
 
   async upsertSubjectTarget(
@@ -307,10 +935,32 @@ export class PlannerService {
       userId,
       programId,
     );
+    const diagnostic =
+      await this.practiceAttemptService.getLatestDiagnosticPerformance(
+        userId,
+        programId,
+      );
+    const diagnosticTopicCodes = new Set(
+      diagnostic?.topics.map((topic) => topic.subjectCode) ?? [],
+    );
 
     const prioritizedSubjects =
-      current.weakTopics.length > 0
+      current.weakTopics.filter(
+        (topic) =>
+          diagnosticTopicCodes.size === 0 ||
+          diagnosticTopicCodes.has(topic.subjectCode),
+      ).length > 0
         ? current.weakTopics
+            .filter(
+              (topic) =>
+                diagnosticTopicCodes.size === 0 ||
+                diagnosticTopicCodes.has(topic.subjectCode),
+            )
+            .sort(
+              (a, b) =>
+                (a.examAccuracyPct ?? a.masteryPct) -
+                (b.examAccuracyPct ?? b.masteryPct),
+            )
         : [
             {
               subjectCode: current.programCode,
@@ -324,22 +974,30 @@ export class PlannerService {
             },
           ];
 
-    // Weight weakest subjects more heavily across the 7-day window
-    const weightedSlots: WeakTopicDto[] = [];
-    for (const topic of prioritizedSubjects) {
-      const weight =
-        topic.priority === 'high' ? 3 : topic.priority === 'medium' ? 2 : 1;
-      for (let i = 0; i < weight; i += 1) weightedSlots.push(topic);
-    }
-
-    const incompleteBySubject = new Map<string, string[]>();
-    for (const lesson of overview.lessons) {
-      if (!lesson.locked && !lesson.completed) {
-        const list = incompleteBySubject.get(lesson.subjectCode) ?? [];
-        list.push(lesson.title);
-        incompleteBySubject.set(lesson.subjectCode, list);
-      }
-    }
+    const activities = buildAdaptiveStudyActivities({
+      topics: overview.topics,
+      lessons: overview.lessons,
+      practiceQuestions: overview.practiceQuestions,
+      flashcards: overview.flashcards,
+      prioritizedSubjectCodes: prioritizedSubjects.map(
+        (topic) => topic.subjectCode,
+      ),
+      diagnosticTopicCodes,
+    });
+    const planningDays = Math.max(1, current.daysUntilExam ?? 7);
+    const getActivityDayOffset = (index: number) =>
+      Math.min(
+        planningDays - 1,
+        Math.floor((index * planningDays) / Math.max(1, activities.length)),
+      );
+    const dailyActivityMinutes = new Map<number, number>();
+    activities.forEach((activity, index) => {
+      const dayOffset = getActivityDayOffset(index);
+      dailyActivityMinutes.set(
+        dayOffset,
+        (dailyActivityMinutes.get(dayOffset) ?? 0) + activity.targetMinutes,
+      );
+    });
 
     const itemsToInsert: Array<{
       userId: string;
@@ -352,50 +1010,25 @@ export class PlannerService {
       isAutoGenerated: boolean;
     }> = [];
 
-    for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
-      const scheduledDate = addDaysManila(todayStr, dayOffset);
-      const topic = weightedSlots[dayOffset % weightedSlots.length];
-      const nextLessons = incompleteBySubject.get(topic.subjectCode) ?? [];
-      const lessonTitle = nextLessons.shift();
-
-      if (dayOffset === 6) {
-        itemsToInsert.push({
-          userId,
-          programId,
-          subjectCode: topic.subjectCode,
-          title: `Timed Mock / Practice Review (${topic.subjectCode})`,
-          itemType: 'mock_exam',
-          scheduledDate,
-          targetMinutes: dailyMinutes,
-          isAutoGenerated: true,
-        });
-      } else {
-        const primaryMinutes = Math.max(30, Math.round(dailyMinutes * 0.65));
-        const drillMinutes = Math.max(15, dailyMinutes - primaryMinutes);
-        itemsToInsert.push({
-          userId,
-          programId,
-          subjectCode: topic.subjectCode,
-          title: lessonTitle
-            ? `Study Lesson: ${lessonTitle}`
-            : `Review ${topic.subjectName} Concepts`,
-          itemType: 'lesson',
-          scheduledDate,
-          targetMinutes: primaryMinutes,
-          isAutoGenerated: true,
-        });
-        itemsToInsert.push({
-          userId,
-          programId,
-          subjectCode: topic.subjectCode,
-          title: `${topic.subjectCode} Practice & Flashcards`,
-          itemType: 'practice',
-          scheduledDate,
-          targetMinutes: drillMinutes,
-          isAutoGenerated: true,
-        });
-      }
-    }
+    activities.forEach((activity, index) => {
+      const dayOffset = getActivityDayOffset(index);
+      itemsToInsert.push({
+        userId,
+        programId,
+        subjectCode: activity.subjectCode,
+        title: activity.title,
+        itemType: activity.itemType,
+        scheduledDate: addDaysManila(todayStr, dayOffset),
+        targetMinutes: Math.max(
+          10,
+          Math.round(
+            (dailyMinutes * activity.targetMinutes) /
+              (dailyActivityMinutes.get(dayOffset) ?? activity.targetMinutes),
+          ),
+        ),
+        isAutoGenerated: true,
+      });
+    });
 
     await db.transaction(async (tx) => {
       await tx
@@ -404,9 +1037,6 @@ export class PlannerService {
           and(
             eq(studyPlanItems.userId, userId),
             eq(studyPlanItems.programId, programId),
-            eq(studyPlanItems.isAutoGenerated, true),
-            isNull(studyPlanItems.completedAt),
-            gte(studyPlanItems.scheduledDate, todayStr),
           ),
         );
       if (itemsToInsert.length > 0) {
@@ -504,16 +1134,18 @@ export class PlannerService {
       ? new Date(dto.startedAt)
       : new Date(now.getTime() - dto.durationMinutes * 60_000);
 
-    await this.requireDb().insert(studySessions).values({
-      userId,
-      programId,
-      subjectCode: dto.subjectCode.trim(),
-      activityType: dto.activityType,
-      durationMinutes: dto.durationMinutes,
-      notes: dto.notes?.trim() || null,
-      startedAt,
-      completedAt: now,
-    });
+    await this.requireDb()
+      .insert(studySessions)
+      .values({
+        userId,
+        programId,
+        subjectCode: dto.subjectCode.trim(),
+        activityType: dto.activityType,
+        durationMinutes: dto.durationMinutes,
+        notes: dto.notes?.trim() || null,
+        startedAt,
+        completedAt: now,
+      });
 
     await this.learningService.checkInToday(userId);
     return this.getStudyPlanner(userId, programId, now);

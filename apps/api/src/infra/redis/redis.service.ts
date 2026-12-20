@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 
 const SESSION_PREFIX = 'sess:';
 const RATE_LIMIT_PREFIX = 'rl:';
+const ACTIVE_TIME_SESSION_PREFIX = 'tsess:';
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -132,6 +133,46 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     if (!client) return;
     try {
       await client.del(`${SESSION_PREFIX}${tokenHash}`);
+    } catch {
+      // Best-effort cache invalidation.
+    }
+  }
+
+  async getActiveTimeSession<T>(userId: string): Promise<T | null> {
+    const client = this.readyClient;
+    if (!client) return null;
+    try {
+      const raw = await client.get(`${ACTIVE_TIME_SESSION_PREFIX}${userId}`);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async setActiveTimeSession(
+    userId: string,
+    value: unknown,
+    ttlSeconds = 300,
+  ): Promise<void> {
+    const client = this.readyClient;
+    if (!client || ttlSeconds <= 0) return;
+    try {
+      await client.set(
+        `${ACTIVE_TIME_SESSION_PREFIX}${userId}`,
+        JSON.stringify(value),
+        'EX',
+        Math.floor(ttlSeconds),
+      );
+    } catch {
+      // Best-effort cache write; PostgreSQL remains authoritative.
+    }
+  }
+
+  async deleteActiveTimeSession(userId: string): Promise<void> {
+    const client = this.readyClient;
+    if (!client) return;
+    try {
+      await client.del(`${ACTIVE_TIME_SESSION_PREFIX}${userId}`);
     } catch {
       // Best-effort cache invalidation.
     }

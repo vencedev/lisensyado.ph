@@ -29,6 +29,9 @@ function ModulesContent() {
       void queryClient.invalidateQueries({
         queryKey: ["learning", "notifications"],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["planner", "today", programId],
+      });
     },
   });
 

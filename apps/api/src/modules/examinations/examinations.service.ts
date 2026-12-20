@@ -23,9 +23,25 @@ import { gradeAnswer } from '../content/grading.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import type {
   ExamAttemptDetailDto,
+  ExamDiagnosticDto,
   ProgramExamsDto,
+  ReadinessStatusDto,
   SubjectScoreDto,
 } from './examinations.dto.js';
+
+export const DIAGNOSTIC_SCORING_VERSION = 'v1';
+export const DIAGNOSTIC_MIN_SAMPLE = 3;
+
+export function classifyDiagnosticBand(
+  correct: number,
+  total: number,
+): 'not_enough_data' | 'needs_review' | 'developing' | 'strong' {
+  if (total < DIAGNOSTIC_MIN_SAMPLE) return 'not_enough_data';
+  const pct = Math.round((correct / total) * 100);
+  if (pct < 60) return 'needs_review';
+  if (pct < 80) return 'developing';
+  return 'strong';
+}
 
 export const EXAM_GRACE_MS = 30_000;
 
@@ -161,6 +177,7 @@ export class ExaminationsService implements OnModuleInit {
         title: exams.title,
         description: exams.description,
         durationMinutes: exams.durationMinutes,
+        examType: exams.examType,
         isFreePreview: exams.isFreePreview,
       })
       .from(exams)
@@ -188,7 +205,14 @@ export class ExaminationsService implements OnModuleInit {
       .limit(10);
 
     return {
-      exams: programExams,
+      exams: programExams.map((e) => ({
+        id: e.id,
+        title: e.title,
+        description: e.description,
+        durationMinutes: e.durationMinutes,
+        examType: EXAM_TYPES.find((t) => t === e.examType) ?? 'other',
+        isFreePreview: e.isFreePreview,
+      })),
       recentAttempts: attempts.map((a) => ({
         ...a,
         startedAt: a.startedAt.toISOString(),
@@ -835,6 +859,210 @@ export class ExaminationsService implements OnModuleInit {
       attemptsByMonth,
       overallAverageScorePct:
         totalPctCount > 0 ? Math.round(totalPctSum / totalPctCount) : null,
+    };
+  }
+
+  async getAttemptDiagnostic(
+    userId: string,
+    attemptId: string,
+  ): Promise<ExamDiagnosticDto> {
+    const db = this.requireDb();
+    const [row] = await db
+      .select({
+        id: examAttempts.id,
+        userId: examAttempts.userId,
+        examId: examAttempts.examId,
+        status: examAttempts.status,
+        score: examAttempts.score,
+        totalItems: examAttempts.totalItems,
+        submittedAt: examAttempts.submittedAt,
+        subjectBreakdownJson: examAttempts.subjectBreakdownJson,
+        examTitle: exams.title,
+        examType: exams.examType,
+      })
+      .from(examAttempts)
+      .innerJoin(exams, eq(examAttempts.examId, exams.id))
+      .where(eq(examAttempts.id, attemptId))
+      .limit(1);
+
+    if (!row || row.userId !== userId) {
+      throw new NotFoundException('Exam attempt not found');
+    }
+    if (row.status === 'in_progress') {
+      throw new BadRequestException(
+        'Diagnostic report is available only after submitting the attempt.',
+      );
+    }
+
+    let breakdown: SubjectScoreDto[] = [];
+    if (row.subjectBreakdownJson) {
+      try {
+        const parsed = JSON.parse(row.subjectBreakdownJson) as unknown;
+        if (Array.isArray(parsed)) {
+          breakdown = parsed as SubjectScoreDto[];
+        }
+      } catch {
+        breakdown = [];
+      }
+    }
+
+    const previousRows = await db
+      .select({
+        id: examAttempts.id,
+        score: examAttempts.score,
+        totalItems: examAttempts.totalItems,
+        submittedAt: examAttempts.submittedAt,
+      })
+      .from(examAttempts)
+      .where(
+        and(
+          eq(examAttempts.userId, userId),
+          eq(examAttempts.examId, row.examId),
+        ),
+      )
+      .orderBy(desc(examAttempts.submittedAt));
+
+    const previousAttempts = previousRows
+      .filter((r) => r.id !== row.id && r.score !== null && r.totalItems > 0)
+      .map((r) => ({
+        attemptId: r.id,
+        score: r.score,
+        totalItems: r.totalItems,
+        accuracyPct: Math.round(((r.score ?? 0) / r.totalItems) * 100),
+        submittedAt: r.submittedAt ? r.submittedAt.toISOString() : null,
+      }));
+
+    const accuracyPct =
+      row.totalItems > 0
+        ? Math.round(((row.score ?? 0) / row.totalItems) * 100)
+        : 0;
+
+    return {
+      attemptId: row.id,
+      examId: row.examId,
+      examTitle: row.examTitle,
+      examType: EXAM_TYPES.find((t) => t === row.examType) ?? 'other',
+      scoringVersion: DIAGNOSTIC_SCORING_VERSION,
+      disclaimer:
+        'This readiness check is a learning diagnostic based on provisional thresholds (<60% Needs review, 60–79% Developing, 80%+ Strong), not an official licensure exam prediction.',
+      score: row.score,
+      totalItems: row.totalItems,
+      accuracyPct,
+      submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
+      subjects: breakdown.map((s) => ({
+        subjectCode: s.subjectCode,
+        correct: s.correct,
+        total: s.total,
+        accuracyPct: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+        band: classifyDiagnosticBand(s.correct, s.total),
+      })),
+      previousAttempts,
+    };
+  }
+
+  /**
+   * Trustworthy read-only diagnosis status for a Program.
+   * ONLY `status = 'submitted'` attempts of `examType = 'readiness_check'` qualify.
+   * Expired, in-progress, and other exam types never qualify.
+   */
+  async getReadinessStatus(
+    userId: string,
+    programId: string,
+  ): Promise<ReadinessStatusDto> {
+    const db = this.requireDb();
+    const publishedChecks = await db
+      .select({
+        id: exams.id,
+        title: exams.title,
+        description: exams.description,
+        durationMinutes: exams.durationMinutes,
+        examType: exams.examType,
+        isFreePreview: exams.isFreePreview,
+      })
+      .from(exams)
+      .where(
+        and(
+          eq(exams.programId, programId),
+          eq(exams.examType, 'readiness_check'),
+          eq(exams.isPublished, true),
+        ),
+      )
+      .orderBy(asc(exams.createdAt));
+
+    const activeExam = publishedChecks[0] ?? null;
+
+    let availability: 'available' | 'locked' | 'unavailable' = 'unavailable';
+    let availabilityReason: string | null =
+      'No Readiness Check exam is currently published for this program. You can continue studying normally.';
+
+    if (activeExam) {
+      if (activeExam.isFreePreview) {
+        availability = 'available';
+        availabilityReason = null;
+      } else {
+        const entitled = await this.paymentsService.hasActiveEntitlement(
+          userId,
+          programId,
+        );
+        if (entitled) {
+          availability = 'available';
+          availabilityReason = null;
+        } else {
+          availability = 'locked';
+          availabilityReason =
+            'This Readiness Check requires an active subscription. Your lessons and free preview content remain accessible.';
+        }
+      }
+    }
+
+    const submittedRows = await db
+      .select({
+        id: examAttempts.id,
+        score: examAttempts.score,
+        totalItems: examAttempts.totalItems,
+        submittedAt: examAttempts.submittedAt,
+      })
+      .from(examAttempts)
+      .innerJoin(exams, eq(examAttempts.examId, exams.id))
+      .where(
+        and(
+          eq(examAttempts.userId, userId),
+          eq(exams.programId, programId),
+          eq(exams.examType, 'readiness_check'),
+          eq(examAttempts.status, 'submitted'),
+        ),
+      )
+      .orderBy(desc(examAttempts.submittedAt));
+
+    const latest = submittedRows[0] ?? null;
+    const latestAccuracyPct =
+      latest && latest.score !== null && latest.totalItems > 0
+        ? Math.round((latest.score / latest.totalItems) * 100)
+        : null;
+
+    return {
+      programId,
+      completed: submittedRows.length > 0,
+      availability,
+      availabilityReason,
+      exam: activeExam
+        ? {
+            id: activeExam.id,
+            title: activeExam.title,
+            description: activeExam.description,
+            durationMinutes: activeExam.durationMinutes,
+            examType: 'readiness_check',
+            isFreePreview: activeExam.isFreePreview,
+          }
+        : null,
+      latestSubmittedAttemptId: latest?.id ?? null,
+      latestSubmittedAt: latest?.submittedAt
+        ? latest.submittedAt.toISOString()
+        : null,
+      latestScore: latest?.score ?? null,
+      latestTotalItems: latest?.totalItems ?? null,
+      latestAccuracyPct,
+      submittedAttemptCount: submittedRows.length,
     };
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DetailedSolutionCard } from "@/components/content/DetailedSolutionCard";
 import { MathText } from "@/components/content/MathText";
 import { api } from "@/lib/api";
@@ -69,6 +69,18 @@ export function LessonPracticePanel({
   const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isDialogOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsDialogOpen(false);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isDialogOpen]);
 
   const practiceQuery = useQuery({
     queryKey: ["learning", "lesson-practice", lessonId],
@@ -158,22 +170,102 @@ export function LessonPracticePanel({
   const displayProgress = submitResult?.progress ?? progress;
 
   return (
-    <section
-      aria-label="Lesson practice problems"
-      className="space-y-4 rounded-2xl border p-4 sm:p-5"
-      style={{
-        backgroundColor: theme.surfaceSoft,
-        borderColor: theme.border,
-      }}
-    >
+    <>
+      <section
+        aria-label="Lesson practice problems summary"
+        className="space-y-3 rounded-2xl border p-4 sm:p-5"
+        style={{
+          backgroundColor: theme.surfaceSoft,
+          borderColor: theme.border,
+        }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+              Topic Mastery Check · Easy, Medium &amp; Hard
+            </p>
+            <h4 className="mt-0.5 text-base font-bold text-ink">
+              Lesson Practice Problems ({questions.length})
+            </h4>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Retake this set until perfected. Your best score counts directly
+              toward Topic Mastery.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <span
+              className="rounded-full border px-2.5 py-1"
+              style={{
+                backgroundColor: theme.sidebar,
+                borderColor: theme.border,
+              }}
+            >
+              Best: {displayProgress.bestPercentage}%
+            </span>
+            <span
+              className="rounded-full border px-2.5 py-1"
+              style={{
+                backgroundColor: theme.sidebar,
+                borderColor: theme.border,
+              }}
+            >
+              Attempts: {displayProgress.attemptsCount}
+            </span>
+            {displayProgress.perfected && (
+              <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-white">
+                Perfected ✓
+              </span>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isDialogOpen}
+          onClick={() => setIsDialogOpen(true)}
+          className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
+        >
+          {submitResult ? "Review mastery check" : "Start mastery check"}
+        </button>
+      </section>
+
+      {isDialogOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-3 sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsDialogOpen(false);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lesson-mastery-check-title"
+            className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-3xl border p-4 shadow-2xl sm:p-6"
+            style={{
+              backgroundColor: theme.sidebar,
+              borderColor: theme.border,
+            }}
+          >
+            <div
+              className="space-y-4 rounded-2xl border p-4 sm:p-5"
+              style={{
+                backgroundColor: theme.surfaceSoft,
+                borderColor: theme.border,
+              }}
+            >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
             Topic Mastery Check · Easy, Medium &amp; Hard
           </p>
-          <h4 className="mt-0.5 text-base font-bold text-ink">
+          <h2
+            id="lesson-mastery-check-title"
+            className="mt-0.5 text-base font-bold text-ink"
+          >
             Lesson Practice Problems ({questions.length})
-          </h4>
+          </h2>
           <p className="mt-0.5 text-xs text-ink-secondary">
             Retake this set until perfected. Your best score counts directly
             toward Topic Mastery.
@@ -203,6 +295,15 @@ export function LessonPracticePanel({
               Perfected ✓
             </span>
           )}
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setIsDialogOpen(false)}
+            className="rounded-lg border px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:bg-surface cursor-pointer"
+            style={{ borderColor: theme.border }}
+          >
+            Close
+          </button>
         </div>
       </div>
 
@@ -394,6 +495,10 @@ export function LessonPracticePanel({
           </button>
         </div>
       )}
-    </section>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
   );
 }

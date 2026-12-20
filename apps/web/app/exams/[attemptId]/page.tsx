@@ -40,6 +40,18 @@ function ExamAttemptInner() {
     },
   });
 
+  const { data: diagnostic } = useQuery({
+    queryKey: ["exams", "attempt", attemptId, "diagnostic"],
+    enabled: Boolean(attempt && attempt.status !== "in_progress"),
+    queryFn: async () => {
+      const res = await api.GET("/exams/attempts/{attemptId}/diagnostic", {
+        params: { path: { attemptId } },
+      });
+      if (res.error) return null;
+      return res.data ?? null;
+    },
+  });
+
   useEffect(() => {
     if (attempt?.status !== "in_progress") return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
@@ -139,20 +151,50 @@ function ExamAttemptInner() {
 
             {attempt.status !== "in_progress" &&
               attempt.subjectBreakdown.length > 0 && (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {attempt.subjectBreakdown.map((sb) => (
-                    <div
-                      key={sb.subjectCode}
-                      className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4"
-                    >
-                      <div className="text-xs font-semibold text-accent">
-                        {sb.subjectCode}
-                      </div>
-                      <div className="mt-1 text-base font-bold text-ink">
-                        {sb.correct} / {sb.total}
-                      </div>
-                    </div>
-                  ))}
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {attempt.subjectBreakdown.map((sb) => {
+                      const diag = diagnostic?.subjects.find(
+                        (s) => s.subjectCode === sb.subjectCode,
+                      );
+                      const bandLabel =
+                        diag?.band === "strong"
+                          ? "Strong"
+                          : diag?.band === "developing"
+                            ? "Developing"
+                            : diag?.band === "needs_review"
+                              ? "Needs review"
+                              : diag?.band === "not_enough_data"
+                                ? "Not enough data"
+                                : null;
+                      return (
+                        <div
+                          key={sb.subjectCode}
+                          className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-accent">
+                              {sb.subjectCode}
+                            </span>
+                            {bandLabel && (
+                              <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-bold text-ink-secondary">
+                                {bandLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 text-base font-bold text-ink">
+                            {sb.correct} / {sb.total}
+                            {diag ? ` (${diag.accuracyPct}%)` : ""}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {diagnostic?.examType === "readiness_check" && (
+                    <p className="text-[11px] text-ink-muted">
+                      {diagnostic.disclaimer} (Scoring v{diagnostic.scoringVersion})
+                    </p>
+                  )}
                 </div>
               )}
 

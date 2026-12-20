@@ -29,6 +29,7 @@ import {
   LogStudySessionDto,
   StudyPlanItemDto,
   StudyPlannerDto,
+  TodayRecommendationsDto,
   UpdateSubjectTargetDto,
 } from './planner.dto.js';
 import { PlannerService } from './planner.service.js';
@@ -72,6 +73,30 @@ export class PlannerController {
       programId,
       dto.dailyMinutes,
     );
+  }
+
+  @Post('programs/:programId/setup')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: StudyPlannerDto })
+  completeSetup(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: GenerateAdaptivePlanDto,
+  ): Promise<StudyPlannerDto> {
+    return this.plannerService.completeSetup(
+      req.user.id,
+      programId,
+      dto.dailyMinutes,
+    );
+  }
+
+  @Get('programs/:programId/today')
+  @ApiOkResponse({ type: TodayRecommendationsDto })
+  getTodayRecommendations(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+  ): Promise<TodayRecommendationsDto> {
+    return this.plannerService.getTodayRecommendations(req.user.id, programId);
   }
 
   @Post('programs/:programId/items')

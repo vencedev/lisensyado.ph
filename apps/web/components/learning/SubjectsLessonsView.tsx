@@ -255,6 +255,14 @@ export function SubjectsLessonsView({
   const activeLesson =
     topicLessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
   const activeLessonId = activeLesson?.id;
+  const previousActiveLessonIdRef = useRef(activeLessonId);
+
+  useEffect(() => {
+    if (activeLessonId && previousActiveLessonIdRef.current !== activeLessonId) {
+      window.scrollTo(0, 0);
+    }
+    previousActiveLessonIdRef.current = activeLessonId;
+  }, [activeLessonId]);
 
   useEffect(() => {
     if (previewMode || !activeLesson || lastVisitedLessonRef.current === activeLesson.id) {

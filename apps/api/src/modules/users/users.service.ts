@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { and, asc, eq, inArray } from 'drizzle-orm';
@@ -10,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { StorageService } from '../../common/storage.service.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
+import { QueuesService } from '../../infra/redis/queues.service.js';
 import { users } from '../../db/schema.js';
 import {
   MAX_PROFILE_IMAGE_BYTES,
@@ -52,6 +54,7 @@ export class UsersService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly storage: StorageService,
+    @Optional() private readonly queuesService?: QueuesService,
   ) {}
 
   private requireDb(): Database {
@@ -211,22 +214,35 @@ export class UsersService {
     userId: string,
     targetExamDate: string,
   ): Promise<void> {
+    const existing = await this.findById(userId);
     await this.requireDb()
       .update(users)
       .set({ targetExamDate })
       .where(eq(users.id, userId));
+    if (existing && existing.targetExamDate !== targetExamDate) {
+      await this.queuesService?.scheduleStudyPlanRefresh(userId);
+    }
   }
 
   async updateProfile(
     userId: string,
-    input: { fullName: string; nickname?: string | null; targetExamDate: string },
+    input: {
+      fullName: string;
+      nickname?: string | null;
+      targetExamDate: string;
+    },
   ): Promise<PublicUser> {
     const fullName = input.fullName.trim();
     if (fullName.length < 2) {
-      throw new BadRequestException('Account name must be at least 2 characters');
+      throw new BadRequestException(
+        'Account name must be at least 2 characters',
+      );
     }
 
     const nickname = input.nickname?.trim() || null;
+    const existing = await this.findById(userId);
+    if (!existing) throw new NotFoundException('User profile was not found');
+    const examDateChanged = existing.targetExamDate !== input.targetExamDate;
     const [updated] = await this.requireDb()
       .update(users)
       .set({ fullName, nickname, targetExamDate: input.targetExamDate })
@@ -241,6 +257,9 @@ export class UsersService {
         avatarObjectKey: users.avatarObjectKey,
       });
     if (!updated) throw new NotFoundException('User profile was not found');
+    if (examDateChanged) {
+      await this.queuesService?.scheduleStudyPlanRefresh(userId);
+    }
     return this.toPublicUser(updated);
   }
 
@@ -253,11 +272,7 @@ export class UsersService {
     if (!extension) {
       throw new BadRequestException('Unsupported profile image content type');
     }
-    if (
-      !Number.isInteger(size) ||
-      size < 1 ||
-      size > MAX_PROFILE_IMAGE_BYTES
-    ) {
+    if (!Number.isInteger(size) || size < 1 || size > MAX_PROFILE_IMAGE_BYTES) {
       throw new BadRequestException('Profile image must be 5 MB or smaller');
     }
 
@@ -271,7 +286,10 @@ export class UsersService {
     return { uploadUrl, objectKey };
   }
 
-  async setProfileImage(userId: string, objectKey: string): Promise<PublicUser> {
+  async setProfileImage(
+    userId: string,
+    objectKey: string,
+  ): Promise<PublicUser> {
     const expectedPrefix = `${PROFILE_IMAGE_PREFIX}${userId}/`;
     if (!objectKey.startsWith(expectedPrefix)) {
       throw new BadRequestException('Invalid profile image object key');
@@ -313,7 +331,10 @@ export class UsersService {
       role: row.role,
       targetExamDate: row.targetExamDate,
       avatarUrl: row.avatarObjectKey
-        ? await this.storage.createPresignedDownloadUrl(row.avatarObjectKey, 3600)
+        ? await this.storage.createPresignedDownloadUrl(
+            row.avatarObjectKey,
+            3600,
+          )
         : null,
     };
   }
