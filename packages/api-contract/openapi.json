@@ -1351,6 +1351,135 @@
         ]
       }
     },
+    "/admin/users/{userId}/status": {
+      "patch": {
+        "operationId": "AdminController_updateUserStatus",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An Admin cannot ban their own account"
+          },
+          "409": {
+            "description": "Cannot ban the last active Admin"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{userId}": {
+      "delete": {
+        "operationId": "AdminController_deleteUserAccount",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "An Admin cannot delete their own account"
+          },
+          "409": {
+            "description": "Cannot delete the last active Admin"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{userId}/subscriptions": {
+      "delete": {
+        "operationId": "AdminController_revokeUserSubscriptions",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSubscriptionRevocationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
     "/admin/programs/{programId}/leaderboard-management": {
       "get": {
         "operationId": "AdminController_getLeaderboardManagement",
@@ -1581,6 +1710,160 @@
         "x-any-required-capabilities": [
           "exams.manage_mock_boards",
           "exams.manage_classifications"
+        ]
+      }
+    },
+    "/admin/payments/programs/{programId}/board-exam-date": {
+      "get": {
+        "operationId": "AdminPaymentsController_getBoardExamDate",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProgramBoardExamDateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-capabilities": [
+          "payments.manage_plans"
+        ]
+      }
+    },
+    "/admin/payments/plans": {
+      "post": {
+        "operationId": "AdminPaymentsController_createPlan",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSubscriptionPlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionPlanDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-capabilities": [
+          "payments.manage_plans"
+        ]
+      }
+    },
+    "/admin/payments/plans/{planId}": {
+      "patch": {
+        "operationId": "AdminPaymentsController_updatePlan",
+        "parameters": [
+          {
+            "name": "planId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSubscriptionPlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionPlanDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-capabilities": [
+          "payments.manage_plans"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminPaymentsController_deletePlan",
+        "parameters": [
+          {
+            "name": "planId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-capabilities": [
+          "payments.manage_plans"
         ]
       }
     },
@@ -4739,6 +5022,45 @@
         ]
       }
     },
+    "/payments/admin/plans/image-upload-url": {
+      "post": {
+        "operationId": "PaymentsController_createPlanImageUploadUrl",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanImageUploadRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanImageUploadUrlDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "payments"
+        ],
+        "x-required-capabilities": [
+          "payments.manage_plans"
+        ]
+      }
+    },
     "/payments/subscriptions": {
       "get": {
         "operationId": "PaymentsController_listMySubscriptions",
@@ -5804,6 +6126,7 @@
                 "exams.manage_mock_boards",
                 "payments.view_proofs",
                 "payments.review_proofs",
+                "payments.manage_plans",
                 "support.view_threads",
                 "support.reply"
               ]
@@ -5898,7 +6221,8 @@
           },
           "actorUserId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "staffRoleId": {
             "type": "string",
@@ -6452,6 +6776,9 @@
           "allowMultipleSessions": {
             "type": "boolean"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "targetExamDate": {
             "type": "string",
             "nullable": true
@@ -6464,6 +6791,7 @@
           "nickname",
           "role",
           "allowMultipleSessions",
+          "isActive",
           "targetExamDate"
         ]
       },
@@ -6578,6 +6906,33 @@
         },
         "required": [
           "role"
+        ]
+      },
+      "UpdateUserStatusDto": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
+      },
+      "AdminSubscriptionRevocationDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revokedCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "userId",
+          "revokedCount"
         ]
       },
       "LeaderboardSeasonDto": {
@@ -6737,6 +7092,188 @@
           "title",
           "description",
           "durationMinutes"
+        ]
+      },
+      "AdminProgramBoardExamDateDto": {
+        "type": "object",
+        "properties": {
+          "boardExamDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          }
+        },
+        "required": [
+          "boardExamDate"
+        ]
+      },
+      "CreateSubscriptionPlanDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "pricePhp": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "seasonal"
+            ]
+          },
+          "durationDays": {
+            "type": "number",
+            "minimum": 1
+          },
+          "paymentLink": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://pay.example.com/plan"
+          },
+          "imageObjectKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "pricePhp",
+          "durationType",
+          "programId"
+        ]
+      },
+      "SubscriptionPlanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "programId": {
+            "type": "string"
+          },
+          "programCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "pricePhp": {
+            "type": "number"
+          },
+          "durationType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "seasonal"
+            ]
+          },
+          "durationDays": {
+            "type": "number",
+            "nullable": true
+          },
+          "seasonalBoardExamDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "qrImageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "qrImageDownloadUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentLink": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "programId",
+          "programCode",
+          "name",
+          "description",
+          "pricePhp",
+          "durationType",
+          "durationDays",
+          "seasonalBoardExamDate",
+          "qrImageUrl",
+          "qrImageDownloadUrl",
+          "paymentLink"
+        ]
+      },
+      "UpdateSubscriptionPlanDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "pricePhp": {
+            "type": "number",
+            "minimum": 0
+          },
+          "durationType": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "seasonal"
+            ]
+          },
+          "durationDays": {
+            "type": "number",
+            "minimum": 1
+          },
+          "paymentLink": {
+            "type": "string",
+            "format": "uri",
+            "example": "https://pay.example.com/plan"
+          },
+          "imageObjectKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "link",
+              "image"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "pricePhp",
+          "durationType",
+          "programId",
+          "paymentMethod"
         ]
       },
       "SubjectProgressDto": {
@@ -10100,11 +10637,17 @@
           },
           "contentType": {
             "type": "string",
-            "example": "application/pdf"
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
           },
           "contentLength": {
             "type": "number",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 2147483647
           }
         },
         "required": [
@@ -10229,39 +10772,40 @@
           "back"
         ]
       },
-      "SubscriptionPlanDto": {
+      "PlanImageUploadRequestDto": {
         "type": "object",
         "properties": {
-          "id": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          },
+          "contentLength": {
+            "type": "number",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contentType",
+          "contentLength"
+        ]
+      },
+      "PlanImageUploadUrlDto": {
+        "type": "object",
+        "properties": {
+          "uploadUrl": {
             "type": "string"
           },
-          "programId": {
-            "type": "string"
-          },
-          "programCode": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "pricePhp": {
-            "type": "number"
-          },
-          "durationDays": {
-            "type": "number"
-          },
-          "qrImageUrl": {
+          "objectKey": {
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "programId",
-          "programCode",
-          "name",
-          "pricePhp",
-          "durationDays",
-          "qrImageUrl"
+          "uploadUrl",
+          "objectKey"
         ]
       },
       "SubscriptionDto": {
@@ -10375,11 +10919,21 @@
         "properties": {
           "contentType": {
             "type": "string",
-            "example": "image/png"
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          },
+          "contentLength": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5242880
           }
         },
         "required": [
-          "contentType"
+          "contentType",
+          "contentLength"
         ]
       },
       "ProofUploadUrlDto": {

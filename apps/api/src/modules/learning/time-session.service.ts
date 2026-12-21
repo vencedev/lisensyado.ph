@@ -8,16 +8,7 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import {
-  and,
-  count,
-  desc,
-  eq,
-  gte,
-  inArray,
-  lte,
-  sql,
-} from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
@@ -74,7 +65,10 @@ export function computeHeartbeatDeltaSeconds(
   if (rawDeltaSeconds < MIN_HEARTBEAT_DELTA_SECONDS) {
     return { deltaSeconds: 0, timedOut: false };
   }
-  return { deltaSeconds: Math.min(rawDeltaSeconds, timeoutSeconds), timedOut: false };
+  return {
+    deltaSeconds: Math.min(rawDeltaSeconds, timeoutSeconds),
+    timedOut: false,
+  };
 }
 
 export function isSameActivity(
@@ -120,7 +114,9 @@ function assertDateString(value: string, fieldName: string): void {
     Number.isNaN(parsed.getTime()) ||
     parsed.toISOString().slice(0, 10) !== value
   ) {
-    throw new BadRequestException(`${fieldName} must be a valid YYYY-MM-DD date`);
+    throw new BadRequestException(
+      `${fieldName} must be a valid YYYY-MM-DD date`,
+    );
   }
 }
 
@@ -152,6 +148,10 @@ export class TimeSessionService implements OnModuleInit {
     this.queuesService.registerStudyTimeExpiryHandler(async (sessionId) => {
       await this.expireStaleSession(sessionId);
     });
+  }
+
+  async clearRuntimeStateForAccountDeletion(userId: string): Promise<void> {
+    await this.redisService.deleteActiveTimeSession(userId);
   }
 
   private requireDb(): Database {
@@ -224,12 +224,22 @@ export class TimeSessionService implements OnModuleInit {
         throw new NotFoundException('Lesson not found');
       }
       if (!lesson.unlocked) {
-        throw new ForbiddenException('Lesson access requires an active subscription');
+        throw new ForbiddenException(
+          'Lesson access requires an active subscription',
+        );
       }
-      if (!programId && 'programId' in lesson && typeof lesson.programId === 'string') {
+      if (
+        !programId &&
+        'programId' in lesson &&
+        typeof lesson.programId === 'string'
+      ) {
         programId = lesson.programId;
       }
-      if (!subjectId && 'subjectId' in lesson && typeof lesson.subjectId === 'string') {
+      if (
+        !subjectId &&
+        'subjectId' in lesson &&
+        typeof lesson.subjectId === 'string'
+      ) {
         subjectId = lesson.subjectId;
       }
     }
@@ -273,7 +283,10 @@ export class TimeSessionService implements OnModuleInit {
         .where(eq(learningTimeSessions.id, row.id))
         .limit(1);
       if (!current || current.status !== 'active') return current ?? row;
-      if (now.getTime() - current.lastHeartbeatAt.getTime() <= timeoutSeconds * 1000) {
+      if (
+        now.getTime() - current.lastHeartbeatAt.getTime() <=
+        timeoutSeconds * 1000
+      ) {
         return current;
       }
       const [expired] = await tx
@@ -441,12 +454,20 @@ export class TimeSessionService implements OnModuleInit {
         metadata: { activityType: dto.activityType },
       });
 
-      return { row: created, deduplicated: false, switched: activeRows.length > 0 };
+      return {
+        row: created,
+        deduplicated: false,
+        switched: activeRows.length > 0,
+      };
     });
 
     const out = this.toDto(result.row, now, result.deduplicated);
     if (result.row.status === 'active') {
-      await this.redisService.setActiveTimeSession(userId, out, timeoutSeconds + 60);
+      await this.redisService.setActiveTimeSession(
+        userId,
+        out,
+        timeoutSeconds + 60,
+      );
       await this.queuesService.scheduleStudyTimeExpiry(
         result.row.id,
         (timeoutSeconds + 10) * 1000,
@@ -595,7 +616,11 @@ export class TimeSessionService implements OnModuleInit {
 
     const dto = this.toDto(updated.row, now, updated.duplicate);
     if (updated.row.status === 'active') {
-      await this.redisService.setActiveTimeSession(userId, dto, timeoutSeconds + 60);
+      await this.redisService.setActiveTimeSession(
+        userId,
+        dto,
+        timeoutSeconds + 60,
+      );
       await this.queuesService.scheduleStudyTimeExpiry(
         sessionId,
         (timeoutSeconds + 10) * 1000,
@@ -760,7 +785,11 @@ export class TimeSessionService implements OnModuleInit {
     });
 
     const dto = this.toDto(updated, now);
-    await this.redisService.setActiveTimeSession(userId, dto, timeoutSeconds + 60);
+    await this.redisService.setActiveTimeSession(
+      userId,
+      dto,
+      timeoutSeconds + 60,
+    );
     await this.queuesService.scheduleStudyTimeExpiry(
       sessionId,
       (timeoutSeconds + 10) * 1000,
@@ -797,8 +826,11 @@ export class TimeSessionService implements OnModuleInit {
 
       const deltaSeconds =
         row.status === 'active'
-          ? computeHeartbeatDeltaSeconds(row.lastHeartbeatAt, now, timeoutSeconds)
-              .deltaSeconds
+          ? computeHeartbeatDeltaSeconds(
+              row.lastHeartbeatAt,
+              now,
+              timeoutSeconds,
+            ).deltaSeconds
           : 0;
 
       const [stopped] = await tx
@@ -868,7 +900,9 @@ export class TimeSessionService implements OnModuleInit {
       .orderBy(desc(learningTimeSessions.startedAt));
 
     const subjectIds = Array.from(
-      new Set(rows.map((r) => r.subjectId).filter((id): id is string => Boolean(id))),
+      new Set(
+        rows.map((r) => r.subjectId).filter((id): id is string => Boolean(id)),
+      ),
     );
     const subjectRows =
       subjectIds.length > 0
@@ -886,7 +920,10 @@ export class TimeSessionService implements OnModuleInit {
     const weekStartStr = addDaysManila(todayStr, -6);
     const dayMap = new Map<string, { seconds: number; count: number }>();
     const subjectAgg = new Map<string, SubjectStudyTimeDto>();
-    const activityAgg = new Map<TimeSessionActivityType, ActivityStudyTimeDto>();
+    const activityAgg = new Map<
+      TimeSessionActivityType,
+      ActivityStudyTimeDto
+    >();
 
     let todaySeconds = 0;
     let weekSeconds = 0;

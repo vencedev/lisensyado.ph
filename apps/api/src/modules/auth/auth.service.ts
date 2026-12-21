@@ -117,6 +117,7 @@ export class AuthService {
     const existing = await this.usersService.findByEmail(dto.email);
     if (
       !existing?.passwordHash ||
+      !existing.isActive ||
       !verifyPassword(dto.password, existing.passwordHash)
     ) {
       throw new UnauthorizedException('Invalid email or password');
@@ -138,13 +139,14 @@ export class AuthService {
         .select({
           id: users.id,
           allowMultipleSessions: users.allowMultipleSessions,
+          isActive: users.isActive,
         })
         .from(users)
         .where(eq(users.id, userId))
         .for('update')
         .limit(1);
-      if (!lockedUser) {
-        throw new UnauthorizedException('User account was not found');
+      if (!lockedUser?.isActive) {
+        throw new UnauthorizedException('User account is unavailable');
       }
 
       await tx
@@ -691,13 +693,13 @@ export class AuthService {
 
     const cached = await this.redisService?.getSession<UserSummary>(tokenHash);
     if (cached?.id === row.userId) {
-      return this.usersService.findById(cached.id);
+      return this.usersService.findActiveById(cached.id);
     }
 
     const remainingSeconds = Math.floor(
       (row.expiresAt.getTime() - Date.now()) / 1000,
     );
-    const user = await this.usersService.findById(row.userId);
+    const user = await this.usersService.findActiveById(row.userId);
     if (!user) return null;
     if (remainingSeconds > 0) {
       await this.redisService?.setSession(
@@ -715,6 +717,18 @@ export class AuthService {
       .delete(sessions)
       .where(eq(sessions.tokenHash, tokenHash));
     await this.redisService?.deleteSession(tokenHash);
+  }
+
+  async revokeUserSessions(userId: string): Promise<void> {
+    const revoked = await this.requireDb()
+      .delete(sessions)
+      .where(eq(sessions.userId, userId))
+      .returning({ tokenHash: sessions.tokenHash });
+    const redisService = this.redisService;
+    if (!redisService) return;
+    await Promise.all(
+      revoked.map(({ tokenHash }) => redisService.deleteSession(tokenHash)),
+    );
   }
 
   getGoogleAuthUrl(): string {

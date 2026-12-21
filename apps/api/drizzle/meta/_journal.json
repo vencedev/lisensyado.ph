@@ -253,6 +253,34 @@
       "when": 1797776813857,
       "tag": "0035_wayfinder_diagnostic_source",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797827914287,
+      "tag": "0036_harsh_marvel_apes",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797828890432,
+      "tag": "0037_slimy_the_call",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797834848428,
+      "tag": "0038_mute_glorian",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797836336318,
+      "tag": "0039_parched_captain_cross",
+      "breakpoints": true
     }
   ]
 }

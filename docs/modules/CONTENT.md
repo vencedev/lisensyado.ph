@@ -40,9 +40,11 @@ text remains plain text.
   structured JSON and stored in object storage. PDF, image, and video lesson
   materials are not retained in the replacement reader.
 - Material files use the configured S3-compatible object storage and are
-  uploaded with short-lived presigned URLs. PDFs are limited to 25 MiB;
-  JPEG/PNG/WebP images are limited to 10 MiB. SVG and other active formats are
-  not accepted. Video materials are HTTPS links and are opened externally.
+  uploaded with short-lived presigned URLs. Admin-managed uploads accept PDFs
+  and JPEG/PNG/WebP images without an application-level size cap; the storage
+  provider and PostgreSQL metadata column still impose their technical limits.
+  Image uploads are checked against their declared type and signature. Video
+  materials are HTTPS links and are opened externally.
 - Material metadata is persisted in PostgreSQL. Reviewee learning responses
   include signed file URLs only for lessons the Reviewee can access; locked
   lessons do not expose their material URLs.

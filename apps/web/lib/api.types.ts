@@ -590,6 +590,54 @@ export interface paths {
         patch: operations["AdminController_updateUserRole"];
         trace?: never;
     };
+    "/admin/users/{userId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AdminController_updateUserStatus"];
+        trace?: never;
+    };
+    "/admin/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AdminController_deleteUserAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AdminController_revokeUserSubscriptions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/programs/{programId}/leaderboard-management": {
         parameters: {
             query?: never;
@@ -668,6 +716,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/payments/programs/{programId}/board-exam-date": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminPaymentsController_getBoardExamDate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payments/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminPaymentsController_createPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/payments/plans/{planId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["AdminPaymentsController_deletePlan"];
+        options?: never;
+        head?: never;
+        patch: operations["AdminPaymentsController_updatePlan"];
         trace?: never;
     };
     "/progress/programs/{programId}": {
@@ -1870,6 +1966,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payments/admin/plans/image-upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PaymentsController_createPlanImageUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payments/subscriptions": {
         parameters: {
             query?: never;
@@ -2261,7 +2373,7 @@ export interface components {
         UpdateStaffRoleDto: {
             name?: string;
             description?: string | null;
-            capabilities?: ("users.view" | "users.manage_sessions" | "program_changes.view" | "program_changes.decide" | "courses.manage_programs" | "courses.manage_topics" | "content.view" | "content.manage" | "leaderboards.view" | "leaderboards.manage_schedule" | "exams.manage_classifications" | "exams.manage_mock_boards" | "payments.view_proofs" | "payments.review_proofs" | "support.view_threads" | "support.reply")[];
+            capabilities?: ("users.view" | "users.manage_sessions" | "program_changes.view" | "program_changes.decide" | "courses.manage_programs" | "courses.manage_topics" | "content.view" | "content.manage" | "leaderboards.view" | "leaderboards.manage_schedule" | "exams.manage_classifications" | "exams.manage_mock_boards" | "payments.view_proofs" | "payments.review_proofs" | "payments.manage_plans" | "support.view_threads" | "support.reply")[];
             /** @enum {string} */
             programScope?: "all" | "selected";
             programIds?: string[];
@@ -2284,7 +2396,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            actorUserId: string;
+            actorUserId: string | null;
             /** Format: uuid */
             staffRoleId: string | null;
             /** Format: uuid */
@@ -2431,6 +2543,7 @@ export interface components {
             /** @enum {string} */
             role: "reviewee" | "admin";
             allowMultipleSessions: boolean;
+            isActive: boolean;
             targetExamDate: string | null;
         };
         ProgramChangeRequestDto: {
@@ -2460,6 +2573,14 @@ export interface components {
         UpdateUserRoleDto: {
             /** @enum {string} */
             role: "reviewee" | "admin";
+        };
+        UpdateUserStatusDto: {
+            isActive: boolean;
+        };
+        AdminSubscriptionRevocationDto: {
+            /** Format: uuid */
+            userId: string;
+            revokedCount: number;
         };
         LeaderboardSeasonDto: {
             /** Format: uuid */
@@ -2508,6 +2629,60 @@ export interface components {
             /** @default true */
             isPublished: boolean;
             questionIds?: string[];
+        };
+        AdminProgramBoardExamDateDto: {
+            /** Format: date */
+            boardExamDate: string | null;
+        };
+        CreateSubscriptionPlanDto: {
+            name: string;
+            description: string;
+            pricePhp: number;
+            /** @enum {string} */
+            durationType: "fixed" | "seasonal";
+            durationDays?: number;
+            /**
+             * Format: uri
+             * @example https://pay.example.com/plan
+             */
+            paymentLink?: string;
+            imageObjectKey?: string;
+            /** Format: uuid */
+            programId: string;
+        };
+        SubscriptionPlanDto: {
+            id: string;
+            programId: string;
+            programCode: string;
+            name: string;
+            description: string;
+            pricePhp: number;
+            /** @enum {string} */
+            durationType: "fixed" | "seasonal";
+            durationDays: number | null;
+            /** Format: date */
+            seasonalBoardExamDate: string | null;
+            qrImageUrl: string | null;
+            qrImageDownloadUrl: string | null;
+            paymentLink: string | null;
+        };
+        UpdateSubscriptionPlanDto: {
+            name: string;
+            description: string;
+            pricePhp: number;
+            /** @enum {string} */
+            durationType: "fixed" | "seasonal";
+            durationDays?: number;
+            /**
+             * Format: uri
+             * @example https://pay.example.com/plan
+             */
+            paymentLink?: string;
+            imageObjectKey?: string;
+            /** Format: uuid */
+            programId: string;
+            /** @enum {string} */
+            paymentMethod: "link" | "image";
         };
         SubjectProgressDto: {
             subjectCode: string;
@@ -3370,8 +3545,8 @@ export interface components {
         LessonMaterialUploadRequestDto: {
             /** @enum {string} */
             type: "pdf" | "image";
-            /** @example application/pdf */
-            contentType: string;
+            /** @enum {string} */
+            contentType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp";
             contentLength: number;
         };
         LessonMaterialUploadUrlDto: {
@@ -3407,14 +3582,14 @@ export interface components {
             /** @default 0 */
             sortOrder: number;
         };
-        SubscriptionPlanDto: {
-            id: string;
-            programId: string;
-            programCode: string;
-            name: string;
-            pricePhp: number;
-            durationDays: number;
-            qrImageUrl: string;
+        PlanImageUploadRequestDto: {
+            /** @enum {string} */
+            contentType: "image/png" | "image/jpeg" | "image/webp";
+            contentLength: number;
+        };
+        PlanImageUploadUrlDto: {
+            uploadUrl: string;
+            objectKey: string;
         };
         SubscriptionDto: {
             id: string;
@@ -3443,8 +3618,9 @@ export interface components {
             body: string;
         };
         ProofUploadRequestDto: {
-            /** @example image/png */
-            contentType: string;
+            /** @enum {string} */
+            contentType: "image/png" | "image/jpeg" | "image/webp";
+            contentLength: number;
         };
         ProofUploadUrlDto: {
             uploadUrl: string;
@@ -4469,6 +4645,99 @@ export interface operations {
             };
         };
     };
+    AdminController_updateUserStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserStatusDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserDto"];
+                };
+            };
+            /** @description An Admin cannot ban their own account */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot ban the last active Admin */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminController_deleteUserAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An Admin cannot delete their own account */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot delete the last active Admin */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminController_revokeUserSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubscriptionRevocationDto"];
+                };
+            };
+        };
+    };
     AdminController_getLeaderboardManagement: {
         parameters: {
             query?: never;
@@ -4586,6 +4855,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminExamClassificationDto"];
+                };
+            };
+        };
+    };
+    AdminPaymentsController_getBoardExamDate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProgramBoardExamDateDto"];
+                };
+            };
+        };
+    };
+    AdminPaymentsController_createPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubscriptionPlanDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPlanDto"];
+                };
+            };
+        };
+    };
+    AdminPaymentsController_deletePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminPaymentsController_updatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSubscriptionPlanDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionPlanDto"];
                 };
             };
         };
@@ -6365,6 +6722,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionPlanDto"][];
+                };
+            };
+        };
+    };
+    PaymentsController_createPlanImageUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanImageUploadRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanImageUploadUrlDto"];
                 };
             };
         };

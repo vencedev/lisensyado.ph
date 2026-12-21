@@ -9,6 +9,7 @@ import { ProgressModule } from '../progress/progress.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AdminReportService } from './admin-report.service.js';
 import { AdminController } from './admin.controller.js';
+import { AdminPaymentsController } from './admin-payments.controller.js';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { AdminController } from './admin.controller.js';
     LearningModule,
     PaymentsModule,
   ],
-  controllers: [AdminController],
+  controllers: [AdminController, AdminPaymentsController],
   providers: [AdminReportService],
 })
 export class AdminModule {}

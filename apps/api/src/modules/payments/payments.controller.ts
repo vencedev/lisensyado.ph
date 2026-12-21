@@ -30,6 +30,8 @@ import {
 import {
   AdminPaymentProofDto,
   AdminSupportThreadSummaryDto,
+  PlanImageUploadRequestDto,
+  PlanImageUploadUrlDto,
   ProofUploadRequestDto,
   ProofUploadUrlDto,
   ReviewPaymentProofDto,
@@ -54,6 +56,23 @@ export class PaymentsController {
     @Query('programId') programId?: string,
   ): Promise<SubscriptionPlanDto[]> {
     return this.paymentsService.listPlans(programId);
+  }
+
+  // route: POST /payments/admin/plans/image-upload-url -> SessionGuard + payments.manage_plans -> 201 PlanImageUploadUrlDto
+  @Post('admin/plans/image-upload-url')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('payments.manage_plans')
+  @ApiCookieAuth('session')
+  @ApiCreatedResponse({ type: PlanImageUploadUrlDto })
+  createPlanImageUploadUrl(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: PlanImageUploadRequestDto,
+  ): Promise<PlanImageUploadUrlDto> {
+    return this.paymentsService.createPlanImageUploadUrl(
+      req.user.id,
+      req.user.role,
+      dto,
+    );
   }
 
   // route: GET /payments/subscriptions -> SessionGuard -> query user subscriptions -> 200 SubscriptionDto[]
@@ -106,6 +125,7 @@ export class PaymentsController {
     return this.paymentsService.createProofUploadUrl(
       req.user.id,
       dto.contentType,
+      dto.contentLength,
     );
   }
 

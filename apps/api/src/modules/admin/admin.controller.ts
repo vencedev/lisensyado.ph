@@ -9,6 +9,7 @@ import {
   HttpStatus,
   Inject,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -20,6 +21,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiCookieAuth,
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -46,17 +48,22 @@ import {
   AdminExamClassificationDto,
   AdminLeaderboardManagementDto,
   AdminOverviewReportDto,
+  AdminSubscriptionRevocationDto,
   AdminUserDto,
   CreateAdminExamDto,
   SetBoardExamDateDto,
   UpdateMultipleSessionLoginDto,
   UpdateExamTypeDto,
   UpdateUserRoleDto,
+  UpdateUserStatusDto,
 } from './admin.dto.js';
 import { AdminReportService } from './admin-report.service.js';
 import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
 import { ProgressService } from '../progress/progress.service.js';
+import { AuthService } from '../auth/auth.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { UsersService } from '../users/users.service.js';
+import { TimeSessionService } from '../learning/time-session.service.js';
 import {
   ProgramChangeRequestDto,
   RejectProgramChangeRequestDto,
@@ -76,6 +83,9 @@ export class AdminController {
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly adminReportService?: AdminReportService,
     private readonly authorizationService?: AuthorizationService,
+    @Optional() private readonly authService?: AuthService,
+    @Optional() private readonly paymentsService?: PaymentsService,
+    @Optional() private readonly timeSessionService?: TimeSessionService,
   ) {}
 
   // route: GET /admin/overview/report -> Admin or Staff Role -> role-scoped AdminOverviewReportDto
@@ -94,7 +104,9 @@ export class AdminController {
       return this.adminReportService.getOverviewReport();
     }
     if (!this.authorizationService) {
-      throw new ServiceUnavailableException('Authorization service unavailable');
+      throw new ServiceUnavailableException(
+        'Authorization service unavailable',
+      );
     }
     const portalAccess = await this.authorizationService.getPortalAccess(
       req.user.id,
@@ -219,6 +231,95 @@ export class AdminController {
       throw new NotFoundException('User not found');
     }
     return updated;
+  }
+
+  @Patch('users/:userId/status')
+  @RequireRoles('admin')
+  @ApiOkResponse({ type: AdminUserDto })
+  @ApiBadRequestResponse({
+    description: 'An Admin cannot ban their own account',
+  })
+  @ApiConflictResponse({ description: 'Cannot ban the last active Admin' })
+  async updateUserStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: UpdateUserStatusDto,
+  ): Promise<AdminUserDto> {
+    if (!dto.isActive && req.user.id === userId) {
+      throw new BadRequestException('Cannot ban your own account');
+    }
+    if (!dto.isActive && !this.authService) {
+      throw new ServiceUnavailableException(
+        'Authentication service unavailable',
+      );
+    }
+    const updated = await this.usersService.updateActiveStatus(
+      userId,
+      dto.isActive,
+    );
+    if (!updated) {
+      throw new NotFoundException('User not found');
+    }
+    if (!dto.isActive) {
+      await this.authService?.revokeUserSessions(userId);
+    }
+    return updated;
+  }
+
+  @Delete('users/:userId')
+  @RequireRoles('admin')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  @ApiBadRequestResponse({
+    description: 'An Admin cannot delete their own account',
+  })
+  @ApiConflictResponse({ description: 'Cannot delete the last active Admin' })
+  async deleteUserAccount(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<void> {
+    if (req.user.id === userId) {
+      throw new BadRequestException('Cannot delete your own account');
+    }
+    if (!this.authService) {
+      throw new ServiceUnavailableException(
+        'Authentication service unavailable',
+      );
+    }
+    if (!this.paymentsService) {
+      throw new ServiceUnavailableException('Payments service unavailable');
+    }
+    if (!this.timeSessionService) {
+      throw new ServiceUnavailableException('Learning service unavailable');
+    }
+    if (!(await this.usersService.findById(userId))) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.authService.revokeUserSessions(userId);
+    await this.timeSessionService.clearRuntimeStateForAccountDeletion(userId);
+    await this.paymentsService.deleteAccountProofImages(userId);
+    await this.usersService.deleteAccountAvatar(userId);
+    await this.usersService.deleteAccount(userId);
+  }
+
+  @Delete('users/:userId/subscriptions')
+  @RequireRoles('admin')
+  @ApiOkResponse({ type: AdminSubscriptionRevocationDto })
+  async revokeUserSubscriptions(
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<AdminSubscriptionRevocationDto> {
+    if (!this.paymentsService) {
+      throw new ServiceUnavailableException('Payments service unavailable');
+    }
+    if (!(await this.usersService.findById(userId))) {
+      throw new NotFoundException('User not found');
+    }
+    return {
+      userId,
+      revokedCount:
+        await this.paymentsService.revokeActiveSubscriptionsForUser(userId),
+    };
   }
 
   // route: GET /admin/programs/:programId/leaderboard-management -> Admin role -> 200 AdminLeaderboardManagementDto

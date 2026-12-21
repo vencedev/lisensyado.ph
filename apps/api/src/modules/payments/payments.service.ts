@@ -9,8 +9,13 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, or } from 'drizzle-orm';
 import { StorageService } from '../../common/storage.service.js';
+import {
+  IMAGE_UPLOAD_EXTENSIONS,
+  MAX_IMAGE_UPLOAD_BYTES,
+  matchesImageSignature,
+} from '../../common/image-upload.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
@@ -27,17 +32,33 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import type {
   AdminPaymentProofDto,
   AdminSupportThreadSummaryDto,
+  CreateSubscriptionPlanDto,
+  PlanImageUploadRequestDto,
+  PlanImageUploadUrlDto,
   ProofUploadUrlDto,
   SubscriptionDto,
   SubscriptionPlanDto,
   SupportThreadDto,
+  UpdateSubscriptionPlanDto,
 } from './payments.dto.js';
 
-const ALLOWED_IMAGE_EXT: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-};
+const ALLOWED_IMAGE_EXT: Record<string, string> = IMAGE_UPLOAD_EXTENSIONS;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function getSeasonalPlanEnd(boardExamDate: string): Date {
+  const examDate = new Date(`${boardExamDate}T00:00:00.000Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(boardExamDate) ||
+    Number.isNaN(examDate.getTime()) ||
+    examDate.toISOString().slice(0, 10) !== boardExamDate
+  ) {
+    throw new BadRequestException('Invalid Board Exam date for seasonal plan');
+  }
+  const dayAfterExam = new Date(examDate.getTime() + DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+  return new Date(`${dayAfterExam}T00:00:00.000+08:00`);
+}
 
 @Injectable()
 export class PaymentsService {
@@ -61,6 +82,7 @@ export class PaymentsService {
     capability:
       | 'payments.view_proofs'
       | 'payments.review_proofs'
+      | 'payments.manage_plans'
       | 'support.view_threads'
       | 'support.reply',
   ): Promise<void> {
@@ -112,6 +134,47 @@ export class PaymentsService {
     return Boolean(row);
   }
 
+  async revokeActiveSubscriptionsForUser(userId: string): Promise<number> {
+    const revoked = await this.requireDb()
+      .update(subscriptions)
+      .set({ status: 'cancelled' })
+      .where(
+        and(
+          eq(subscriptions.userId, userId),
+          eq(subscriptions.status, 'active'),
+          gt(subscriptions.endsAt, new Date()),
+        ),
+      )
+      .returning({ id: subscriptions.id });
+    return revoked.length;
+  }
+
+  async deleteAccountProofImages(userId: string): Promise<void> {
+    const proofPrefix = `payment-proofs/${userId}/`;
+    const proofs = await this.requireDb()
+      .selectDistinct({ objectKey: paymentProofs.objectKey })
+      .from(paymentProofs)
+      .leftJoin(
+        supportMessages,
+        eq(paymentProofs.messageId, supportMessages.id),
+      )
+      .leftJoin(supportThreads, eq(paymentProofs.threadId, supportThreads.id))
+      .where(
+        or(
+          eq(paymentProofs.userId, userId),
+          eq(supportMessages.senderUserId, userId),
+          eq(supportThreads.userId, userId),
+        ),
+      );
+
+    for (const proof of proofs) {
+      if (!proof.objectKey.startsWith(proofPrefix)) {
+        await this.storage.deleteObject(proof.objectKey);
+      }
+    }
+    await this.storage.deleteObjectsWithPrefix(proofPrefix);
+  }
+
   async listPlans(programId?: string): Promise<SubscriptionPlanDto[]> {
     const db = this.requireDb();
     const base = db
@@ -120,21 +183,380 @@ export class PaymentsService {
         programId: subscriptionPlans.programId,
         programCode: programs.code,
         name: subscriptionPlans.name,
+        description: subscriptionPlans.description,
         pricePhp: subscriptionPlans.pricePhp,
+        durationType: subscriptionPlans.durationType,
         durationDays: subscriptionPlans.durationDays,
+        seasonalBoardExamDate: subscriptionPlans.seasonalBoardExamDate,
         qrImageUrl: subscriptionPlans.qrImageUrl,
+        paymentLink: subscriptionPlans.paymentLink,
       })
       .from(subscriptionPlans)
       .innerJoin(programs, eq(subscriptionPlans.programId, programs.id));
 
-    return programId
+    const rows = await (programId
       ? base.where(
           and(
             eq(subscriptionPlans.isActive, true),
             eq(subscriptionPlans.programId, programId),
           ),
         )
-      : base.where(eq(subscriptionPlans.isActive, true));
+      : base.where(eq(subscriptionPlans.isActive, true)));
+    const now = new Date();
+    return Promise.all(
+      rows
+        .filter(
+          (plan) =>
+            plan.durationType === 'fixed' ||
+            (plan.seasonalBoardExamDate &&
+              getSeasonalPlanEnd(plan.seasonalBoardExamDate) > now),
+        )
+        .map((plan) => this.presentPlan(plan)),
+    );
+  }
+
+  private async presentPlan<T extends { qrImageUrl: string | null }>(
+    plan: T,
+  ): Promise<
+    Omit<T, 'qrImageUrl'> & {
+      qrImageUrl: string | null;
+      qrImageDownloadUrl: string | null;
+    }
+  > {
+    if (!plan.qrImageUrl?.startsWith('subscription-plan-images/')) {
+      return { ...plan, qrImageDownloadUrl: null };
+    }
+    const [qrImageUrl, qrImageDownloadUrl] = await Promise.all([
+      this.storage.createPresignedDownloadUrl(plan.qrImageUrl, 3600, 'inline'),
+      this.storage.createPresignedDownloadUrl(
+        plan.qrImageUrl,
+        3600,
+        'attachment',
+      ),
+    ]);
+    return {
+      ...plan,
+      qrImageUrl,
+      qrImageDownloadUrl,
+    };
+  }
+
+  async createPlanImageUploadUrl(
+    adminUserId: string,
+    role: string,
+    dto: PlanImageUploadRequestDto,
+  ): Promise<PlanImageUploadUrlDto> {
+    await this.assertCapability(adminUserId, role, 'payments.manage_plans');
+    const ext = ALLOWED_IMAGE_EXT[dto.contentType];
+    if (
+      !ext ||
+      !Number.isSafeInteger(dto.contentLength) ||
+      dto.contentLength < 1
+    ) {
+      throw new BadRequestException('Unsupported or invalid plan image');
+    }
+
+    const objectKey = `subscription-plan-images/${randomUUID()}.${ext}`;
+    const uploadUrl = await this.storage.createPresignedUploadUrl(
+      objectKey,
+      dto.contentType,
+      300,
+      dto.contentLength,
+    );
+    return { uploadUrl, objectKey };
+  }
+
+  async createPlan(
+    adminUserId: string,
+    role: string,
+    dto: CreateSubscriptionPlanDto,
+    seasonalBoardExamDate: string | null = null,
+  ): Promise<SubscriptionPlanDto> {
+    await this.assertCapability(adminUserId, role, 'payments.manage_plans');
+    const name = dto.name.trim();
+    const description = dto.description.trim();
+    const paymentLink = dto.paymentLink?.trim() || null;
+    const imageObjectKey = dto.imageObjectKey?.trim() || null;
+    const isFixedDuration = dto.durationType === 'fixed';
+    const durationDays = isFixedDuration ? (dto.durationDays ?? null) : null;
+    if (
+      name.length < 2 ||
+      name.length > 80 ||
+      !description ||
+      description.length > 500 ||
+      !Number.isInteger(dto.pricePhp) ||
+      dto.pricePhp < 0 ||
+      !['fixed', 'seasonal'].includes(dto.durationType) ||
+      (isFixedDuration &&
+        (durationDays === null ||
+          !Number.isInteger(durationDays) ||
+          durationDays < 1)) ||
+      (!isFixedDuration && dto.durationDays !== undefined)
+    ) {
+      throw new BadRequestException('Invalid subscription plan details');
+    }
+    if (
+      !isFixedDuration &&
+      (!seasonalBoardExamDate ||
+        getSeasonalPlanEnd(seasonalBoardExamDate) <= new Date())
+    ) {
+      throw new BadRequestException(
+        'A future Board Exam date is required for a seasonal plan',
+      );
+    }
+    if (Boolean(paymentLink) === Boolean(imageObjectKey)) {
+      throw new BadRequestException(
+        'Provide exactly one payment link or payment image',
+      );
+    }
+
+    if (paymentLink) {
+      let parsedLink: URL;
+      try {
+        parsedLink = new URL(paymentLink);
+      } catch {
+        throw new BadRequestException('Payment link must be a valid HTTPS URL');
+      }
+      if (parsedLink.protocol !== 'https:') {
+        throw new BadRequestException('Payment link must use HTTPS');
+      }
+    }
+
+    const db = this.requireDb();
+    const [program] = await db
+      .select({ code: programs.code })
+      .from(programs)
+      .where(eq(programs.id, dto.programId))
+      .limit(1);
+    if (!program) throw new NotFoundException('Program not found');
+
+    let qrImageUrl: string | null = null;
+    if (imageObjectKey) {
+      await this.assertValidPlanImage(imageObjectKey);
+      qrImageUrl = imageObjectKey;
+    }
+
+    const [created] = await db
+      .insert(subscriptionPlans)
+      .values({
+        programId: dto.programId,
+        name,
+        description,
+        pricePhp: dto.pricePhp,
+        durationType: dto.durationType,
+        durationDays,
+        seasonalBoardExamDate: isFixedDuration ? null : seasonalBoardExamDate,
+        qrImageUrl,
+        paymentLink,
+      })
+      .returning();
+    if (!created) {
+      throw new ServiceUnavailableException(
+        'Unable to create subscription plan',
+      );
+    }
+
+    return this.presentPlan({ ...created, programCode: program.code });
+  }
+
+  async updatePlan(
+    adminUserId: string,
+    role: string,
+    planId: string,
+    dto: UpdateSubscriptionPlanDto,
+    seasonalBoardExamDate: string | null,
+  ): Promise<SubscriptionPlanDto> {
+    await this.assertCapability(adminUserId, role, 'payments.manage_plans');
+    const name = dto.name.trim();
+    const description = dto.description.trim();
+    const durationDays =
+      dto.durationType === 'fixed' ? (dto.durationDays ?? null) : null;
+    if (
+      name.length < 2 ||
+      name.length > 80 ||
+      !description ||
+      description.length > 500 ||
+      !Number.isInteger(dto.pricePhp) ||
+      dto.pricePhp < 0 ||
+      !['fixed', 'seasonal'].includes(dto.durationType) ||
+      (dto.durationType === 'fixed' &&
+        (durationDays === null ||
+          !Number.isInteger(durationDays) ||
+          durationDays < 1)) ||
+      !['link', 'image'].includes(dto.paymentMethod) ||
+      (dto.durationType === 'seasonal' && dto.durationDays !== undefined)
+    ) {
+      throw new BadRequestException('Invalid subscription plan details');
+    }
+    if (
+      dto.durationType === 'seasonal' &&
+      (!seasonalBoardExamDate ||
+        getSeasonalPlanEnd(seasonalBoardExamDate) <= new Date())
+    ) {
+      throw new BadRequestException(
+        'A future Board Exam date is required for a seasonal plan',
+      );
+    }
+
+    const db = this.requireDb();
+    const [existing] = await db
+      .select({
+        id: subscriptionPlans.id,
+        programId: subscriptionPlans.programId,
+        programCode: programs.code,
+        qrImageUrl: subscriptionPlans.qrImageUrl,
+      })
+      .from(subscriptionPlans)
+      .innerJoin(programs, eq(subscriptionPlans.programId, programs.id))
+      .where(
+        and(
+          eq(subscriptionPlans.id, planId),
+          eq(subscriptionPlans.isActive, true),
+        ),
+      )
+      .limit(1);
+    if (!existing) throw new NotFoundException('Subscription plan not found');
+    if (existing.programId !== dto.programId) {
+      throw new BadRequestException(
+        'A subscription plan cannot be moved to another Program',
+      );
+    }
+
+    let paymentLink: string | null = null;
+    let qrImageUrl: string | null = null;
+    if (dto.paymentMethod === 'link') {
+      paymentLink = dto.paymentLink?.trim() || null;
+      if (!paymentLink || dto.imageObjectKey !== undefined) {
+        throw new BadRequestException(
+          'Provide exactly one payment link or payment image',
+        );
+      }
+      let parsedLink: URL;
+      try {
+        parsedLink = new URL(paymentLink);
+      } catch {
+        throw new BadRequestException('Payment link must be a valid HTTPS URL');
+      }
+      if (parsedLink.protocol !== 'https:') {
+        throw new BadRequestException('Payment link must use HTTPS');
+      }
+    } else {
+      if (dto.paymentLink !== undefined) {
+        throw new BadRequestException(
+          'Provide exactly one payment link or payment image',
+        );
+      }
+      qrImageUrl = dto.imageObjectKey?.trim() || existing.qrImageUrl;
+      if (!qrImageUrl) {
+        throw new BadRequestException('Choose a payment image');
+      }
+      if (dto.imageObjectKey) {
+        await this.assertValidPlanImage(dto.imageObjectKey.trim());
+      }
+    }
+
+    const [updated] = await db
+      .update(subscriptionPlans)
+      .set({
+        name,
+        description,
+        pricePhp: dto.pricePhp,
+        durationType: dto.durationType,
+        durationDays,
+        seasonalBoardExamDate:
+          dto.durationType === 'seasonal' ? seasonalBoardExamDate : null,
+        qrImageUrl,
+        paymentLink,
+      })
+      .where(
+        and(
+          eq(subscriptionPlans.id, planId),
+          eq(subscriptionPlans.isActive, true),
+        ),
+      )
+      .returning();
+    if (!updated) throw new NotFoundException('Subscription plan not found');
+
+    return this.presentPlan({ ...updated, programCode: existing.programCode });
+  }
+
+  async deactivatePlan(
+    adminUserId: string,
+    role: string,
+    planId: string,
+  ): Promise<void> {
+    await this.assertCapability(adminUserId, role, 'payments.manage_plans');
+    const [deactivated] = await this.requireDb()
+      .update(subscriptionPlans)
+      .set({ isActive: false })
+      .where(
+        and(
+          eq(subscriptionPlans.id, planId),
+          eq(subscriptionPlans.isActive, true),
+        ),
+      )
+      .returning({ id: subscriptionPlans.id });
+    if (!deactivated)
+      throw new NotFoundException('Subscription plan not found');
+  }
+
+  private async assertValidPlanImage(imageObjectKey: string): Promise<void> {
+    const match =
+      /^subscription-plan-images\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(png|jpg|webp)$/i.exec(
+        imageObjectKey,
+      );
+    if (!match) {
+      throw new BadRequestException('Invalid payment image object key');
+    }
+    let metadata: Awaited<ReturnType<StorageService['getObjectMetadata']>>;
+    try {
+      metadata = await this.storage.getObjectMetadata(imageObjectKey);
+    } catch (error) {
+      const errorName =
+        typeof error === 'object' && error !== null && 'name' in error
+          ? error.name
+          : undefined;
+      const statusCode =
+        typeof error === 'object' &&
+        error !== null &&
+        '$metadata' in error &&
+        typeof error.$metadata === 'object' &&
+        error.$metadata !== null &&
+        'httpStatusCode' in error.$metadata
+          ? error.$metadata.httpStatusCode
+          : undefined;
+      if (
+        errorName === 'NotFound' ||
+        errorName === 'NoSuchKey' ||
+        statusCode === 404
+      ) {
+        throw new BadRequestException(
+          'Uploaded payment image was not found. Please upload it again.',
+        );
+      }
+      throw new ServiceUnavailableException(
+        'Unable to verify the uploaded payment image in object storage',
+      );
+    }
+    const contentTypeByExtension: Record<string, string> = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      webp: 'image/webp',
+    };
+    if (
+      metadata.contentType !== contentTypeByExtension[match[2].toLowerCase()] ||
+      !metadata.contentLength
+    ) {
+      throw new BadRequestException('Payment image is invalid');
+    }
+    if (
+      !matchesImageSignature(
+        metadata.contentType,
+        await this.storage.getObjectPrefix(imageObjectKey),
+      )
+    ) {
+      throw new BadRequestException('Uploaded payment image is invalid');
+    }
   }
 
   async listMySubscriptions(userId: string): Promise<SubscriptionDto[]> {
@@ -244,15 +666,25 @@ export class PaymentsService {
   async createProofUploadUrl(
     userId: string,
     contentType: string,
+    contentLength: number,
   ): Promise<ProofUploadUrlDto> {
     const ext = ALLOWED_IMAGE_EXT[contentType];
     if (!ext) {
       throw new BadRequestException('Unsupported image content type');
     }
+    if (
+      !Number.isSafeInteger(contentLength) ||
+      contentLength < 1 ||
+      contentLength > MAX_IMAGE_UPLOAD_BYTES
+    ) {
+      throw new BadRequestException('Payment proof must be 5 MB or smaller');
+    }
     const objectKey = `payment-proofs/${userId}/${randomUUID()}.${ext}`;
     const uploadUrl = await this.storage.createPresignedUploadUrl(
       objectKey,
       contentType,
+      300,
+      contentLength,
     );
     return { uploadUrl, objectKey };
   }
@@ -264,8 +696,34 @@ export class PaymentsService {
     note?: string,
   ): Promise<void> {
     const expectedPrefix = `payment-proofs/${userId}/`;
-    if (!objectKey.startsWith(expectedPrefix)) {
+    const objectName = objectKey.startsWith(expectedPrefix)
+      ? objectKey.slice(expectedPrefix.length)
+      : '';
+    const objectMatch =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i.exec(
+        objectName,
+      );
+    if (!objectMatch) {
       throw new BadRequestException('Invalid payment proof object key');
+    }
+    const metadata = await this.storage.getObjectMetadata(objectKey);
+    if (
+      !metadata.contentLength ||
+      metadata.contentLength > MAX_IMAGE_UPLOAD_BYTES ||
+      !metadata.contentType ||
+      ALLOWED_IMAGE_EXT[metadata.contentType] !== objectMatch[1].toLowerCase()
+    ) {
+      throw new BadRequestException('Invalid payment proof image');
+    }
+    if (
+      !matchesImageSignature(
+        metadata.contentType,
+        await this.storage.getObjectPrefix(objectKey),
+      )
+    ) {
+      throw new BadRequestException(
+        'Uploaded payment proof is not a valid image',
+      );
     }
 
     const db = this.requireDb();
@@ -274,6 +732,8 @@ export class PaymentsService {
         id: subscriptionPlans.id,
         name: subscriptionPlans.name,
         pricePhp: subscriptionPlans.pricePhp,
+        durationType: subscriptionPlans.durationType,
+        seasonalBoardExamDate: subscriptionPlans.seasonalBoardExamDate,
       })
       .from(subscriptionPlans)
       .where(
@@ -286,6 +746,15 @@ export class PaymentsService {
 
     if (!plan) {
       throw new NotFoundException('Subscription plan not found');
+    }
+    if (
+      plan.durationType === 'seasonal' &&
+      (!plan.seasonalBoardExamDate ||
+        getSeasonalPlanEnd(plan.seasonalBoardExamDate) <= new Date())
+    ) {
+      throw new ConflictException(
+        'This seasonal subscription plan has expired',
+      );
     }
 
     const threadId = await this.ensureThread(userId);
@@ -426,9 +895,19 @@ export class PaymentsService {
         );
 
       if (decision === 'approve') {
-        const endsAt = new Date(
-          now.getTime() + plan.durationDays * 24 * 60 * 60 * 1000,
-        );
+        const endsAt =
+          plan.durationType === 'seasonal'
+            ? plan.seasonalBoardExamDate
+              ? getSeasonalPlanEnd(plan.seasonalBoardExamDate)
+              : null
+            : plan.durationDays === null
+              ? null
+              : new Date(now.getTime() + plan.durationDays * DAY_MS);
+        if (!endsAt || endsAt <= now) {
+          throw new ConflictException(
+            'Subscription plan duration is no longer valid',
+          );
+        }
         await tx.insert(subscriptions).values({
           userId: proof.userId,
           programId: plan.programId,

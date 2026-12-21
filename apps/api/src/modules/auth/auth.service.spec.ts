@@ -32,16 +32,24 @@ type ChallengeRow = {
 function createFakeDb(
   initialSessions: SessionRow[] = [],
   allowMultipleSessions = false,
+  isActive = true,
 ) {
   const state = {
     sessions: [...initialSessions],
     challenges: [] as ChallengeRow[],
     allowMultipleSessions,
+    isActive,
   };
 
   function selectedRows(table: unknown) {
     if (table === users) {
-      return [{ id: 'u1', allowMultipleSessions: state.allowMultipleSessions }];
+      return [
+        {
+          id: 'u1',
+          allowMultipleSessions: state.allowMultipleSessions,
+          isActive: state.isActive,
+        },
+      ];
     }
     if (table === sessions) {
       return state.sessions.filter((session) => session.expiresAt > new Date());
@@ -121,6 +129,7 @@ function createUsersService() {
       fullName: 'A',
       role: 'reviewee',
       passwordHash: hashPassword('correct-pass'),
+      isActive: true,
     }),
     getProfileById: vi.fn().mockResolvedValue({
       id: 'u1',
@@ -132,6 +141,7 @@ function createUsersService() {
       avatarUrl: null,
     }),
     findById: vi.fn(),
+    findActiveById: vi.fn(),
     createUser: vi.fn(),
   };
 }
@@ -524,6 +534,75 @@ describe('AuthService', () => {
     await expect(service.getSessionUser('revoked-token')).resolves.toBeNull();
     expect(redis.getSession).not.toHaveBeenCalled();
     expect(redis.deleteSession).toHaveBeenCalledOnce();
+  });
+
+  it('rejects login for deactivated accounts', async () => {
+    const { db } = createFakeDb();
+    const usersService = createUsersService();
+    usersService.findByEmail.mockResolvedValue({
+      id: 'u1',
+      email: 'a@gmail.com',
+      fullName: 'A',
+      role: 'reviewee',
+      passwordHash: hashPassword('correct-pass'),
+      isActive: false,
+    });
+    const service = new AuthService(db, usersService as never);
+
+    await expect(
+      service.login({ email: 'a@gmail.com', password: 'correct-pass' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('does not create a session if the account is deactivated during login', async () => {
+    const { db, state } = createFakeDb([], false, false);
+    const service = new AuthService(db, createUsersService() as never);
+
+    await expect(
+      service.login({ email: 'a@gmail.com', password: 'correct-pass' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(state.sessions).toHaveLength(0);
+  });
+
+  it('rejects existing sessions for deactivated accounts', async () => {
+    const token = 'existing-session';
+    const { db } = createFakeDb([
+      {
+        userId: 'u1',
+        tokenHash: hashSessionToken(token),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    const usersService = createUsersService();
+    usersService.findActiveById.mockResolvedValue(null);
+    const service = new AuthService(db, usersService as never);
+
+    await expect(service.getSessionUser(token)).resolves.toBeNull();
+    expect(usersService.findActiveById).toHaveBeenCalledWith('u1');
+  });
+
+  it('revokes stored sessions and their Redis cache entries for a user', async () => {
+    const returning = vi.fn().mockResolvedValue([
+      { tokenHash: 'session-hash-1' },
+      { tokenHash: 'session-hash-2' },
+    ]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const db = {
+      delete: vi.fn().mockReturnValue({ where }),
+    };
+    const redis = { deleteSession: vi.fn().mockResolvedValue(undefined) };
+    const service = new AuthService(
+      db as never,
+      createUsersService() as never,
+      redis as never,
+    );
+
+    await service.revokeUserSessions('u1');
+
+    expect(db.delete).toHaveBeenCalledWith(sessions);
+    expect(where).toHaveBeenCalledOnce();
+    expect(redis.deleteSession).toHaveBeenCalledWith('session-hash-1');
+    expect(redis.deleteSession).toHaveBeenCalledWith('session-hash-2');
   });
 
   it('rejects invalid passwords and creates a first session for valid credentials', async () => {

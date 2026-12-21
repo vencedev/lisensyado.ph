@@ -31,6 +31,12 @@ export class UpdateUserRoleDto {
   role!: AssignableRole;
 }
 
+export class UpdateUserStatusDto {
+  @ApiProperty()
+  @IsBoolean()
+  isActive!: boolean;
+}
+
 export class UpdateMultipleSessionLoginDto {
   @ApiProperty({ type: [String], format: 'uuid', maxItems: 100 })
   @IsArray()
@@ -64,8 +70,19 @@ export class AdminUserDto {
   @ApiProperty()
   allowMultipleSessions!: boolean;
 
+  @ApiProperty()
+  isActive!: boolean;
+
   @ApiProperty({ type: String, nullable: true })
   targetExamDate!: string | null;
+}
+
+export class AdminSubscriptionRevocationDto {
+  @ApiProperty({ format: 'uuid' })
+  userId!: string;
+
+  @ApiProperty()
+  revokedCount!: number;
 }
 
 export class SetBoardExamDateDto {
@@ -95,6 +112,11 @@ export class AdminLeaderboardManagementDto {
 
   @ApiProperty({ type: [AdminExamClassificationDto] })
   exams!: AdminExamClassificationDto[];
+}
+
+export class AdminProgramBoardExamDateDto {
+  @ApiProperty({ type: String, nullable: true, format: 'date' })
+  boardExamDate!: string | null;
 }
 
 export class UpdateExamTypeDto {

@@ -7,6 +7,7 @@ import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_PROOF_IMAGE_SIZE = 5 * 1024 * 1024;
 
 export default function BillingPage() {
   const queryClient = useQueryClient();
@@ -25,11 +26,18 @@ export default function BillingPage() {
     },
   });
 
-  const { data: plans = [] } = useQuery({
+  const {
+    data: plans = [],
+    isLoading: plansLoading,
+    isError: plansError,
+  } = useQuery({
     queryKey: ["payments", "plans"],
     queryFn: async () => {
       const res = await api.GET("/payments/plans");
-      return res.data ?? [];
+      if (res.error || !res.data) {
+        throw new Error("Unable to load subscription plans");
+      }
+      return res.data;
     },
   });
 
@@ -79,12 +87,14 @@ export default function BillingPage() {
       if (!ALLOWED_TYPES.has(proofFile.type)) {
         throw new Error("Only PNG, JPEG, or WebP images are supported");
       }
+      if (proofFile.size < 1 || proofFile.size > MAX_PROOF_IMAGE_SIZE) {
+        throw new Error("Payment proofs must be 5 MB or smaller");
+      }
       const urlRes = await api.POST("/payments/support-chat/proof-upload-url", {
         body: {
           contentType: proofFile.type as
-            | "image/png"
-            | "image/jpeg"
-            | "image/webp",
+            "image/png" | "image/jpeg" | "image/webp",
+          contentLength: proofFile.size,
         },
       });
       if (urlRes.error || !urlRes.data) {
@@ -132,7 +142,10 @@ export default function BillingPage() {
     <WorkspaceShell
       title="Billing & Support Chat"
       headerRight={
-        <Link href="/" className="text-xs font-semibold text-accent hover:underline">
+        <Link
+          href="/"
+          className="text-xs font-semibold text-accent hover:underline"
+        >
           ← Programs
         </Link>
       }
@@ -143,7 +156,7 @@ export default function BillingPage() {
           className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-5"
         >
           <h2 className="font-display text-lg font-bold text-ink">
-            Subscription &amp; QR Payment
+            Subscription &amp; Payment Options
           </h2>
 
           {subscriptions.length > 0 && (
@@ -167,7 +180,15 @@ export default function BillingPage() {
             </div>
           )}
 
-          {activePlan ? (
+          {plansLoading ? (
+            <p role="status" className="text-sm text-ink-secondary">
+              Loading subscription plans...
+            </p>
+          ) : plansError ? (
+            <p role="alert" className="text-sm text-red-700">
+              Subscription plans could not be loaded. Please try again later.
+            </p>
+          ) : activePlan ? (
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-5 space-y-4">
               <label className="block text-xs font-semibold text-ink">
                 Select Plan
@@ -179,28 +200,76 @@ export default function BillingPage() {
                   {plans.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.programCode} — {p.name} (PHP {p.pricePhp} /{" "}
-                      {p.durationDays}d)
+                      {p.durationType === "seasonal"
+                        ? `until Board Exam · ${p.seasonalBoardExamDate}`
+                        : `${p.durationDays}d`}
                     </option>
                   ))}
                 </select>
               </label>
 
               <div className="flex flex-col sm:flex-row items-center gap-4">
-                <img
-                  src={activePlan.qrImageUrl}
-                  alt="QR payment code"
-                  className="h-36 w-36 rounded-2xl border border-[var(--border-subtle)] bg-white p-2 object-contain"
-                />
                 <div className="text-xs text-ink-secondary space-y-1">
                   <p className="font-semibold text-ink">
-                    PHP {activePlan.pricePhp} · {activePlan.durationDays} days
+                    PHP {activePlan.pricePhp} ·{" "}
+                    {activePlan.durationType === "seasonal"
+                      ? `until Board Exam (${activePlan.seasonalBoardExamDate})`
+                      : `${activePlan.durationDays} days`}
                   </p>
+                  {activePlan.description && <p>{activePlan.description}</p>}
+                  {activePlan.paymentLink ? (
+                    <a
+                      href={activePlan.paymentLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block font-semibold text-accent underline"
+                    >
+                      Open payment link
+                    </a>
+                  ) : activePlan.qrImageUrl ? (
+                    <div className="space-y-3">
+                      <a
+                        href={activePlan.qrImageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label="View QR code"
+                        className="inline-block"
+                      >
+                        <img
+                          src={activePlan.qrImageUrl}
+                          alt={`${activePlan.name} payment QR code`}
+                          className="h-36 w-36 rounded-2xl border border-[var(--border-subtle)] bg-white p-2 object-contain"
+                        />
+                      </a>
+                      <div className="flex flex-wrap gap-3">
+                        <a
+                          href={activePlan.qrImageUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-accent underline"
+                        >
+                          View QR image
+                        </a>
+                        <a
+                          href={
+                            activePlan.qrImageDownloadUrl ??
+                            activePlan.qrImageUrl
+                          }
+                          download
+                          className="font-semibold text-accent underline"
+                        >
+                          Download QR code
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <p role="alert" className="text-red-700">
+                      Payment instructions are unavailable for this plan.
+                    </p>
+                  )}
                   <p>
-                    1. Scan the QR code to pay via GCash, Maya, or QRPh.
-                  </p>
-                  <p>
-                    2. Upload your receipt screenshot in your{" "}
-                    <strong>Support Chat</strong> to request activation.
+                    After paying, upload your receipt in your{" "}
+                    <strong>Support Chat</strong> for Admin review.
                   </p>
                 </div>
               </div>
@@ -223,7 +292,10 @@ export default function BillingPage() {
           {!user ? (
             <p className="text-sm text-ink-secondary">
               Please{" "}
-              <Link href="/login" className="text-accent font-semibold underline">
+              <Link
+                href="/login"
+                className="text-accent font-semibold underline"
+              >
                 sign in
               </Link>{" "}
               to upload payment proofs and chat with an Admin.
@@ -290,6 +362,9 @@ export default function BillingPage() {
                   onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
                   className="block w-full text-xs text-ink-secondary"
                 />
+                <p className="text-[11px] text-ink-muted">
+                  PNG, JPEG, or WebP; maximum 5 MB.
+                </p>
                 <div className="flex gap-2">
                   <input
                     type="text"

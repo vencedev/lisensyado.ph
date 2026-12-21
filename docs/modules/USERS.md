@@ -1,6 +1,6 @@
 # User Profiles Module
 
-**Status:** Proposed boundary; detailed behavior not yet approved.
+**Status:** Active profile boundary; some preferences remain unapproved.
 
 ## Purpose and ownership
 
@@ -15,7 +15,7 @@ Dependencies are through public module interfaces, not private repositories/enti
 ## Initial capabilities
 
 - profile read/update
-- account status and profile lifecycle
+- Admin-controlled permanent account deletion
 - user-facing preferences when not owned elsewhere
 - account name, optional nickname, and target exam date
 - user-customized profile photo
@@ -39,6 +39,19 @@ Dependencies are through public module interfaces, not private repositories/enti
 - The HTTP controller is composed in `AuthModule` to reuse its session guard;
   it calls the exported `UsersService` interface and does not access Auth
   internals.
+- Admins can permanently delete another User through
+  `DELETE /admin/users/:userId`. The operation revokes sessions, deletes the
+  User and account-owned database records (including registrations, learning
+  progress, exam attempts, Subscriptions, Support Chat messages, and Payment
+  Proofs), and deletes their profile and Payment Proof images from object
+  storage. It cannot be restored; the person must sign up again, creating a
+  new User with no previous data. An Admin cannot delete their own account or
+  the last active Admin. Shared records such as Staff Roles and exam schedules
+  remain, with the deleted User's creator/actor references cleared.
+- Admins can ban or unban a User through `PATCH /admin/users/:userId/status`.
+  Banning blocks sign-in and revokes sessions but preserves the User and all
+  their data; unbanning restores sign-in. An Admin cannot ban themselves or
+  the last active Admin.
 - Events/jobs: define names, payload versions, idempotency, and retry policy before implementation.
 
 ## Security and tenancy
@@ -55,7 +68,9 @@ At minimum, add unit tests for domain rules and integration tests for persistenc
 ## Open decisions
 
 - [ ] Whether account name or target exam date needs verification
-- [ ] Account deletion/export policy
+- [x] Account deletion: permanently remove account-owned database data and
+      stored images; require a fresh sign-up
+- [ ] Audit-event retention outside the explicitly cleared creator/actor references
 - [ ] User uniqueness and lifecycle rules
 - [ ] Retention/cleanup policy for replaced profile-photo objects
 

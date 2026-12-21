@@ -12,12 +12,17 @@ import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
 import { StorageService } from '../../common/storage.service.js';
 import {
+  IMAGE_UPLOAD_EXTENSIONS,
+  matchesImageSignature,
+} from '../../common/image-upload.js';
+import {
   flashcards,
   lessonMaterials,
   lessons,
   questions,
   subjects,
 } from '../../db/schema.js';
+import { MAX_LESSON_MATERIAL_CONTENT_LENGTH } from './content.dto.js';
 import type {
   CreateLessonMaterialDto,
   CreateLessonVideoDto,
@@ -40,19 +45,13 @@ import type {
 
 const MATERIAL_UPLOAD_POLICIES: Record<
   'pdf' | 'image',
-  { contentTypes: Record<string, string>; maxBytes: number }
+  { contentTypes: Record<string, string> }
 > = {
   pdf: {
     contentTypes: { 'application/pdf': 'pdf' },
-    maxBytes: 25 * 1024 * 1024,
   },
   image: {
-    contentTypes: {
-      'image/jpeg': 'jpg',
-      'image/png': 'png',
-      'image/webp': 'webp',
-    },
-    maxBytes: 10 * 1024 * 1024,
+    contentTypes: IMAGE_UPLOAD_EXTENSIONS,
   },
 };
 
@@ -68,11 +67,13 @@ export function validateLessonMaterialUpload(
   if (!Number.isSafeInteger(dto.contentLength) || dto.contentLength < 1) {
     throw new BadRequestException('Lesson material size is invalid');
   }
+  if (dto.contentLength > MAX_LESSON_MATERIAL_CONTENT_LENGTH) {
+    throw new BadRequestException(
+      'Lesson material exceeds the supported storage size',
+    );
+  }
   const policy = getUploadPolicy(dto.type, dto.contentType);
   if (!policy) throw new BadRequestException('Unsupported material file type');
-  if (dto.contentLength > policy.maxBytes) {
-    throw new BadRequestException('Lesson material exceeds the size limit');
-  }
   return policy.extension;
 }
 
@@ -107,9 +108,7 @@ function isSafeInlineSvg(svg: string): boolean {
   return (
     /^<svg\b/i.test(svg) &&
     !/<\s*(script|iframe|object|embed|foreignObject)\b/i.test(svg) &&
-    !/\s(on[a-z]+)\s*=|javascript\s*:|(?:href|src)\s*=\s*["']https?:/i.test(
-      svg,
-    )
+    !/\s(on[a-z]+)\s*=|javascript\s*:|(?:href|src)\s*=\s*["']https?:/i.test(svg)
   );
 }
 
@@ -128,9 +127,7 @@ export function normalizeDetailedSolution(
   const givenValues = toStringList(obj.givenValues);
   const requiredVariables = toStringList(obj.requiredVariables);
   const formulaSelection =
-    typeof obj.formulaSelection === 'string'
-      ? obj.formulaSelection.trim()
-      : '';
+    typeof obj.formulaSelection === 'string' ? obj.formulaSelection.trim() : '';
   const steps = toStringList(obj.steps);
   const unitsAndFinalAnswer =
     typeof obj.unitsAndFinalAnswer === 'string'
@@ -144,13 +141,13 @@ export function normalizeDetailedSolution(
     ? obj.incorrectChoices
         .filter(
           (entry): entry is Record<string, unknown> =>
-            Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry),
+            Boolean(entry) &&
+            typeof entry === 'object' &&
+            !Array.isArray(entry),
         )
         .map((entry) => ({
-          choice:
-            typeof entry.choice === 'string' ? entry.choice.trim() : '',
-          reason:
-            typeof entry.reason === 'string' ? entry.reason.trim() : '',
+          choice: typeof entry.choice === 'string' ? entry.choice.trim() : '',
+          reason: typeof entry.reason === 'string' ? entry.reason.trim() : '',
         }))
         .filter((entry) => entry.choice && entry.reason)
     : [];
@@ -218,10 +215,14 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
     serializedInput &&
     Buffer.byteLength(serializedInput, 'utf8') > 5 * 1024 * 1024
   ) {
-    throw new BadRequestException('Embedded lesson document exceeds the 5 MB limit');
+    throw new BadRequestException(
+      'Embedded lesson document exceeds the 5 MB limit',
+    );
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new BadRequestException('Embedded lesson document must be a JSON object');
+    throw new BadRequestException(
+      'Embedded lesson document must be a JSON object',
+    );
   }
   const source = input as Record<string, unknown>;
   const warnings: string[] = [];
@@ -231,7 +232,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
     } else {
       for (const [index, sourceWarning] of source.warnings.entries()) {
         if (typeof sourceWarning !== 'string' || !sourceWarning.trim()) {
-          warnings.push(`Source warning ${index + 1} was ignored because it is not text.`);
+          warnings.push(
+            `Source warning ${index + 1} was ignored because it is not text.`,
+          );
           continue;
         }
         warnings.push(`Source note: ${sourceWarning.trim().slice(0, 500)}`);
@@ -245,7 +248,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
 
   const blocks = rawBlocks.flatMap((rawBlock, index) => {
     if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) {
-      warnings.push(`Block ${index + 1} was ignored because it is not an object.`);
+      warnings.push(
+        `Block ${index + 1} was ignored because it is not an object.`,
+      );
       return [];
     }
     const block = rawBlock as Record<string, unknown>;
@@ -309,7 +314,10 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         warnings.push(`Block ${index + 1} field "${key}" was ignored.`);
         continue;
       }
-      if (type === 'image' && ['src', 'imageUrl', 'dataUrl', 'base64'].includes(key)) {
+      if (
+        type === 'image' &&
+        ['src', 'imageUrl', 'dataUrl', 'base64'].includes(key)
+      ) {
         if (typeof value !== 'string') continue;
         if (key === 'base64') {
           normalized.url = `data:image/png;base64,${value}`;
@@ -350,7 +358,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
     }
 
     if (seenIds.has(id)) {
-      warnings.push(`${category} ${index + 1} duplicates an earlier id and was skipped.`);
+      warnings.push(
+        `${category} ${index + 1} duplicates an earlier id and was skipped.`,
+      );
       return null;
     }
     seenIds.add(id);
@@ -371,7 +381,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         typeof rawQuestion !== 'object' ||
         Array.isArray(rawQuestion)
       ) {
-        warnings.push(`Question ${index + 1} was skipped because it is not an object.`);
+        warnings.push(
+          `Question ${index + 1} was skipped because it is not an object.`,
+        );
         return [];
       }
 
@@ -392,7 +404,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         : [];
 
       if (type !== 'mcq' && type !== 'numerical') {
-        warnings.push(`Question ${index + 1} has an unsupported type and was skipped.`);
+        warnings.push(
+          `Question ${index + 1} has an unsupported type and was skipped.`,
+        );
         return [];
       }
       if (prompt.length < 3 || !answerKey || explanation.length < 2) {
@@ -415,14 +429,18 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         question.choices !== undefined &&
         question.choices !== null
       ) {
-        warnings.push(`Question ${index + 1} choices were ignored for a numerical question.`);
+        warnings.push(
+          `Question ${index + 1} choices were ignored for a numerical question.`,
+        );
       }
 
       const rawTags = question.tags;
       let tags: string[] = [];
       if (rawTags !== undefined) {
         if (!Array.isArray(rawTags)) {
-          warnings.push(`Question ${index + 1} tags must be an array; ignored.`);
+          warnings.push(
+            `Question ${index + 1} tags must be an array; ignored.`,
+          );
         } else {
           tags = rawTags
             .filter((tag): tag is string => typeof tag === 'string')
@@ -435,7 +453,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
       let diagram = '';
       if (question.diagram !== undefined && question.diagram !== null) {
         if (typeof question.diagram !== 'string') {
-          warnings.push(`Question ${index + 1} diagram must be a string; ignored.`);
+          warnings.push(
+            `Question ${index + 1} diagram must be a string; ignored.`,
+          );
         } else if (question.diagram.trim()) {
           const candidateSvg = question.diagram.trim();
           if (isSafeInlineSvg(candidateSvg)) {
@@ -506,7 +526,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         typeof rawFlashcard !== 'object' ||
         Array.isArray(rawFlashcard)
       ) {
-        warnings.push(`Flashcard ${index + 1} was skipped because it is not an object.`);
+        warnings.push(
+          `Flashcard ${index + 1} was skipped because it is not an object.`,
+        );
         return [];
       }
 
@@ -856,27 +878,29 @@ export class ContentService {
       'hard',
     ];
     // Assign balanced easy/medium/hard tiers when source questions lack explicit spread
-    const normalizedQuestions = candidateRows.slice(0, Math.max(3, Math.min(6, candidateRows.length))).map((row, idx) => {
-      const rawDifficulty =
-        row.difficulty === 'easy' || row.difficulty === 'hard'
-          ? row.difficulty
-          : row.difficulty === 'medium'
-            ? 'medium'
-            : tierOrder[idx % 3];
-      return {
-        id: row.id,
-        type: row.type,
-        difficulty: rawDifficulty,
-        prompt: row.prompt,
-        diagramSvg: row.diagramSvg ?? null,
-        choices: row.choicesJson
-          ? (JSON.parse(row.choicesJson) as string[])
-          : [],
-        answerKey: row.answerKey,
-        explanation: row.explanation,
-        detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
-      };
-    });
+    const normalizedQuestions = candidateRows
+      .slice(0, Math.max(3, Math.min(6, candidateRows.length)))
+      .map((row, idx) => {
+        const rawDifficulty =
+          row.difficulty === 'easy' || row.difficulty === 'hard'
+            ? row.difficulty
+            : row.difficulty === 'medium'
+              ? 'medium'
+              : tierOrder[idx % 3];
+        return {
+          id: row.id,
+          type: row.type,
+          difficulty: rawDifficulty,
+          prompt: row.prompt,
+          diagramSvg: row.diagramSvg ?? null,
+          choices: row.choicesJson
+            ? (JSON.parse(row.choicesJson) as string[])
+            : [],
+          answerKey: row.answerKey,
+          explanation: row.explanation,
+          detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
+        };
+      });
 
     // Ensure at least one easy, medium, and hard label when 3+ questions exist
     if (normalizedQuestions.length >= 3) {
@@ -1303,14 +1327,21 @@ export class ContentService {
     try {
       return JSON.parse(text) as Record<string, unknown>;
     } catch {
-      throw new ServiceUnavailableException('Embedded lesson document is unreadable');
+      throw new ServiceUnavailableException(
+        'Embedded lesson document is unreadable',
+      );
     }
   }
 
   async findAccessibleLesson(
     lessonId: string,
     _userId?: string,
-  ): Promise<{ id: string; isFreePreview: boolean; programId: string; unlocked?: boolean } | null> {
+  ): Promise<{
+    id: string;
+    isFreePreview: boolean;
+    programId: string;
+    unlocked?: boolean;
+  } | null> {
     const rows = await this.requireDb()
       .select({
         id: lessons.id,
@@ -1393,18 +1424,29 @@ export class ContentService {
         : contentType && getUploadPolicy('image', contentType)
           ? 'image'
           : null;
-    if (!type || !contentType || !metadata.contentLength) {
+    if (
+      !type ||
+      !contentType ||
+      !metadata.contentLength ||
+      metadata.contentLength > MAX_LESSON_MATERIAL_CONTENT_LENGTH
+    ) {
       throw new BadRequestException('Uploaded lesson material is invalid');
     }
     const policy = getUploadPolicy(type, contentType);
-    if (!policy || metadata.contentLength > policy.maxBytes) {
-      throw new BadRequestException(
-        'Uploaded lesson material exceeds the size limit',
-      );
-    }
-    if (!dto.objectKey.endsWith(`.${policy.extension}`)) {
+    if (!policy || !dto.objectKey.endsWith(`.${policy.extension}`)) {
       throw new BadRequestException(
         'Uploaded lesson material type does not match',
+      );
+    }
+    if (
+      type === 'image' &&
+      !matchesImageSignature(
+        contentType,
+        await this.storage.getObjectPrefix(dto.objectKey),
+      )
+    ) {
+      throw new BadRequestException(
+        'Uploaded lesson material is not a valid image',
       );
     }
 

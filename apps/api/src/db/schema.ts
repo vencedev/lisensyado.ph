@@ -13,24 +13,29 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-export const users = pgTable('users', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  email: text('email').notNull().unique(),
-  fullName: text('full_name').notNull(),
-  nickname: text('nickname'),
-  role: text('role').notNull().default('reviewee'),
-  allowMultipleSessions: boolean('allow_multiple_sessions')
-    .notNull()
-    .default(false),
-  targetExamDate: text('target_exam_date'),
-  avatarObjectKey: text('avatar_object_key'),
-  passwordHash: text('password_hash'),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-}, (table) => [
-  check('users_role_check', sql`${table.role} IN ('admin', 'reviewee')`),
-]);
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    email: text('email').notNull().unique(),
+    fullName: text('full_name').notNull(),
+    nickname: text('nickname'),
+    role: text('role').notNull().default('reviewee'),
+    isActive: boolean('is_active').notNull().default(true),
+    allowMultipleSessions: boolean('allow_multiple_sessions')
+      .notNull()
+      .default(false),
+    targetExamDate: text('target_exam_date'),
+    avatarObjectKey: text('avatar_object_key'),
+    passwordHash: text('password_hash'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check('users_role_check', sql`${table.role} IN ('admin', 'reviewee')`),
+  ],
+);
 
 export const staffRoles = pgTable(
   'staff_roles',
@@ -40,12 +45,12 @@ export const staffRoles = pgTable(
     description: text('description'),
     status: text('status').notNull().default('draft'),
     programScope: text('program_scope').notNull().default('all'),
-    createdByUserId: uuid('created_by_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
-    updatedByUserId: uuid('updated_by_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     activatedAt: timestamp('activated_at', { withTimezone: true }),
     retiredAt: timestamp('retired_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -81,9 +86,9 @@ export const staffRoleCapabilities = pgTable(
       .notNull()
       .references(() => staffRoles.id, { onDelete: 'cascade' }),
     capabilityKey: text('capability_key').notNull(),
-    grantedByUserId: uuid('granted_by_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    grantedByUserId: uuid('granted_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -106,9 +111,9 @@ export const userStaffRoles = pgTable(
     staffRoleId: uuid('staff_role_id')
       .notNull()
       .references(() => staffRoles.id, { onDelete: 'restrict' }),
-    assignedByUserId: uuid('assigned_by_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    assignedByUserId: uuid('assigned_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     assignedAt: timestamp('assigned_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -130,9 +135,9 @@ export const staffRoleLayouts = pgTable('staff_role_layouts', {
     .$type<string[]>()
     .notNull()
     .default([]),
-  updatedByUserId: uuid('updated_by_user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'restrict' }),
+  updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -142,9 +147,9 @@ export const staffRoleAudit = pgTable(
   'staff_role_audit',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    actorUserId: uuid('actor_user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    actorUserId: uuid('actor_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     staffRoleId: uuid('staff_role_id').references(() => staffRoles.id, {
       onDelete: 'set null',
     }),
@@ -354,9 +359,9 @@ export const programExamSeasons = pgTable(
       .defaultNow()
       .notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }),
-    createdBy: uuid('created_by')
-      .notNull()
-      .references(() => users.id, { onDelete: 'restrict' }),
+    createdBy: uuid('created_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => [
     uniqueIndex('program_exam_seasons_active_program_idx')
@@ -705,17 +710,37 @@ export const examAttemptItems = pgTable(
   ],
 );
 
-export const subscriptionPlans = pgTable('subscription_plans', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  programId: uuid('program_id')
-    .notNull()
-    .references(() => programs.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  pricePhp: integer('price_php').notNull(),
-  durationDays: integer('duration_days').notNull(),
-  qrImageUrl: text('qr_image_url').notNull(),
-  isActive: boolean('is_active').notNull().default(true),
-});
+export const subscriptionPlans = pgTable(
+  'subscription_plans',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    pricePhp: integer('price_php').notNull(),
+    durationType: text('duration_type')
+      .$type<'fixed' | 'seasonal'>()
+      .notNull()
+      .default('fixed'),
+    durationDays: integer('duration_days'),
+    seasonalBoardExamDate: text('seasonal_board_exam_date'),
+    qrImageUrl: text('qr_image_url'),
+    paymentLink: text('payment_link'),
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (table) => [
+    check(
+      'subscription_plans_duration_type_check',
+      sql`${table.durationType} IN ('fixed', 'seasonal')`,
+    ),
+    check(
+      'subscription_plans_duration_values_check',
+      sql`(${table.durationType} = 'fixed' AND ${table.durationDays} > 0 AND ${table.seasonalBoardExamDate} IS NULL) OR (${table.durationType} = 'seasonal' AND ${table.durationDays} IS NULL AND ${table.seasonalBoardExamDate} IS NOT NULL)`,
+    ),
+  ],
+);
 
 export const subscriptions = pgTable('subscriptions', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -754,7 +779,7 @@ export const supportMessages = pgTable('support_messages', {
     .references(() => supportThreads.id, { onDelete: 'cascade' }),
   senderUserId: uuid('sender_user_id')
     .notNull()
-    .references(() => users.id),
+    .references(() => users.id, { onDelete: 'cascade' }),
   senderRole: text('sender_role').notNull(), // 'reviewee' | 'admin'
   body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true })
@@ -778,7 +803,9 @@ export const paymentProofs = pgTable('payment_proofs', {
     .references(() => subscriptionPlans.id),
   objectKey: text('object_key').notNull(),
   status: text('status').notNull().default('pending'), // 'pending' | 'approved' | 'rejected'
-  reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
+  reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
   reviewNote: text('review_note'),
   createdAt: timestamp('created_at', { withTimezone: true })
     .defaultNow()
@@ -817,7 +844,9 @@ export const studySubjectTargets = pgTable(
       .notNull()
       .references(() => programs.id, { onDelete: 'cascade' }),
     subjectCode: text('subject_code').notNull(),
-    weeklyTargetMinutes: integer('weekly_target_minutes').notNull().default(180),
+    weeklyTargetMinutes: integer('weekly_target_minutes')
+      .notNull()
+      .default(180),
     targetMasteryPct: integer('target_mastery_pct').notNull().default(80),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()

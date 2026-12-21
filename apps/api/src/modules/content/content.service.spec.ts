@@ -17,7 +17,10 @@ import {
   normalizeLessonVideoUrl,
   validateLessonMaterialUpload,
 } from './content.service.js';
-import { ImportEmbeddedLessonDocumentDto } from './content.dto.js';
+import {
+  ImportEmbeddedLessonDocumentDto,
+  LessonMaterialUploadRequestDto,
+} from './content.dto.js';
 
 function subjectContentTransaction(contentTables: unknown[] = []) {
   function selectBuilder() {
@@ -150,35 +153,49 @@ describe('ContentService & ContentController', () => {
     );
   });
 
-  it('enforces supported material types and per-type size limits', () => {
+  it('accepts PDFs and images without the 5 MB upload restriction', () => {
     expect(
       validateLessonMaterialUpload({
         type: 'pdf',
         contentType: 'application/pdf',
-        contentLength: 25 * 1024 * 1024,
+        contentLength: 100 * 1024 * 1024,
       }),
     ).toBe('pdf');
     expect(() =>
       validateLessonMaterialUpload({
-        type: 'pdf',
+        type: 'image',
+        contentType: 'application/pdf',
+        contentLength: 1024,
+      }),
+    ).toThrow(BadRequestException);
+    expect(
+      validateLessonMaterialUpload({
+        type: 'image',
         contentType: 'image/png',
+        contentLength: 20 * 1024 * 1024,
+      }),
+    ).toBe('png');
+    expect(() =>
+      validateLessonMaterialUpload({
+        type: 'pdf',
+        contentType: 'image/jpeg',
         contentLength: 1024,
       }),
     ).toThrow(BadRequestException);
     expect(() =>
       validateLessonMaterialUpload({
         type: 'image',
-        contentType: 'image/jpeg',
-        contentLength: 10 * 1024 * 1024 + 1,
-      }),
-    ).toThrow(BadRequestException);
-    expect(() =>
-      validateLessonMaterialUpload({
-        type: 'pdf',
-        contentType: 'application/pdf',
+        contentType: 'image/webp',
         contentLength: 0,
       }),
     ).toThrow(BadRequestException);
+
+    const invalidRequest = plainToInstance(LessonMaterialUploadRequestDto, {
+      type: 'pdf',
+      contentType: 'application/pdf',
+      contentLength: 1024,
+    });
+    expect(validateSync(invalidRequest)).toHaveLength(0);
   });
 
   it('only accepts HTTPS video links without embedded credentials', () => {
@@ -281,14 +298,11 @@ describe('ContentService & ContentController', () => {
 
   it('previews only valid assessment items without writing imported content', async () => {
     let writes = 0;
-    const service = new ContentService(
-      subjectContentTransaction([lessons]),
-      {
-        putTextObject: async () => {
-          writes += 1;
-        },
-      } as never,
-    );
+    const service = new ContentService(subjectContentTransaction([lessons]), {
+      putTextObject: async () => {
+        writes += 1;
+      },
+    } as never);
 
     const preview = await service.previewEmbeddedLessonDocument('lesson-1', {
       document: {
@@ -409,10 +423,7 @@ describe('ContentService & ContentController', () => {
     expect(first.questionCount).toBe(1);
     expect(first.flashcardCount).toBe(1);
     expect(first.objectKey).not.toBe(second.objectKey);
-    expect(firstItemIds).toEqual([
-      'beam-question-1',
-      'beam-card-1',
-    ]);
+    expect(firstItemIds).toEqual(['beam-question-1', 'beam-card-1']);
     expect(inserted).toHaveLength(4);
     expect(inserted[0].values).toMatchObject({
       subjectId: 'subject-1',
@@ -434,7 +445,10 @@ describe('ContentService & ContentController', () => {
       flashcards.sourceLessonId,
       flashcards.sourceItemId,
     ]);
-    expect(deletedObjects).toEqual([ 'lesson-documents/lesson-1/old.json', first.objectKey ]);
+    expect(deletedObjects).toEqual([
+      'lesson-documents/lesson-1/old.json',
+      first.objectKey,
+    ]);
     expect(documentObjectKey).toBe(second.objectKey);
   });
 
@@ -553,7 +567,8 @@ describe('ContentService & ContentController', () => {
           type: 'mcq',
           tags: ['Past Board Exam', 'CE Board - Nov 2019'],
           prompt: 'Find the area bounded by the curve.',
-          diagram: '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
+          diagram:
+            '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
           choices: ['A. 1', 'B. 2', 'C. 3', 'D. 4'],
           answerKey: 'B. 2',
           explanation: 'Integrating yields 2.',
@@ -574,7 +589,8 @@ describe('ContentService & ContentController', () => {
     expect(result.questions[0]).toMatchObject({
       sourceItemId: 'prob-01',
       tags: ['Past Board Exam', 'CE Board - Nov 2019'],
-      diagram: '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
+      diagram:
+        '<svg viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" /></svg>',
     });
     expect(result.questions[1]?.diagram).toBe('');
     expect(result.warnings.join(' ')).toContain('unsafe SVG');

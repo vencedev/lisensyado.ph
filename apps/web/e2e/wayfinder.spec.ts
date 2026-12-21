@@ -33,13 +33,13 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   }));
   const questions: components["schemas"]["PracticeAttemptQuestionDto"][] =
     topicIds.map((_, index) => ({
-    questionId: `question-${index + 1}`,
-    subjectCode: `TOP-${index + 1}`,
-    type: "mcq",
-    prompt: `Diagnostic question ${index + 1}`,
-    diagramSvg: null,
-    choices: ["A. Correct", "B. Incorrect"],
-  }));
+      questionId: `question-${index + 1}`,
+      subjectCode: `TOP-${index + 1}`,
+      type: "mcq",
+      prompt: `Diagnostic question ${index + 1}`,
+      diagramSvg: null,
+      choices: ["A. Correct", "B. Incorrect"],
+    }));
   const inProgressAttempt: components["schemas"]["PracticeAttemptDto"] = {
     id: "attempt-1",
     programId: "program-1",
@@ -79,8 +79,20 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   let latestAttempt: components["schemas"]["PracticeAttemptDto"] | null = null;
   let updatedPlanner: components["schemas"]["StudyPlannerDto"] = planner;
   let setupRequest: { dailyMinutes: number } | null = null;
+  let submittedAnswers: Array<{ questionId: string; answer: string }> = [];
+  let subscriptions: components["schemas"]["SubscriptionDto"][] = [
+    {
+      id: "subscription-1",
+      programId: "program-1",
+      programCode: "CE",
+      planName: "Review Plan",
+      status: "active",
+      startsAt: new Date().toISOString(),
+      endsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  ];
 
-  await page.route("http://localhost:4000/**", async (route) => {
+  await page.context().route("http://localhost:4000/**", async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     let body: unknown = [];
@@ -97,7 +109,23 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     } else if (pathname === "/auth/portal-access") {
       body = { capabilities: [], staffRoles: [] };
     } else if (pathname === "/programs/registrations") {
-      body = [{ programId: "program-1", code: "CE", name: "Civil Engineering" }];
+      body = [
+        { programId: "program-1", code: "CE", name: "Civil Engineering" },
+      ];
+    } else if (pathname === "/payments/subscriptions") {
+      body = subscriptions;
+    } else if (pathname === "/payments/plans") {
+      body = [
+        {
+          id: "plan-1",
+          programId: "program-1",
+          programCode: "CE",
+          name: "Review Plan",
+          pricePhp: 1200,
+          durationDays: 180,
+          qrImageUrl: "https://example.test/qr.png",
+        },
+      ];
     } else if (pathname === "/learning/programs/program-1/overview") {
       body = {
         topics,
@@ -145,6 +173,11 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
       pathname === "/learning/practice/attempts/attempt-1/submit" &&
       request.method() === "POST"
     ) {
+      submittedAnswers = (
+        request.postDataJSON() as {
+          answers: Array<{ questionId: string; answer: string }>;
+        }
+      ).answers;
       latestAttempt = {
         ...inProgressAttempt,
         status: "submitted",
@@ -153,7 +186,7 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
         submittedAt: "2026-03-18T01:00:00.000Z",
         questions: inProgressAttempt.questions.map((question, index) => ({
           ...question,
-          selectedAnswer: index === 1 ? "A. Correct" : "B. Incorrect",
+          selectedAnswer: submittedAnswers[index]?.answer || null,
           isCorrect: index === 1,
         })),
       };
@@ -236,16 +269,43 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await expect(
     page.getByRole("heading", { name: "Study Planner" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /Deep Work 50\/10/ }).click();
+  for (const stepNumber of ["02", "03", "04"]) {
+    await expect(page.getByText(stepNumber, { exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByText("Plan · Diagnose · Adapt")).toHaveCount(0);
+  await page.getByRole("button", { name: "Create Study Plan" }).click();
+  const setupDialog = page.getByRole("dialog", { name: "Create Study Plan" });
+  await expect(setupDialog).toBeVisible();
+  await expect(setupDialog.locator("button[aria-pressed]")).toHaveCount(2);
+  await expect(
+    setupDialog.getByText(/one eligible question from each lesson/),
+  ).toBeVisible();
+  await expect(
+    setupDialog.getByText(/25-minute sessions.*5-minute break/),
+  ).toBeVisible();
+  await expect(
+    setupDialog.getByText(/steady pace.*whenever you need them/),
+  ).toBeVisible();
+  await setupDialog.getByRole("button", { name: /Normal mode/ }).click();
   for (const code of ["TOP-1", "TOP-2", "TOP-3"]) {
     await page.getByLabel(new RegExp(code)).check();
   }
-  await page.getByRole("button", { name: /Start Diagnostic/ }).click();
+  await setupDialog.getByRole("button", { name: /Run Diagnostic/ }).click();
+  await expect(setupDialog).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: /Diagnostic Exam/ }),
+  ).toBeVisible();
+  await expect(page.getByText("3 items · Untimed")).toBeVisible();
 
   for (let index = 0; index < questions.length; index += 1) {
     await expect(
       page.getByText(`Diagnostic question ${index + 1}`),
     ).toBeVisible();
+    if (index === 0) {
+      await page.getByRole("button", { name: "Skip Question" }).click();
+      continue;
+    }
+    if (index === questions.length - 1) continue;
     await page
       .getByRole("radio", {
         name: index === 1 ? "A. Correct" : "B. Incorrect",
@@ -256,7 +316,17 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     }
   }
 
-  await page.getByRole("button", { name: "Submit Diagnostic" }).click();
+  await expect(
+    page.getByText("2 skipped questions will count as incorrect when scored."),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Submit with Skipped Questions" })
+    .click();
+  expect(submittedAnswers).toEqual([
+    { questionId: "question-1", answer: "" },
+    { questionId: "question-2", answer: "A. Correct" },
+    { questionId: "question-3", answer: "" },
+  ]);
   await expect(page.getByText("Diagnostic score: 33% avg")).toBeVisible();
   await expect(
     page.getByRole("meter", { name: "Topic 2 diagnostic accuracy" }),
@@ -267,6 +337,13 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await expect(page.getByText("Flashcards: Lesson 1")).toBeVisible();
   await expect(page.getByText("5 study activities")).toBeVisible();
   await expect(
+    page.getByRole("heading", { name: "Diagnostic Report" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Adaptive Schedule" }),
+  ).toBeVisible();
+  await expect(page.getByText("Normal mode", { exact: true })).toBeVisible();
+  await expect(
     page.getByText(/updates daily at 12:05 AM Manila time/),
   ).toBeVisible();
   await expect(
@@ -275,5 +352,25 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await expect(
     page.getByRole("button", { name: "Update Adaptive Schedule" }),
   ).toHaveCount(0);
-  expect(setupRequest).toEqual({ dailyMinutes: 62 });
+  expect(setupRequest).toEqual({ dailyMinutes: 57 });
+
+  subscriptions = [];
+  const unsubscribedPage = await page.context().newPage();
+  await unsubscribedPage.goto("/planner");
+  await unsubscribedPage.getByRole("button", { name: "Create Study Plan" }).click();
+  const subscriptionDialog = unsubscribedPage.getByRole("dialog", {
+    name: "Unlock your full Study Plan",
+  });
+  await expect(subscriptionDialog).toBeVisible();
+  await expect(subscriptionDialog.getByText("Review Plan")).toBeVisible();
+  await expect(
+    subscriptionDialog.getByRole("link", { name: "View payment options" }),
+  ).toHaveAttribute("href", "/billing#billing");
+  await subscriptionDialog
+    .getByRole("button", { name: "Continue with free lessons" })
+    .click();
+  await expect(
+    unsubscribedPage.getByRole("dialog", { name: "Create Study Plan" }),
+  ).toBeVisible();
+  await unsubscribedPage.close();
 });

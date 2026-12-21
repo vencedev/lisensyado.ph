@@ -1,0 +1,5 @@
+ALTER TABLE "subscription_plans" ALTER COLUMN "duration_days" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD COLUMN "duration_type" text DEFAULT 'fixed' NOT NULL;--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD COLUMN "seasonal_board_exam_date" text;--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_duration_type_check" CHECK ("subscription_plans"."duration_type" IN ('fixed', 'seasonal'));--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_duration_values_check" CHECK (("subscription_plans"."duration_type" = 'fixed' AND "subscription_plans"."duration_days" > 0 AND "subscription_plans"."seasonal_board_exam_date" IS NULL) OR ("subscription_plans"."duration_type" = 'seasonal' AND "subscription_plans"."duration_days" IS NULL AND "subscription_plans"."seasonal_board_exam_date" IS NOT NULL));

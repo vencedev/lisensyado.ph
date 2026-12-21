@@ -1,14 +1,15 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MathText } from "@/components/content/MathText";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
-type StudyMethod = "pomodoro" | "deep_work" | "active_recall" | "spaced_rep";
+type StudyMethod = "pomodoro" | "normal";
 type Topic = components["schemas"]["SubjectTreeDto"];
 type StudyPlanner = components["schemas"]["StudyPlannerDto"];
 
@@ -20,27 +21,15 @@ const STUDY_METHODS: Array<{
 }> = [
   {
     id: "pomodoro",
-    name: "Pomodoro 25/5",
-    detail: "Focus in short rounds",
+    name: "Pomodoro",
+    detail: "Study in focused 25-minute sessions, then take a 5-minute break.",
     minutesPerLesson: 25,
   },
   {
-    id: "deep_work",
-    name: "Deep Work 50/10",
-    detail: "Long, focused blocks",
-    minutesPerLesson: 50,
-  },
-  {
-    id: "active_recall",
-    name: "Active Recall",
-    detail: "Retrieve before rereading",
-    minutesPerLesson: 30,
-  },
-  {
-    id: "spaced_rep",
-    name: "Spaced Rep",
-    detail: "Revisit topics over time",
-    minutesPerLesson: 25,
+    id: "normal",
+    name: "Normal mode",
+    detail: "Study at a steady pace and take breaks whenever you need them.",
+    minutesPerLesson: 45,
   },
 ];
 
@@ -83,14 +72,76 @@ function formatDate(date: string): string {
 
 export default function StudyPlannerPage() {
   const queryClient = useQueryClient();
-  const { primaryProgram, programId, isLoading: programLoading, overview } =
-    usePrimaryProgram();
+  const {
+    primaryProgram,
+    programId,
+    isLoading: programLoading,
+    overview,
+  } = usePrimaryProgram();
   const [studyMethod, setStudyMethod] = useState<StudyMethod>("pomodoro");
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
   const [activeTopicCode, setActiveTopicCode] = useState("all");
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [planGenerated, setPlanGenerated] = useState(false);
+  const [isCreatePlanOpen, setIsCreatePlanOpen] = useState(false);
+  const [isSubscriptionPromptOpen, setIsSubscriptionPromptOpen] =
+    useState(false);
+  const createPlanButtonRef = useRef<HTMLButtonElement>(null);
+  const closeDialogButtonRef = useRef<HTMLButtonElement>(null);
+  const closeSubscriptionPromptButtonRef = useRef<HTMLButtonElement>(null);
+
+  const subscriptionsQuery = useQuery({
+    queryKey: ["payments", "subscriptions"],
+    enabled: Boolean(programId),
+    queryFn: async () => {
+      const res = await api.GET("/payments/subscriptions");
+      if (res.error || !res.data) {
+        throw new Error("Unable to check your subscription");
+      }
+      return res.data;
+    },
+  });
+  const plansQuery = useQuery({
+    queryKey: ["payments", "plans", programId],
+    enabled: isSubscriptionPromptOpen && Boolean(programId),
+    queryFn: async () => {
+      const res = await api.GET("/payments/plans", {
+        params: { query: { programId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to load subscription options");
+      }
+      return res.data;
+    },
+  });
+  useEffect(() => {
+    if (!isCreatePlanOpen) return;
+    const createPlanButton = createPlanButtonRef.current;
+    closeDialogButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsCreatePlanOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      createPlanButton?.focus();
+    };
+  }, [isCreatePlanOpen]);
+
+  useEffect(() => {
+    if (!isSubscriptionPromptOpen) return;
+    const createPlanButton = createPlanButtonRef.current;
+    closeSubscriptionPromptButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsSubscriptionPromptOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      createPlanButton?.focus();
+    };
+  }, [isSubscriptionPromptOpen]);
 
   const plannerQuery = useQuery({
     queryKey: ["planner", programId],
@@ -114,10 +165,9 @@ export default function StudyPlannerPage() {
     enabled: Boolean(programId),
     queryFn: async () => {
       if (!programId) throw new Error("Program not found");
-      const res = await api.GET(
-        "/learning/practice/diagnostics/latest",
-        { params: { query: { programId } } },
-      );
+      const res = await api.GET("/learning/practice/diagnostics/latest", {
+        params: { query: { programId } },
+      });
       if (res.error) throw new Error("Unable to load your latest diagnostic");
       return res.data ?? null;
     },
@@ -145,13 +195,15 @@ export default function StudyPlannerPage() {
     return counts;
   }, [overview]);
   const selectedSubjectIds = useMemo(
-    () => new Set(selectedTopics.flatMap((topic) => Array.from(getTopicIds(topic)))),
+    () =>
+      new Set(
+        selectedTopics.flatMap((topic) => Array.from(getTopicIds(topic))),
+      ),
     [selectedTopics],
   );
   const selectedLessons =
     overview?.lessons.filter(
-      (lesson) =>
-        selectedSubjectIds.has(lesson.subjectId) && !lesson.locked,
+      (lesson) => selectedSubjectIds.has(lesson.subjectId) && !lesson.locked,
     ) ?? [];
   const remainingSelectedLessons = selectedLessons.filter(
     (lesson) => !lesson.completed,
@@ -182,16 +234,15 @@ export default function StudyPlannerPage() {
     selectedTopics.filter((topic) =>
       (overview?.flashcards ?? []).some(
         (card) =>
-          card.sourceLessonId === null && getTopicIds(topic).has(card.subjectId),
+          card.sourceLessonId === null &&
+          getTopicIds(topic).has(card.subjectId),
       ),
     ).length;
   const scheduleActivityCount =
     remainingSelectedLessons + practiceActivityCount + flashcardActivityCount;
   const averageLessonsPerDay =
     remainingSelectedLessons > 0
-      ? Math.ceil(
-          remainingSelectedLessons / Math.max(1, daysUntilExam ?? 7),
-        )
+      ? Math.ceil(remainingSelectedLessons / Math.max(1, daysUntilExam ?? 7))
       : 0;
   const estimatedTotalMinutes =
     remainingSelectedLessons * method.minutesPerLesson +
@@ -236,6 +287,14 @@ export default function StudyPlannerPage() {
       setAnswers({});
       setActiveQuestionIndex(0);
       setActiveTopicCode("all");
+      setIsCreatePlanOpen(false);
+      requestAnimationFrame(() => {
+        const heading = document.getElementById(
+          "study-planner-diagnostic-title",
+        );
+        heading?.scrollIntoView({ behavior: "smooth", block: "start" });
+        heading?.focus();
+      });
     },
   });
 
@@ -274,9 +333,7 @@ export default function StudyPlannerPage() {
         },
       );
       if (!res.data) {
-        throw new Error(
-          "Unable to submit your diagnostic.",
-        );
+        throw new Error("Unable to submit your diagnostic.");
       }
       return res.data;
     },
@@ -293,28 +350,26 @@ export default function StudyPlannerPage() {
   });
 
   const questionTopics = useMemo(
-    () => Array.from(new Set(attempt?.questions.map((q) => q.subjectCode) ?? [])),
+    () =>
+      Array.from(new Set(attempt?.questions.map((q) => q.subjectCode) ?? [])),
     [attempt?.questions],
   );
   const visibleQuestions = useMemo(
     () =>
       (attempt?.questions ?? []).filter(
         (question) =>
-          activeTopicCode === "all" ||
-          question.subjectCode === activeTopicCode,
+          activeTopicCode === "all" || question.subjectCode === activeTopicCode,
       ),
     [activeTopicCode, attempt?.questions],
   );
   const currentQuestion = visibleQuestions[activeQuestionIndex] ?? null;
-  const answeredCount = attempt?.questions.filter((question) =>
-    (answers[question.questionId] ?? "").trim(),
-  ).length ?? 0;
+  const answeredCount =
+    attempt?.questions.filter((question) =>
+      (answers[question.questionId] ?? "").trim(),
+    ).length ?? 0;
   const reportTopics = useMemo(() => {
     if (attempt?.status !== "submitted") return [];
-    const results = new Map<
-      string,
-      { correct: number; total: number }
-    >();
+    const results = new Map<string, { correct: number; total: number }>();
     for (const question of attempt.questions) {
       const result = results.get(question.subjectCode) ?? {
         correct: 0,
@@ -342,85 +397,67 @@ export default function StudyPlannerPage() {
     attempt?.status === "submitted" &&
     Boolean(
       planner?.setupCompletedAt &&
-        attempt.submittedAt &&
-        Date.parse(planner.setupCompletedAt) >= Date.parse(attempt.submittedAt),
+      attempt.submittedAt &&
+      Date.parse(planner.setupCompletedAt) >= Date.parse(attempt.submittedAt),
     );
   const scheduleIsReady =
     attempt?.status === "submitted" && (planGenerated || planMatchesDiagnostic);
   const activeTopic = selectedTopics.find(
     (topic) => topic.code === currentQuestion?.subjectCode,
   );
-  const allQuestionsAnswered =
-    Boolean(attempt) && answeredCount === (attempt?.questionCount ?? 0);
-
   const loading =
     programLoading || plannerQuery.isLoading || diagnosticQuery.isLoading;
 
   return (
     <WorkspaceShell title="Study Planner">
       <div className="space-y-5">
-        <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface px-5 py-5 sm:px-7">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-accent">
-                Plan · Diagnose · Adapt
-              </p>
-              <h1 className="mt-1 font-display text-2xl font-extrabold text-ink sm:text-3xl">
-                Study Planner
-              </h1>
-              <p className="mt-2 max-w-2xl text-sm text-ink-secondary">
-                Choose how you study, check one question from every lesson in
-                three Topics, then let your results shape the schedule to your
-                exam date.
-              </p>
-            </div>
-            {primaryProgram && (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs">
-                <span className="font-bold text-ink">
-                  {primaryProgram.code}
-                </span>
-                <span className="ml-2 text-ink-secondary">
-                  {primaryProgram.name}
-                </span>
-              </div>
-            )}
+        <h1 className="sr-only">Study Planner</h1>
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm">
+          <div>
+            <p className="font-display text-lg font-bold text-ink">
+              {primaryProgram?.code
+                ? `${primaryProgram.code} Study Plan`
+                : "Your Study Plan"}
+            </p>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Choose a study technique and take a diagnostic to build your
+              adaptive schedule.
+            </p>
           </div>
-          <ol
-            aria-label="Study planner steps"
-            className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
-          >
-            {[
-              "Setup & method",
-              "Diagnostic",
-              "Priority report",
-              "Adaptive schedule",
-            ].map((label, index) => {
-              const complete =
-                index === 0
-                  ? selectedTopicIds.length === 3
-                  : index === 1
-                    ? attempt?.status === "submitted"
-                    : index === 2
-                      ? attempt?.status === "submitted" && scheduleIsReady
-                      : scheduleIsReady;
-              return (
-                <li
-                  key={label}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
-                    complete
-                      ? "border-accent/40 bg-accent/10 text-accent"
-                      : "border-[var(--border-subtle)] bg-canvas text-ink-secondary"
-                  }`}
-                >
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface text-[10px] font-extrabold">
-                    {complete ? "✓" : index + 1}
-                  </span>
-                  {label}
-                </li>
+          <button
+            ref={createPlanButtonRef}
+            type="button"
+            disabled={
+              !programId ||
+              subscriptionsQuery.isPending ||
+              subscriptionsQuery.isError
+            }
+            onClick={() => {
+              const hasActiveSubscription = subscriptionsQuery.data?.some(
+                (subscription) =>
+                  subscription.programId === programId &&
+                  subscription.status === "active" &&
+                  Date.parse(subscription.endsAt) > Date.now(),
               );
-            })}
-          </ol>
-        </header>
+              if (hasActiveSubscription) {
+                setIsCreatePlanOpen(true);
+              } else {
+                setIsSubscriptionPromptOpen(true);
+              }
+            }}
+            className="rounded-xl bg-accent px-5 py-3 text-sm font-bold text-white hover:opacity-90"
+          >
+            Create Study Plan
+          </button>
+        </section>
+        {subscriptionsQuery.isError && (
+          <p
+            role="alert"
+            className="rounded-2xl bg-red-50 p-4 text-sm text-red-800"
+          >
+            Unable to verify your subscription. Refresh the page to try again.
+          </p>
+        )}
 
         {loading && (
           <div className="grid gap-4 xl:grid-cols-2">
@@ -434,7 +471,10 @@ export default function StudyPlannerPage() {
         )}
 
         {plannerQuery.isError && (
-          <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+          <p
+            role="alert"
+            className="rounded-2xl bg-red-50 p-4 text-sm text-red-800"
+          >
             {getErrorMessage(
               plannerQuery.error,
               "Unable to load your study plan.",
@@ -442,7 +482,10 @@ export default function StudyPlannerPage() {
           </p>
         )}
         {diagnosticQuery.isError && (
-          <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm text-red-800">
+          <p
+            role="alert"
+            className="rounded-2xl bg-red-50 p-4 text-sm text-red-800"
+          >
             {getErrorMessage(
               diagnosticQuery.error,
               "Unable to load your latest diagnostic.",
@@ -452,194 +495,297 @@ export default function StudyPlannerPage() {
 
         {!loading && overview && planner && (
           <div className="grid items-start gap-4 xl:grid-cols-2">
-            <section
-              aria-labelledby="study-planner-setup-title"
-              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
-            >
-              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
-                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
-                  01
-                </span>
-                <h2
-                  id="study-planner-setup-title"
-                  className="font-display text-base font-bold text-ink"
-                >
-                  Setup &amp; Study Method
-                </h2>
-                <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
-                  Configure
-                </span>
-              </div>
-              <div className="space-y-5 p-4 sm:p-5">
-                <fieldset>
-                  <legend className="mb-2 text-xs font-bold text-ink">
-                    Choose your study method
-                  </legend>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {STUDY_METHODS.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        aria-pressed={studyMethod === option.id}
-                        onClick={() => setStudyMethod(option.id)}
-                        className={`min-h-[76px] rounded-xl border px-2 py-2 text-left transition-colors ${
-                          studyMethod === option.id
-                            ? "border-accent bg-accent/10"
-                            : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
-                        }`}
+            {isSubscriptionPromptOpen && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="planner-subscription-title"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) {
+                    setIsSubscriptionPromptOpen(false);
+                  }
+                }}
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+              >
+                <section className="max-h-[90vh] w-full max-w-xl space-y-5 overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-2xl sm:p-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-accent">
+                        Subscription options
+                      </p>
+                      <h2
+                        id="planner-subscription-title"
+                        className="mt-1 font-display text-xl font-bold text-ink"
                       >
-                        <span className="block text-xs font-bold text-ink">
-                          {option.name}
-                        </span>
-                        <span className="mt-1 block text-[10px] leading-snug text-ink-secondary">
-                          {option.detail}
-                        </span>
-                        {studyMethod === option.id && (
-                          <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
-                            Selected
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <div>
-                  <h3 className="text-xs font-bold text-ink">
-                    Exam timeline &amp; lesson workload
-                  </h3>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                        Target exam date
-                      </p>
-                      <p className="mt-1 text-sm font-bold text-ink">
-                        {targetExamDate ? formatDate(targetExamDate) : "Not set"}
+                        Unlock your full Study Plan
+                      </h2>
+                      <p className="mt-1 text-sm text-ink-secondary">
+                        An active {primaryProgram?.code} subscription unlocks
+                        all lessons for your diagnostic and adaptive schedule.
                       </p>
                     </div>
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
-                        Time remaining
-                      </p>
-                      <p className="mt-1 text-sm font-bold text-accent">
-                        {daysUntilExam === null
-                          ? "Set an exam date"
-                          : `${daysUntilExam} days`}
-                      </p>
-                    </div>
+                    <button
+                      ref={closeSubscriptionPromptButtonRef}
+                      type="button"
+                      onClick={() => setIsSubscriptionPromptOpen(false)}
+                      aria-label="Close subscription options"
+                      className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm text-ink-secondary hover:bg-canvas"
+                    >
+                      ✕
+                    </button>
                   </div>
-                </div>
-
-                <fieldset>
-                  <legend className="mb-2 text-xs font-bold text-ink">
-                    Select 3 Topics for your diagnostic
-                  </legend>
-                  {overview.topics.length < 3 ? (
-                    <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-                      This Program needs at least three top-level Topics before
-                      The study planner can create the requested diagnostic.
+                  {plansQuery.isLoading ? (
+                    <p role="status" className="text-sm text-ink-secondary">
+                      Loading subscription options...
                     </p>
-                  ) : (
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      {overview.topics.map((topic) => {
-                        const checked = selectedTopicIds.includes(topic.id);
-                        const count = topicLessonCounts.get(topic.id) ?? 0;
-                        return (
-                          <label
-                            key={topic.id}
-                            className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
-                              checked
-                                ? "border-accent bg-accent/10"
-                                : "border-[var(--border-subtle)] bg-canvas"
-                            }`}
+                  ) : plansQuery.isError ? (
+                    <p role="alert" className="text-sm text-red-700">
+                      {getErrorMessage(
+                        plansQuery.error,
+                        "Unable to load subscription options.",
+                      )}
+                    </p>
+                  ) : plansQuery.data?.length ? (
+                    <ul className="space-y-2">
+                      {plansQuery.data.map((plan) => (
+                        <li
+                          key={plan.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-canvas p-4"
+                        >
+                          <div>
+                            <p className="font-semibold text-ink">
+                              {plan.name}
+                            </p>
+                            <p className="mt-1 text-xs text-ink-secondary">
+                              PHP {plan.pricePhp} ·{" "}
+                              {plan.durationType === "seasonal"
+                                ? `until Board Exam (${plan.seasonalBoardExamDate})`
+                                : `${plan.durationDays} days`}
+                            </p>
+                            {plan.description && (
+                              <p className="mt-1 text-xs text-ink-secondary">
+                                {plan.description}
+                              </p>
+                            )}
+                          </div>
+                          <Link
+                            href="/billing#billing"
+                            className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90"
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={
-                                attempt?.status === "in_progress" ||
-                                (!checked && selectedTopicIds.length >= 3)
-                              }
-                              onChange={(event) => {
-                                setSelectedTopicIds((current) =>
-                                  event.target.checked
-                                    ? current.length < 3
-                                      ? [...current, topic.id]
-                                      : current
-                                    : current.filter((id) => id !== topic.id),
-                                );
-                              }}
-                              className="mt-0.5 h-4 w-4 accent-[#148f83]"
-                            />
-                            <span className="min-w-0">
-                              <span className="block truncate text-xs font-bold text-ink">
-                                {topic.code} · {topic.name}
-                              </span>
-                              <span className="mt-1 block text-[10px] text-ink-secondary">
-                                {count} {count === 1 ? "lesson" : "lessons"}
-                              </span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
+                            View payment options
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-ink-secondary">
+                      No subscription plans are currently available for this
+                      Program.
+                    </p>
                   )}
-                  <p className="mt-2 text-[10px] text-ink-muted">
-                    One eligible question is sampled from every lesson in the
-                    selected Topics. All lessons must have an available
-                    question.
-                  </p>
-                </fieldset>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-                  <p className="text-xs text-ink-secondary">
-                    {scheduleActivityCount} study activities ·{" "}
-                    {selectedTopics.reduce(
-                      (sum, topic) => sum + (topicLessonCounts.get(topic.id) ?? 0),
-                      0,
-                    )}{" "}
-                    lessons · estimated {dailyMinutes} min/day
-                  </p>
-                  <button
-                    type="button"
-                    disabled={
-                      selectedTopicIds.length !== 3 ||
-                      startDiagnostic.isPending ||
-                      attempt?.status === "in_progress"
-                    }
-                    onClick={() => startDiagnostic.mutate()}
-                    className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {attempt?.status === "in_progress"
-                      ? "Diagnostic in progress"
-                      : startDiagnostic.isPending
-                        ? "Preparing diagnostic..."
-                        : attempt?.status === "submitted"
-                          ? "Retake diagnostic"
-                          : "Start Diagnostic →"}
-                  </button>
-                </div>
-                {startDiagnostic.isError && (
-                  <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
-                    {getErrorMessage(
-                      startDiagnostic.error,
-                      "Unable to start the diagnostic.",
-                    )}
-                  </p>
-                )}
+                  {overview.lessons.some(
+                    (lesson) => lesson.isFreePreview && !lesson.locked,
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSubscriptionPromptOpen(false);
+                        setIsCreatePlanOpen(true);
+                      }}
+                      className="w-full rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-sm font-semibold text-ink-secondary hover:bg-canvas"
+                    >
+                      Continue with free lessons
+                    </button>
+                  )}
+                </section>
               </div>
-            </section>
+            )}
+            {isCreatePlanOpen && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="create-study-plan-title"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) {
+                    setIsCreatePlanOpen(false);
+                  }
+                }}
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+              >
+                <section className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-2xl sm:p-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-accent">
+                        Study plan setup
+                      </p>
+                      <h2
+                        id="create-study-plan-title"
+                        className="mt-1 font-display text-xl font-bold text-ink"
+                      >
+                        Create Study Plan
+                      </h2>
+                      <p className="mt-1 text-sm text-ink-secondary">
+                        Choose a study technique and three Topics before
+                        starting your diagnostic.
+                      </p>
+                    </div>
+                    <button
+                      ref={closeDialogButtonRef}
+                      type="button"
+                      onClick={() => setIsCreatePlanOpen(false)}
+                      aria-label="Close study plan setup"
+                      className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-sm text-ink-secondary hover:bg-canvas"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <fieldset>
+                    <legend className="mb-2 text-xs font-bold text-ink">
+                      Choose your study method
+                    </legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {STUDY_METHODS.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={studyMethod === option.id}
+                          onClick={() => setStudyMethod(option.id)}
+                          className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${
+                            studyMethod === option.id
+                              ? "border-accent bg-accent/10"
+                              : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
+                          }`}
+                        >
+                          <span className="block text-xs font-bold text-ink">
+                            {option.name}
+                          </span>
+                          <span className="mt-2 block text-xs leading-relaxed text-ink-secondary">
+                            {option.detail}
+                          </span>
+                          {studyMethod === option.id && (
+                            <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
+                              Selected
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+
+                  <fieldset>
+                    <legend className="mb-2 text-xs font-bold text-ink">
+                      Select 3 Topics for your diagnostic
+                    </legend>
+                    {overview.topics.length < 3 ? (
+                      <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                        This Program needs at least three top-level Topics
+                        before The study planner can create the requested
+                        diagnostic.
+                      </p>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        {overview.topics.map((topic) => {
+                          const checked = selectedTopicIds.includes(topic.id);
+                          const count = topicLessonCounts.get(topic.id) ?? 0;
+                          return (
+                            <label
+                              key={topic.id}
+                              className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
+                                checked
+                                  ? "border-accent bg-accent/10"
+                                  : "border-[var(--border-subtle)] bg-canvas"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={
+                                  attempt?.status === "in_progress" ||
+                                  (!checked && selectedTopicIds.length >= 3)
+                                }
+                                onChange={(event) => {
+                                  setSelectedTopicIds((current) =>
+                                    event.target.checked
+                                      ? current.length < 3
+                                        ? [...current, topic.id]
+                                        : current
+                                      : current.filter((id) => id !== topic.id),
+                                  );
+                                }}
+                                className="mt-0.5 h-4 w-4 accent-[#148f83]"
+                              />
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-bold text-ink">
+                                  {topic.code} · {topic.name}
+                                </span>
+                                <span className="mt-1 block text-[10px] text-ink-secondary">
+                                  {count} {count === 1 ? "lesson" : "lessons"}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <p className="mt-2 text-[10px] text-ink-muted">
+                      The diagnostic follows LisensyadoPH&apos;s lesson-based
+                      format: one eligible question from each lesson in your
+                      selected Topics. Each lesson contributes one question.
+                    </p>
+                  </fieldset>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                    <p className="text-xs text-ink-secondary">
+                      {scheduleActivityCount} study activities ·{" "}
+                      {selectedTopics.reduce(
+                        (sum, topic) =>
+                          sum + (topicLessonCounts.get(topic.id) ?? 0),
+                        0,
+                      )}{" "}
+                      lessons · estimated {dailyMinutes} min/day
+                    </p>
+                    <button
+                      type="button"
+                      disabled={
+                        selectedTopicIds.length !== 3 ||
+                        startDiagnostic.isPending ||
+                        attempt?.status === "in_progress"
+                      }
+                      onClick={() => startDiagnostic.mutate()}
+                      className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {attempt?.status === "in_progress"
+                        ? "Diagnostic in progress"
+                        : startDiagnostic.isPending
+                          ? "Preparing diagnostic..."
+                          : attempt?.status === "submitted"
+                            ? "Run Diagnostic Again →"
+                            : "Run Diagnostic →"}
+                    </button>
+                  </div>
+                  {startDiagnostic.isError && (
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-red-50 p-3 text-xs text-red-800"
+                    >
+                      {getErrorMessage(
+                        startDiagnostic.error,
+                        "Unable to start the diagnostic.",
+                      )}
+                    </p>
+                  )}
+                </section>
+              </div>
+            )}
 
             <section
               aria-labelledby="study-planner-diagnostic-title"
               className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
             >
               <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
-                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
-                  02
-                </span>
                 <h2
                   id="study-planner-diagnostic-title"
+                  tabIndex={-1}
                   className="font-display text-base font-bold text-ink"
                 >
                   Diagnostic Exam
@@ -789,7 +935,9 @@ export default function StudyPlannerPage() {
                       type="button"
                       disabled={activeQuestionIndex === 0}
                       onClick={() =>
-                        setActiveQuestionIndex((index) => Math.max(0, index - 1))
+                        setActiveQuestionIndex((index) =>
+                          Math.max(0, index - 1),
+                        )
                       }
                       className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink-secondary disabled:opacity-40"
                     >
@@ -803,28 +951,36 @@ export default function StudyPlannerPage() {
                         }
                         className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white"
                       >
-                        Next Question →
+                        {(answers[currentQuestion.questionId] ?? "").trim()
+                          ? "Next Question →"
+                          : "Skip Question →"}
                       </button>
                     ) : (
                       <button
                         type="button"
-                        disabled={!allQuestionsAnswered || submitDiagnostic.isPending}
+                        disabled={submitDiagnostic.isPending}
                         onClick={() => submitDiagnostic.mutate()}
                         className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitDiagnostic.isPending
                           ? "Scoring..."
-                          : "Submit Diagnostic"}
+                          : answeredCount < attempt.questionCount
+                            ? "Submit with Skipped Questions"
+                            : "Submit Diagnostic"}
                       </button>
                     )}
                   </div>
-                  {!allQuestionsAnswered && activeQuestionIndex === visibleQuestions.length - 1 && (
+                  {answeredCount < attempt.questionCount && (
                     <p className="text-right text-[11px] text-ink-muted">
-                      Answer all {attempt.questionCount} questions to submit.
+                      {attempt.questionCount - answeredCount} skipped questions
+                      will count as incorrect when scored.
                     </p>
                   )}
                   {submitDiagnostic.isError && (
-                    <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-red-50 p-3 text-xs text-red-800"
+                    >
                       {getErrorMessage(
                         submitDiagnostic.error,
                         "Unable to submit your diagnostic.",
@@ -869,9 +1025,6 @@ export default function StudyPlannerPage() {
               className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
             >
               <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
-                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
-                  03
-                </span>
                 <h2
                   id="study-planner-report-title"
                   className="font-display text-base font-bold text-ink"
@@ -942,7 +1095,8 @@ export default function StudyPlannerPage() {
                     <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-[11px] text-ink-secondary">
                       Priority assigned to {reportTopics[0].subjectCode}:{" "}
                       {reportTopics[0].total - reportTopics[0].correct} missed
-                      items across {topicLessonCounts.get(
+                      items across{" "}
+                      {topicLessonCounts.get(
                         selectedTopics.find(
                           (topic) => topic.code === reportTopics[0].subjectCode,
                         )?.id ?? "",
@@ -951,7 +1105,10 @@ export default function StudyPlannerPage() {
                     </p>
                   )}
                   {generatePlan.isError && (
-                    <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-800">
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-red-50 p-3 text-xs text-red-800"
+                    >
                       {getErrorMessage(
                         generatePlan.error,
                         "Unable to generate your adaptive plan.",
@@ -985,9 +1142,6 @@ export default function StudyPlannerPage() {
               className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
             >
               <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
-                <span className="rounded-md bg-surface-soft px-2 py-1 text-[11px] font-extrabold text-ink-secondary">
-                  04
-                </span>
                 <h2
                   id="study-planner-schedule-title"
                   className="font-display text-base font-bold text-ink"
@@ -1003,6 +1157,9 @@ export default function StudyPlannerPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-[10px]">
                       <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 font-semibold text-ink">
+                        {planner.schedule.length} study activities
+                      </span>
+                      <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 font-semibold text-ink">
                         {averageLessonsPerDay || "—"} lessons/day
                       </span>
                       <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
@@ -1014,7 +1171,9 @@ export default function StudyPlannerPage() {
                     </div>
                     <span className="text-[10px] font-semibold text-ink-secondary">
                       Target:{" "}
-                      {targetExamDate ? formatDate(targetExamDate) : "Set date in profile"}
+                      {targetExamDate
+                        ? formatDate(targetExamDate)
+                        : "Set date in profile"}
                     </span>
                   </div>
                   {planner.schedule.length > 0 ? (

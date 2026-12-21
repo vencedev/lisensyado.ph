@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { StorageService } from '../../common/storage.service.js';
+import { matchesImageSignature } from '../../common/image-upload.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
@@ -29,6 +31,7 @@ export type UserSummary = {
 
 export type AdminUserSummary = UserSummary & {
   allowMultipleSessions: boolean;
+  isActive: boolean;
 };
 
 export type PublicUser = UserSummary & {
@@ -37,6 +40,7 @@ export type PublicUser = UserSummary & {
 
 export type UserRecord = UserSummary & {
   passwordHash: string | null;
+  isActive: boolean;
 };
 
 export type LeaderboardProfile = {
@@ -74,6 +78,7 @@ export class UsersService {
         role: users.role,
         targetExamDate: users.targetExamDate,
         passwordHash: users.passwordHash,
+        isActive: users.isActive,
       })
       .from(users)
       .where(eq(users.email, email.toLowerCase()))
@@ -93,6 +98,22 @@ export class UsersService {
       })
       .from(users)
       .where(eq(users.id, id))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async findActiveById(id: string): Promise<UserSummary | null> {
+    const [row] = await this.requireDb()
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        role: users.role,
+        targetExamDate: users.targetExamDate,
+      })
+      .from(users)
+      .where(and(eq(users.id, id), eq(users.isActive, true)))
       .limit(1);
     return row ?? null;
   }
@@ -149,6 +170,7 @@ export class UsersService {
         role: users.role,
         targetExamDate: users.targetExamDate,
         allowMultipleSessions: users.allowMultipleSessions,
+        isActive: users.isActive,
       })
       .from(users)
       .orderBy(asc(users.createdAt));
@@ -175,6 +197,7 @@ export class UsersService {
           role: users.role,
           targetExamDate: users.targetExamDate,
           allowMultipleSessions: users.allowMultipleSessions,
+          isActive: users.isActive,
         });
       if (updated.length !== userIds.length) {
         throw new NotFoundException('One or more users were not found');
@@ -195,7 +218,13 @@ export class UsersService {
         avatarObjectKey: users.avatarObjectKey,
       })
       .from(users)
-      .where(and(inArray(users.id, userIds), eq(users.role, 'reviewee')));
+      .where(
+        and(
+          inArray(users.id, userIds),
+          eq(users.role, 'reviewee'),
+          eq(users.isActive, true),
+        ),
+      );
     return Promise.all(
       rows.map(async (user) => ({
         id: user.id,
@@ -300,9 +329,18 @@ export class UsersService {
       !metadata.contentLength ||
       metadata.contentLength > MAX_PROFILE_IMAGE_BYTES ||
       !metadata.contentType ||
-      !PROFILE_IMAGE_EXTENSION[metadata.contentType]
+      PROFILE_IMAGE_EXTENSION[metadata.contentType] !==
+        objectKey.slice(objectKey.lastIndexOf('.') + 1)
     ) {
       throw new BadRequestException('Invalid profile image object');
+    }
+    if (
+      !matchesImageSignature(
+        metadata.contentType,
+        await this.storage.getObjectPrefix(objectKey),
+      )
+    ) {
+      throw new BadRequestException('Uploaded profile image is invalid');
     }
 
     const [updated] = await this.requireDb()
@@ -355,15 +393,100 @@ export class UsersService {
         role: users.role,
         targetExamDate: users.targetExamDate,
         allowMultipleSessions: users.allowMultipleSessions,
+        isActive: users.isActive,
       });
     return updated ?? null;
+  }
+
+  async updateActiveStatus(
+    userId: string,
+    isActive: boolean,
+  ): Promise<AdminUserSummary | null> {
+    return this.requireDb().transaction(async (tx) => {
+      if (!isActive) {
+        const activeAdmins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.role, 'admin'), eq(users.isActive, true)))
+          .orderBy(asc(users.id))
+          .for('update');
+        if (activeAdmins.length === 1 && activeAdmins[0]?.id === userId) {
+          throw new ConflictException('Cannot ban the last active Admin');
+        }
+      }
+
+      const [updated] = await tx
+        .update(users)
+        .set({ isActive })
+        .where(eq(users.id, userId))
+        .returning({
+          id: users.id,
+          email: users.email,
+          fullName: users.fullName,
+          nickname: users.nickname,
+          role: users.role,
+          targetExamDate: users.targetExamDate,
+          allowMultipleSessions: users.allowMultipleSessions,
+          isActive: users.isActive,
+        });
+      return updated ?? null;
+    });
+  }
+
+  async deleteAccountAvatar(userId: string): Promise<void> {
+    const [user] = await this.requireDb()
+      .select({ avatarObjectKey: users.avatarObjectKey })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    const profilePrefix = `${PROFILE_IMAGE_PREFIX}${userId}/`;
+    if (
+      user.avatarObjectKey &&
+      !user.avatarObjectKey.startsWith(profilePrefix)
+    ) {
+      await this.storage.deleteObject(user.avatarObjectKey);
+    }
+    await this.storage.deleteObjectsWithPrefix(profilePrefix);
+  }
+
+  async deleteAccount(userId: string): Promise<void> {
+    await this.requireDb().transaction(async (tx) => {
+      const activeAdmins = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.role, 'admin'), eq(users.isActive, true)))
+        .orderBy(asc(users.id))
+        .for('update');
+      const [user] = await tx
+        .select({
+          id: users.id,
+          role: users.role,
+          isActive: users.isActive,
+        })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('update')
+        .limit(1);
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+      if (user.role === 'admin' && user.isActive && activeAdmins.length <= 1) {
+        throw new ConflictException(
+          'Cannot permanently delete the last active Admin',
+        );
+      }
+      await tx.delete(users).where(eq(users.id, userId));
+    });
   }
 
   async listAllActiveRevieweeIds(): Promise<string[]> {
     const rows = await this.requireDb()
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.role, 'reviewee'));
+      .where(and(eq(users.role, 'reviewee'), eq(users.isActive, true)));
     return rows.map((row) => row.id);
   }
 

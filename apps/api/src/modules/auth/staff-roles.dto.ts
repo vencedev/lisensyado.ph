@@ -177,8 +177,8 @@ export class StaffRoleAuditDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'uuid' })
-  actorUserId!: string;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  actorUserId!: string | null;
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   staffRoleId!: string | null;

@@ -18,6 +18,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+export const MAX_LESSON_MATERIAL_CONTENT_LENGTH = 2_147_483_647;
+
 export class LessonMaterialDto {
   @ApiProperty()
   id!: string;
@@ -92,14 +94,17 @@ export class LessonMaterialUploadRequestDto {
   @IsIn(['pdf', 'image'])
   type!: 'pdf' | 'image';
 
-  @ApiProperty({ example: 'application/pdf' })
+  @ApiProperty({
+    enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+  })
+  @IsIn(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
   @IsString()
   contentType!: string;
 
-  @ApiProperty({ minimum: 1 })
+  @ApiProperty({ minimum: 1, maximum: MAX_LESSON_MATERIAL_CONTENT_LENGTH })
   @IsInt()
   @Min(1)
-  @Max(26_214_400)
+  @Max(MAX_LESSON_MATERIAL_CONTENT_LENGTH)
   contentLength!: number;
 }
 

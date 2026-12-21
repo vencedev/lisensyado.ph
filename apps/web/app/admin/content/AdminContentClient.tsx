@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { components } from "@/lib/api.types";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import {
@@ -1189,7 +1190,7 @@ export default function AdminContentClient() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setIsExamJsonOpen((prev) => !prev);
+                                  setIsExamJsonOpen(true);
                                   setIsExamInfoOpen(false);
                                   if (!examProgramJsonText && program.examProgram) {
                                     setExamProgramJsonText(
@@ -1199,7 +1200,7 @@ export default function AdminContentClient() {
                                 }}
                                 className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
                               >
-                                {isExamJsonOpen ? "Close JSON Import" : "Import JSON"}
+                                Import JSON
                               </button>
                               <button
                                 type="button"
@@ -1212,23 +1213,72 @@ export default function AdminContentClient() {
                                       program.examCoverage ?? "",
                                     );
                                   }
-                                  setIsExamInfoOpen((prev) => !prev);
+                                  setIsExamInfoOpen(true);
                                   setIsExamJsonOpen(false);
                                 }}
                                 className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
                               >
-                                {isExamInfoOpen
-                                  ? "Close Editor"
-                                  : program.examGuidelines || program.examCoverage
-                                    ? "Edit Text"
-                                    : "Add Text"}
+                                {program.examGuidelines || program.examCoverage
+                                  ? "Edit Text"
+                                  : "Add Text"}
                               </button>
                             </div>
                           )}
                         </div>
 
-                        {isExamJsonOpen ? (
-                          <div className="space-y-3 pt-1">
+                        {(isExamJsonOpen || isExamInfoOpen) ? (
+                          createPortal(
+                            <div
+                              className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+                              onMouseDown={(event) => {
+                                if (event.target === event.currentTarget) {
+                                  setIsExamJsonOpen(false);
+                                  setIsExamInfoOpen(false);
+                                }
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") {
+                                  setIsExamJsonOpen(false);
+                                  setIsExamInfoOpen(false);
+                                }
+                              }}
+                            >
+                              <section
+                                role="dialog"
+                                aria-modal="true"
+                                aria-labelledby="exam-program-dialog-title"
+                                className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-xl"
+                              >
+                                <div className="flex items-start justify-between gap-4">
+                                  <div>
+                                    <h2
+                                      id="exam-program-dialog-title"
+                                      className="font-display text-lg font-bold text-ink"
+                                    >
+                                      {isExamJsonOpen
+                                        ? "Import Exam Program JSON"
+                                        : "Edit Exam Requirements & Coverage"}
+                                    </h2>
+                                    <p className="mt-1 text-xs text-ink-secondary">
+                                      {isExamJsonOpen
+                                        ? "Upload or paste the Program's exam schedule and requirements."
+                                        : "Update the requirements and exam coverage shown to Reviewees."}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    autoFocus
+                                    onClick={() => {
+                                      setIsExamJsonOpen(false);
+                                      setIsExamInfoOpen(false);
+                                    }}
+                                    className="shrink-0 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer"
+                                  >
+                                    Close
+                                  </button>
+                                </div>
+                                {isExamJsonOpen ? (
+                                  <div className="space-y-3 pt-1">
                             <label className="block text-xs font-semibold text-ink-secondary">
                               Upload Exam Program JSON file
                               <input
@@ -1340,9 +1390,9 @@ export default function AdminContentClient() {
                                   : "Import Exam Program JSON"}
                               </button>
                             </div>
-                          </div>
-                        ) : isExamInfoOpen ? (
-                          <div className="space-y-3 pt-1">
+                                  </div>
+                                ) : (
+                                  <div className="space-y-3 pt-1">
                             <label className="block text-xs font-semibold text-ink-secondary">
                               Exam Guidelines (shown as Exam Requirements)
                               <textarea
@@ -1390,29 +1440,13 @@ export default function AdminContentClient() {
                                   : "Save Exam Requirements"}
                               </button>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="grid gap-3 md:grid-cols-2 text-xs">
-                            <div className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3">
-                              <p className="font-bold text-ink">
-                                Exam Requirements
-                              </p>
-                              <p className="mt-1 whitespace-pre-line text-ink-secondary">
-                                {program.examGuidelines ||
-                                  "No exam guidelines added yet."}
-                              </p>
-                            </div>
-                            <div className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3">
-                              <p className="font-bold text-ink">
-                                Exam Coverage
-                              </p>
-                              <p className="mt-1 whitespace-pre-line text-ink-secondary">
-                                {program.examCoverage ||
-                                  "No exam coverage added yet."}
-                              </p>
-                            </div>
-                          </div>
-                        )}
+                                  </div>
+                                )}
+                              </section>
+                            </div>,
+                            document.body,
+                          )
+                        ) : null}
                       </div>
 
                       {authoringLoading ? (

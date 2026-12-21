@@ -85,7 +85,7 @@ A staff interface associated with a **Staff Role**. A **User** can switch betwee
 _Avoid_: Role-specific application
 
 **Payment Proof**:
-A receipt image or transaction reference submitted by a **Reviewee** in **Support Chat** after paying via QR image.
+A receipt image or transaction reference submitted by a **Reviewee** in **Support Chat** after paying using a **Subscription** plan's payment instructions.
 _Avoid_: Screenshot, slip, attachment
 
 **Support Chat**:

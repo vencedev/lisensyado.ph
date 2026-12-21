@@ -13,7 +13,13 @@ export default function AdminUsersClient() {
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [accountActionUserId, setAccountActionUserId] = useState<string | null>(
+    null,
+  );
   const [requestFeedback, setRequestFeedback] = useState<string | null>(null);
+  const [userActionFeedback, setUserActionFeedback] = useState<string | null>(
+    null,
+  );
 
   const { data: me } = useQuery({
     queryKey: ["auth", "me"],
@@ -59,6 +65,8 @@ export default function AdminUsersClient() {
       return res.data ?? [];
     },
   });
+  const accountActionUser =
+    users.find((user) => user.id === accountActionUserId) ?? null;
 
   const {
     data: programChangeRequests = [],
@@ -130,6 +138,95 @@ export default function AdminUsersClient() {
     },
     onError: (err) => {
       setError(err instanceof Error ? err.message : "Failed to update role");
+    },
+  });
+
+  const updateUserStatus = useMutation({
+    mutationFn: async ({
+      userId,
+      isActive,
+    }: {
+      userId: string;
+      fullName: string;
+      isActive: boolean;
+    }) => {
+      const res = await api.PATCH("/admin/users/{userId}/status", {
+        params: { path: { userId } },
+        body: { isActive },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Failed to update user account status");
+      }
+      return res.data;
+    },
+    onSuccess: (_, { fullName, isActive }) => {
+      setError(null);
+      setUserActionFeedback(
+        `${fullName}'s account was ${isActive ? "unbanned" : "banned"}.`,
+      );
+      setAccountActionUserId(null);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to update user account status",
+      );
+    },
+  });
+
+  const deleteUserAccount = useMutation({
+    mutationFn: async ({ userId }: { userId: string; fullName: string }) => {
+      const res = await api.DELETE("/admin/users/{userId}", {
+        params: { path: { userId } },
+      });
+      if (res.error) {
+        throw new Error("Failed to permanently delete user account");
+      }
+    },
+    onSuccess: (_, { fullName }) => {
+      setError(null);
+      setAccountActionUserId(null);
+      setUserActionFeedback(
+        `${fullName}'s account and related data were permanently deleted.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to permanently delete user account",
+      );
+    },
+  });
+
+  const revokeUserSubscriptions = useMutation({
+    mutationFn: async (userId: string) => {
+      const res = await api.DELETE("/admin/users/{userId}/subscriptions", {
+        params: { path: { userId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Failed to revoke user Subscriptions");
+      }
+      return res.data;
+    },
+    onSuccess: ({ revokedCount }) => {
+      setError(null);
+      setUserActionFeedback(
+        revokedCount === 0
+          ? "No active Subscriptions were found for this User."
+          : `Revoked ${revokedCount} active Subscription${revokedCount === 1 ? "" : "s"}.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to revoke user Subscriptions",
+      );
     },
   });
 
@@ -309,6 +406,11 @@ export default function AdminUsersClient() {
           {error}
         </p>
       )}
+      {userActionFeedback && (
+        <p role="status" className="text-xs text-ink-secondary">
+          {userActionFeedback}
+        </p>
+      )}
 
       {!canViewUsers ? (
         <p className="text-xs text-ink-secondary">
@@ -363,28 +465,166 @@ export default function AdminUsersClient() {
                   )}
                 </div>
                 {isAdmin && (
-                  <select
-                    aria-label={`Role for ${u.email}`}
-                    disabled={isSelf || updateRole.isPending}
-                    value={u.role}
-                    onChange={(e) =>
-                      updateRole.mutate({
-                        userId: u.id,
-                        role: e.target.value as Role,
-                      })
-                    }
-                    className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-60"
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={`Role for ${u.email}`}
+                      disabled={isSelf || updateRole.isPending}
+                      value={u.role}
+                      onChange={(e) =>
+                        updateRole.mutate({
+                          userId: u.id,
+                          role: e.target.value as Role,
+                        })
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-60"
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[10px] text-ink-secondary">
+                      {u.isActive ? "Account active" : "Banned"}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Delete or ban account for ${u.email}`}
+                      disabled={
+                        updateUserStatus.isPending ||
+                        deleteUserAccount.isPending ||
+                        isSelf
+                      }
+                      onClick={() => setAccountActionUserId(u.id)}
+                      className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
+                    >
+                      Delete account
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Revoke licenses for ${u.email}`}
+                      disabled={revokeUserSubscriptions.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Revoke all active Subscriptions for ${u.email}? This removes their program licenses but preserves payment and learning history.`,
+                          )
+                        ) {
+                          revokeUserSubscriptions.mutate(u.id);
+                        }
+                      }}
+                      className="rounded-xl border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-50"
+                    >
+                      Revoke licenses
+                    </button>
+                  </div>
                 )}
+
               </div>
             );
           })}
+        </div>
+      )}
+      {accountActionUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !updateUserStatus.isPending &&
+              !deleteUserAccount.isPending
+            ) {
+              setAccountActionUserId(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Escape" &&
+              !updateUserStatus.isPending &&
+              !deleteUserAccount.isPending
+            ) {
+              setAccountActionUserId(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-actions-title"
+            aria-describedby="account-actions-description"
+            className="w-full max-w-lg space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="account-actions-title"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Account actions
+                </h2>
+                <p
+                  id="account-actions-description"
+                  className="mt-1 text-xs text-ink-secondary"
+                >
+                  Choose how to handle {accountActionUser.fullName} (
+                  {accountActionUser.email}). Banning blocks sign-in but keeps
+                  their data and can be reversed. Permanent deletion removes
+                  their account data and requires a fresh sign-up.
+                </p>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                aria-label="Close account actions"
+                disabled={
+                  updateUserStatus.isPending || deleteUserAccount.isPending
+                }
+                onClick={() => setAccountActionUserId(null)}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink-secondary disabled:opacity-50"
+              >
+                Close
+              </button>
+            </header>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={
+                  updateUserStatus.isPending || deleteUserAccount.isPending
+                }
+                onClick={() =>
+                  updateUserStatus.mutate({
+                    userId: accountActionUser.id,
+                    fullName: accountActionUser.fullName,
+                    isActive: !accountActionUser.isActive,
+                  })
+                }
+                className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-ink disabled:opacity-50"
+              >
+                {accountActionUser.isActive ? "Ban account" : "Unban account"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  updateUserStatus.isPending || deleteUserAccount.isPending
+                }
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Permanently delete ${accountActionUser.fullName} (${accountActionUser.email}) and all related data, including learning history, Subscriptions, payment proofs, and uploaded images? This cannot be undone. They will need to sign up again, and their previous data will not be restored.`,
+                    )
+                  ) {
+                    deleteUserAccount.mutate({
+                      userId: accountActionUser.id,
+                      fullName: accountActionUser.fullName,
+                    });
+                  }
+                }}
+                className="rounded-xl border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 disabled:opacity-50"
+              >
+                Delete completely
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

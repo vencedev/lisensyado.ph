@@ -38,6 +38,7 @@ const EXAM_CAPABILITIES = new Set([
 const PAYMENT_CAPABILITIES = new Set([
   'payments.view_proofs',
   'payments.review_proofs',
+  'payments.manage_plans',
 ]);
 
 const USER_CAPABILITIES = new Set([

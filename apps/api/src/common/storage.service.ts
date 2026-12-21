@@ -1,7 +1,9 @@
 import {
+  DeleteObjectsCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -59,9 +61,7 @@ export class StorageService {
     );
   }
 
-  async getObjectMetadata(
-    key: string,
-  ): Promise<{
+  async getObjectMetadata(key: string): Promise<{
     contentType: string | undefined;
     contentLength: number | undefined;
   }> {
@@ -73,6 +73,23 @@ export class StorageService {
       contentType: result.ContentType,
       contentLength: result.ContentLength,
     };
+  }
+
+  async getObjectPrefix(key: string): Promise<Uint8Array> {
+    const { client, bucket } = this.requireCfg();
+    const result = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Range: 'bytes=0-11',
+      }),
+    );
+    if (!result.Body) {
+      throw new ServiceUnavailableException(
+        'Object storage returned no file content',
+      );
+    }
+    return result.Body.transformToByteArray();
   }
 
   async createPresignedDownloadUrl(
@@ -99,6 +116,45 @@ export class StorageService {
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }
 
+  async deleteObjectsWithPrefix(prefix: string): Promise<void> {
+    const { client, bucket } = this.requireCfg();
+    let continuationToken: string | undefined;
+
+    do {
+      const page = await client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        }),
+      );
+      const keys = (page.Contents ?? [])
+        .map((object) => object.Key)
+        .filter((key): key is string => Boolean(key));
+
+      if (keys.length > 0) {
+        const result = await client.send(
+          new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+          }),
+        );
+        if (result.Errors?.length) {
+          throw new ServiceUnavailableException(
+            `Object storage failed to delete ${result.Errors.length} object(s)`,
+          );
+        }
+      }
+
+      if (page.IsTruncated && !page.NextContinuationToken) {
+        throw new ServiceUnavailableException(
+          'Object storage returned an incomplete object listing',
+        );
+      }
+      continuationToken = page.NextContinuationToken;
+    } while (continuationToken);
+  }
+
   async putTextObject(
     key: string,
     text: string,
@@ -121,11 +177,15 @@ export class StorageService {
       new GetObjectCommand({ Bucket: bucket, Key: key }),
     );
     if (!result.Body) {
-      throw new ServiceUnavailableException('Object storage returned no content');
+      throw new ServiceUnavailableException(
+        'Object storage returned no content',
+      );
     }
     if ('transformToString' in result.Body) {
       return result.Body.transformToString();
     }
-    throw new ServiceUnavailableException('Object storage returned unreadable content');
+    throw new ServiceUnavailableException(
+      'Object storage returned unreadable content',
+    );
   }
 }

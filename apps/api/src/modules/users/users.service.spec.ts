@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageService } from '../../common/storage.service.js';
 import type { Database } from '../../db/index.js';
@@ -131,6 +135,23 @@ describe('UsersService profile images', () => {
       service.setProfileImage('user-1', 'profile-images/user-1/avatar.png'),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('rejects uploaded avatars whose content does not match the declared image type', async () => {
+    const storage = {
+      getObjectMetadata: vi.fn().mockResolvedValue({
+        contentType: 'image/png',
+        contentLength: 100,
+      }),
+      getObjectPrefix: vi
+        .fn()
+        .mockResolvedValue(Uint8Array.from([0x00, 0x01, 0x02])),
+    } as unknown as StorageService;
+    const service = new UsersService(null, storage);
+
+    await expect(
+      service.setProfileImage('user-1', 'profile-images/user-1/avatar.png'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });
 
 describe('UsersService exam date changes', () => {
@@ -199,5 +220,155 @@ describe('UsersService multi-device login', () => {
     await expect(
       service.updateMultipleSessionLogin(['missing-user'], false),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('UsersService account deletion', () => {
+  function makeDeleteAccountService(
+    activeAdmins: { id: string }[],
+    target: { id: string; role: string; isActive: boolean }[],
+  ) {
+    const adminQuery = {
+      from: vi.fn(),
+      where: vi.fn(),
+      orderBy: vi.fn(),
+      for: vi.fn().mockResolvedValue(activeAdmins),
+    };
+    adminQuery.from.mockReturnValue(adminQuery);
+    adminQuery.where.mockReturnValue(adminQuery);
+    adminQuery.orderBy.mockReturnValue(adminQuery);
+
+    const targetQuery = {
+      from: vi.fn(),
+      where: vi.fn(),
+      for: vi.fn(),
+      limit: vi.fn().mockResolvedValue(target),
+    };
+    targetQuery.from.mockReturnValue(targetQuery);
+    targetQuery.where.mockReturnValue(targetQuery);
+    targetQuery.for.mockReturnValue(targetQuery);
+
+    const select = vi
+      .fn()
+      .mockReturnValueOnce(adminQuery)
+      .mockReturnValueOnce(targetQuery);
+    const deleteWhere = vi.fn().mockResolvedValue([]);
+    const deleteRecord = vi.fn().mockReturnValue({ where: deleteWhere });
+    const tx = { select, delete: deleteRecord };
+    const transaction = vi.fn(
+      async (callback: (tx: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+    const service = new UsersService(
+      { transaction } as unknown as Database,
+      {} as StorageService,
+    );
+    return { service, transaction, deleteRecord };
+  }
+
+  it('deletes the user in a transaction when another active Admin remains', async () => {
+    const { service, transaction, deleteRecord } = makeDeleteAccountService(
+      [{ id: 'admin-1' }, { id: 'admin-2' }],
+      [{ id: 'admin-1', role: 'admin', isActive: true }],
+    );
+
+    await expect(service.deleteAccount('admin-1')).resolves.toBeUndefined();
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(deleteRecord).toHaveBeenCalledOnce();
+  });
+
+  it('prevents permanent deletion of the last active Admin', async () => {
+    const { service, deleteRecord } = makeDeleteAccountService(
+      [{ id: 'admin-1' }],
+      [{ id: 'admin-1', role: 'admin', isActive: true }],
+    );
+
+    await expect(service.deleteAccount('admin-1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(deleteRecord).not.toHaveBeenCalled();
+  });
+
+  it('deletes every stored profile image for the User', async () => {
+    const limit = vi
+      .fn()
+      .mockResolvedValue([{ avatarObjectKey: 'profile-images/u1/avatar.png' }]);
+    const where = vi.fn().mockReturnValue({ limit });
+    const from = vi.fn().mockReturnValue({ where });
+    const db = {
+      select: vi.fn().mockReturnValue({ from }),
+    } as unknown as Database;
+    const deleteObject = vi.fn().mockResolvedValue(undefined);
+    const deleteObjectsWithPrefix = vi.fn().mockResolvedValue(undefined);
+    const service = new UsersService(db, {
+      deleteObject,
+      deleteObjectsWithPrefix,
+    } as unknown as StorageService);
+
+    await service.deleteAccountAvatar('u1');
+
+    expect(deleteObjectsWithPrefix).toHaveBeenCalledWith('profile-images/u1/');
+    expect(deleteObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('UsersService account bans', () => {
+  it('updates the account status transactionally', async () => {
+    const updatedUser = {
+      id: 'user-1',
+      email: 'reviewee@example.test',
+      fullName: 'Reviewee',
+      nickname: null,
+      role: 'reviewee',
+      targetExamDate: null,
+      allowMultipleSessions: false,
+      isActive: false,
+    };
+    const returning = vi.fn().mockResolvedValue([updatedUser]);
+    const updateWhere = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where: updateWhere });
+    const update = vi.fn().mockReturnValue({ set });
+    const forUpdate = vi
+      .fn()
+      .mockResolvedValue([{ id: 'admin-1' }, { id: 'admin-2' }]);
+    const orderBy = vi.fn().mockReturnValue({ for: forUpdate });
+    const selectWhere = vi.fn().mockReturnValue({ orderBy });
+    const selectFrom = vi.fn().mockReturnValue({ where: selectWhere });
+    const select = vi.fn().mockReturnValue({ from: selectFrom });
+    const tx = { select, update };
+    const transaction = vi.fn(
+      async (callback: (tx: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+    const service = new UsersService(
+      { transaction } as unknown as Database,
+      {} as StorageService,
+    );
+
+    await expect(service.updateActiveStatus('user-1', false)).resolves.toEqual(
+      updatedUser,
+    );
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(set).toHaveBeenCalledWith({ isActive: false });
+  });
+
+  it('prevents banning the last active Admin', async () => {
+    const update = vi.fn();
+    const forUpdate = vi.fn().mockResolvedValue([{ id: 'admin-1' }]);
+    const orderBy = vi.fn().mockReturnValue({ for: forUpdate });
+    const selectWhere = vi.fn().mockReturnValue({ orderBy });
+    const selectFrom = vi.fn().mockReturnValue({ where: selectWhere });
+    const select = vi.fn().mockReturnValue({ from: selectFrom });
+    const tx = { select, update };
+    const transaction = vi.fn(
+      async (callback: (tx: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+    const service = new UsersService(
+      { transaction } as unknown as Database,
+      {} as StorageService,
+    );
+
+    await expect(
+      service.updateActiveStatus('admin-1', false),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(update).not.toHaveBeenCalled();
   });
 });

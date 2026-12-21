@@ -112,6 +112,14 @@ export const CAPABILITY_CATALOG = [
     navigationLabel: 'Payment Proofs',
   },
   {
+    key: 'payments.manage_plans',
+    name: 'Manage Subscription Plans',
+    description: 'Create subscription plans and manage their payment instructions.',
+    group: 'Payments and support',
+    href: '/admin/payments',
+    navigationLabel: 'Subscription Plans',
+  },
+  {
     key: 'support.view_threads',
     name: 'View Support Chats',
     description: 'View Reviewee Support Chat threads.',
