@@ -522,11 +522,92 @@ export function FloatingPomodoroTimer({
     }
   };
 
+  const showBreakOverlay =
+    (phase === "short_break" || phase === "long_break") && running;
+
   return (
-    <div
-      className="fixed right-4 bottom-20 z-40 flex flex-col items-end gap-2 sm:right-6 sm:bottom-6"
-      aria-label="Floating Pomodoro Timer"
-    >
+    <>
+      {showBreakOverlay && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${phaseLabel(phase)} — Take a break`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-6 text-white backdrop-blur-xl"
+        >
+          <div className="flex w-full max-w-md flex-col items-center rounded-3xl border border-white/15 bg-slate-900/70 px-8 py-10 text-center shadow-2xl">
+            <div className="relative mb-6 flex h-28 w-28 items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="animate-break-ring absolute inset-0 rounded-full border border-emerald-300/40"
+              />
+              <span
+                aria-hidden="true"
+                className="animate-break-ring absolute inset-2 rounded-full border border-emerald-200/30 [animation-delay:1.1s]"
+              />
+              <div className="animate-break-breathe flex h-20 w-20 items-center justify-center rounded-full bg-emerald-400/20 text-[#E8FFD7] ring-1 ring-emerald-300/40">
+                <svg
+                  width="36"
+                  height="36"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    className="animate-break-steam"
+                    d="M8 2c0 1.5 1.5 1.5 1.5 3M12 2c0 1.5 1.5 1.5 1.5 3M16 2c0 1.5 1.5 1.5 1.5 3"
+                  />
+                  <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+                  <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+                </svg>
+              </div>
+            </div>
+
+            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-300">
+              {phaseLabel(phase)}
+            </p>
+            <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-white">
+              Take a break
+            </h2>
+            <p className="mt-2 max-w-xs text-sm text-white/75">
+              Step away from the screen, stretch, and rest your eyes until the
+              next focus session.
+            </p>
+
+            <p
+              aria-live="polite"
+              className="mt-6 font-mono text-5xl font-extrabold tabular-nums text-[#E8FFD7]"
+            >
+              {formatClock(secondsLeft)}
+            </p>
+
+            <div className="mt-8 flex w-full flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                onClick={handleSkip}
+                className="flex-1 rounded-2xl bg-accent px-5 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-accent-hover cursor-pointer"
+              >
+                Skip break →
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleRunning}
+                className="rounded-2xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/20 cursor-pointer"
+              >
+                Pause
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div
+        className="fixed right-4 bottom-20 z-40 flex flex-col items-end gap-2 sm:right-6 sm:bottom-6"
+        aria-label="Floating Pomodoro Timer"
+      >
       {expanded && (
         <section className="w-[300px] rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-2xl space-y-3">
           <div className="flex items-start justify-between gap-2">
@@ -847,5 +928,6 @@ export function FloatingPomodoroTimer({
         </div>
       )}
     </div>
+    </>
   );
 }
