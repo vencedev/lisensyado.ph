@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 
@@ -23,9 +23,12 @@ interface PersistedPomodoroState {
   completedFocusCycles: number;
   autoStartNext: boolean;
   expanded: boolean;
+  collapsedToDot: boolean;
+  keepScreenAwake: boolean;
 }
 
 const STORAGE_KEY = "lisensyado_pomodoro_state_v1";
+const AUTO_EXPAND_SECONDS = 15;
 
 const DEFAULT_POMODORO: PomodoroSettings = {
   focusMinutes: 25,
@@ -42,6 +45,8 @@ const DEFAULT_TIMER_STATE: PersistedPomodoroState = {
   completedFocusCycles: 0,
   autoStartNext: true,
   expanded: false,
+  collapsedToDot: false,
+  keepScreenAwake: true,
 };
 
 const subscribeToNoChanges = () => () => {};
@@ -105,6 +110,11 @@ function readPersistedState(): PersistedPomodoroState | null {
       autoStartNext:
         typeof parsed.autoStartNext === "boolean" ? parsed.autoStartNext : true,
       expanded: Boolean(parsed.expanded),
+      collapsedToDot: Boolean(parsed.collapsedToDot),
+      keepScreenAwake:
+        typeof parsed.keepScreenAwake === "boolean"
+          ? parsed.keepScreenAwake
+          : true,
     };
   } catch {
     return null;
@@ -232,6 +242,9 @@ export function FloatingPomodoroTimer({
   const [nowMs, setNowMs] = useState<number>(0);
   const [showCustomize, setShowCustomize] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const autoExpandedForEndAtRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const updateTimerState = (
     updater: (prev: PersistedPomodoroState) => PersistedPomodoroState,
@@ -242,6 +255,67 @@ export function FloatingPomodoroTimer({
       return next;
     });
   };
+
+  // Keep screen awake via Wake Lock API while the timer is running.
+  useEffect(() => {
+    if (
+      !hasMounted ||
+      routeHidden ||
+      !timerState.running ||
+      !timerState.keepScreenAwake ||
+      typeof navigator === "undefined" ||
+      !("wakeLock" in navigator)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const requestWakeLock = async () => {
+      try {
+        const sentinel = await navigator.wakeLock.request("screen");
+        if (cancelled) {
+          await sentinel.release().catch(() => {});
+          return;
+        }
+        wakeLockRef.current = sentinel;
+      } catch {
+        // Ignore unsupported, low-battery, or permission errors.
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void requestWakeLock();
+      }
+    };
+
+    void requestWakeLock();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      const current = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (current) {
+        void current.release().catch(() => {});
+      }
+    };
+  }, [hasMounted, routeHidden, timerState.running, timerState.keepScreenAwake]);
+
+  // Track browser fullscreen state for the Fullscreen Focus toggle.
+  useEffect(() => {
+    if (!hasMounted) return;
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    const id = window.setTimeout(syncFullscreen, 0);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+    };
+  }, [hasMounted]);
 
   // Keep state synchronized across browser tabs.
   useEffect(() => {
@@ -272,9 +346,22 @@ export function FloatingPomodoroTimer({
           settings,
           currentNow,
         );
-        writePersistedState(nextState);
-        setTimerState(nextState);
+        const expandedNext = { ...nextState, collapsedToDot: false };
+        writePersistedState(expandedNext);
+        setTimerState(expandedNext);
         setNotice(nextNotice);
+      } else if (
+        timerState.endAtMs !== null &&
+        timerState.collapsedToDot &&
+        autoExpandedForEndAtRef.current !== timerState.endAtMs
+      ) {
+        const remaining = Math.ceil((timerState.endAtMs - currentNow) / 1000);
+        if (remaining <= AUTO_EXPAND_SECONDS) {
+          autoExpandedForEndAtRef.current = timerState.endAtMs;
+          const expandedNext = { ...timerState, collapsedToDot: false };
+          writePersistedState(expandedNext);
+          setTimerState(expandedNext);
+        }
       }
     };
     const initialId = window.setTimeout(tick, 0);
@@ -336,8 +423,15 @@ export function FloatingPomodoroTimer({
   }
 
   const secondsLeft = getSecondsLeft(timerState, settings, nowMs);
-  const { phase, running, completedFocusCycles, autoStartNext, expanded } =
-    timerState;
+  const {
+    phase,
+    running,
+    completedFocusCycles,
+    autoStartNext,
+    expanded,
+    collapsedToDot,
+    keepScreenAwake,
+  } = timerState;
 
   const cycleProgress = completedFocusCycles % settings.cyclesBeforeLongBreak;
   const totalPhaseSeconds = Math.max(1, phaseDurationSeconds(phase, settings));
@@ -383,6 +477,13 @@ export function FloatingPomodoroTimer({
         endAtMs: currentNow + safeRemaining * 1000,
         pausedSecondsLeft: null,
       }));
+      if (
+        typeof document !== "undefined" &&
+        !document.fullscreenElement &&
+        document.documentElement.requestFullscreen
+      ) {
+        void document.documentElement.requestFullscreen().catch(() => {});
+      }
     }
   };
 
@@ -407,6 +508,18 @@ export function FloatingPomodoroTimer({
     writePersistedState(nextState);
     setTimerState(nextState);
     setNotice(nextNotice);
+  };
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      setNotice("Fullscreen is unavailable in this browser.");
+    }
   };
 
   return (
@@ -506,6 +619,31 @@ export function FloatingPomodoroTimer({
                   title="Skip to next phase"
                 >
                   Skip
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-[11px]">
+                <label className="flex items-center gap-1.5 font-semibold text-ink-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={keepScreenAwake}
+                    onChange={(e) =>
+                      updateTimerState((prev) => ({
+                        ...prev,
+                        keepScreenAwake: e.target.checked,
+                      }))
+                    }
+                    className="h-3.5 w-3.5 accent-[#3E5F44]"
+                  />
+                  Keep screen awake
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleToggleFullscreen();
+                  }}
+                  className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  {isFullscreen ? "Exit Fullscreen" : "Fullscreen Focus"}
                 </button>
               </div>
               {notice && (
@@ -622,35 +760,92 @@ export function FloatingPomodoroTimer({
         </section>
       )}
 
-      {/* Floating heartbeat pill */}
-      <button
-        type="button"
-        onClick={() =>
-          updateTimerState((prev) => ({ ...prev, expanded: !prev.expanded }))
-        }
-        aria-expanded={expanded}
-        aria-label={`Pomodoro timer ${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""}`}
-        className={`flex items-center gap-2.5 rounded-full border border-[var(--border-subtle)] bg-accent px-4 py-2.5 text-white shadow-xl transition hover:bg-accent-hover cursor-pointer ${
-          running ? "animate-pomodoro-heartbeat" : ""
-        }`}
-      >
-        <span
-          aria-hidden="true"
-          className={`h-2.5 w-2.5 rounded-full ${
-            phase === "focus" ? "bg-[#E8FFD7]" : "bg-amber-200"
+      {/* Floating heartbeat dot or pill */}
+      {collapsedToDot && !expanded ? (
+        <button
+          type="button"
+          onClick={() =>
+            updateTimerState((prev) => ({ ...prev, collapsedToDot: false }))
+          }
+          aria-label={`Expand Pomodoro timer (${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""})`}
+          title={`${phaseLabel(phase)} · ${formatClock(secondsLeft)} (click to expand)`}
+          className={`flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-accent text-white shadow-xl transition hover:bg-accent-hover cursor-pointer ${
+            running ? "animate-pomodoro-heartbeat" : ""
           }`}
-        />
-        <span className="text-[11px] font-bold uppercase tracking-wide opacity-90">
-          {phase === "focus"
-            ? "Focus"
-            : phase === "short_break"
-              ? "Break"
-              : "Long"}
-        </span>
-        <span className="font-mono text-sm font-extrabold tabular-nums">
-          {formatClock(secondsLeft)}
-        </span>
-      </button>
+        >
+          <span
+            aria-hidden="true"
+            className={`h-3 w-3 rounded-full ${
+              phase === "focus" ? "bg-[#E8FFD7]" : "bg-amber-200"
+            }`}
+          />
+        </button>
+      ) : (
+        <div
+          className={`flex items-center rounded-full border border-[var(--border-subtle)] bg-accent text-white shadow-xl transition ${
+            running ? "animate-pomodoro-heartbeat" : ""
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() =>
+              updateTimerState((prev) => ({
+                ...prev,
+                expanded: !prev.expanded,
+                collapsedToDot: false,
+              }))
+            }
+            aria-expanded={expanded}
+            aria-label={`Pomodoro timer ${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""}`}
+            className="flex items-center gap-2.5 rounded-l-full py-2.5 pl-4 pr-2.5 transition hover:bg-accent-hover cursor-pointer"
+          >
+            <span
+              aria-hidden="true"
+              className={`h-2.5 w-2.5 rounded-full ${
+                phase === "focus" ? "bg-[#E8FFD7]" : "bg-amber-200"
+              }`}
+            />
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-90">
+              {phase === "focus"
+                ? "Focus"
+                : phase === "short_break"
+                  ? "Break"
+                  : "Long"}
+            </span>
+            <span className="font-mono text-sm font-extrabold tabular-nums">
+              {formatClock(secondsLeft)}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateTimerState((prev) => ({
+                ...prev,
+                expanded: false,
+                collapsedToDot: true,
+              }))
+            }
+            aria-label="Collapse timer to dot"
+            title="Collapse to dot"
+            className="flex h-full items-center justify-center rounded-r-full border-l border-white/15 py-2.5 pl-2 pr-3 text-white/80 transition hover:bg-accent-hover hover:text-white cursor-pointer"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m13 17 5-5-5-5" />
+              <path d="m6 17 5-5-5-5" />
+            </svg>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
