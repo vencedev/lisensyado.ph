@@ -164,6 +164,11 @@ function getSecondsLeft(
   nowMs: number,
 ): number {
   if (state.running && state.endAtMs !== null) {
+    if (nowMs === 0) {
+      return state.pausedSecondsLeft !== null
+        ? Math.max(0, Math.floor(state.pausedSecondsLeft))
+        : phaseDurationSeconds(state.phase, settings);
+    }
     return Math.max(0, Math.ceil((state.endAtMs - nowMs) / 1000));
   }
   if (state.pausedSecondsLeft !== null) {
@@ -224,7 +229,7 @@ export function FloatingPomodoroTimer({
   const [timerState, setTimerState] = useState<PersistedPomodoroState>(
     () => readPersistedState() ?? DEFAULT_TIMER_STATE,
   );
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(0);
   const [showCustomize, setShowCustomize] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -258,7 +263,7 @@ export function FloatingPomodoroTimer({
     if (!hasMounted || !timerState.running || timerState.endAtMs === null) {
       return;
     }
-    const id = window.setInterval(() => {
+    const tick = () => {
       const currentNow = Date.now();
       setNowMs(currentNow);
       if (timerState.endAtMs !== null && currentNow >= timerState.endAtMs) {
@@ -271,8 +276,13 @@ export function FloatingPomodoroTimer({
         setTimerState(nextState);
         setNotice(nextNotice);
       }
-    }, 500);
-    return () => window.clearInterval(id);
+    };
+    const initialId = window.setTimeout(tick, 0);
+    const intervalId = window.setInterval(tick, 500);
+    return () => {
+      window.clearTimeout(initialId);
+      window.clearInterval(intervalId);
+    };
   }, [hasMounted, timerState, settings]);
 
   const saveCustomization = useMutation({
