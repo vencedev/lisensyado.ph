@@ -16,6 +16,15 @@ export default function AdminUsersClient() {
   const [accountActionUserId, setAccountActionUserId] = useState<string | null>(
     null,
   );
+  const [subscriptionGrantUserId, setSubscriptionGrantUserId] = useState<
+    string | null
+  >(null);
+  const [subscriptionPlanId, setSubscriptionPlanId] = useState("");
+  const [programChangeUserId, setProgramChangeUserId] = useState<string | null>(
+    null,
+  );
+  const [assignedProgramId, setAssignedProgramId] = useState("");
+  const [targetExamDate, setTargetExamDate] = useState("");
   const [requestFeedback, setRequestFeedback] = useState<string | null>(null);
   const [userActionFeedback, setUserActionFeedback] = useState<string | null>(
     null,
@@ -53,6 +62,34 @@ export default function AdminUsersClient() {
     isAdmin || capabilities.includes("program_changes.decide");
 
   const {
+    data: availablePrograms = [],
+    isLoading: availableProgramsLoading,
+    isError: availableProgramsError,
+  } = useQuery({
+    queryKey: ["admin", "available-programs"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const res = await api.GET("/programs");
+      if (res.error) throw new Error("Failed to load Programs");
+      return res.data ?? [];
+    },
+  });
+
+  const {
+    data: subscriptionPlans = [],
+    isLoading: subscriptionPlansLoading,
+    isError: subscriptionPlansError,
+  } = useQuery({
+    queryKey: ["admin", "subscription-plans"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const res = await api.GET("/payments/plans");
+      if (res.error) throw new Error("Failed to load Subscription plans");
+      return res.data ?? [];
+    },
+  });
+
+  const {
     data: users = [],
     isLoading,
     isError: usersError,
@@ -67,6 +104,28 @@ export default function AdminUsersClient() {
   });
   const accountActionUser =
     users.find((user) => user.id === accountActionUserId) ?? null;
+  const programChangeUser =
+    users.find((user) => user.id === programChangeUserId) ?? null;
+  const subscriptionGrantUser =
+    users.find((user) => user.id === subscriptionGrantUserId) ?? null;
+  const {
+    data: currentProgramRegistrations = [],
+    isLoading: currentProgramRegistrationsLoading,
+    isError: currentProgramRegistrationsError,
+  } = useQuery({
+    queryKey: ["admin", "user-programs", programChangeUserId],
+    enabled: isAdmin && programChangeUserId !== null,
+    queryFn: async () => {
+      if (!programChangeUserId) {
+        throw new Error("No Reviewee selected");
+      }
+      const res = await api.GET("/admin/users/{userId}/programs", {
+        params: { path: { userId: programChangeUserId } },
+      });
+      if (res.error) throw new Error("Failed to load current Programs");
+      return res.data ?? [];
+    },
+  });
 
   const {
     data: programChangeRequests = [],
@@ -226,6 +285,74 @@ export default function AdminUsersClient() {
         err instanceof Error
           ? err.message
           : "Failed to revoke user Subscriptions",
+      );
+    },
+  });
+
+  const grantUserSubscription = useMutation({
+    mutationFn: async ({
+      userId,
+      planId,
+    }: {
+      userId: string;
+      planId: string;
+      fullName: string;
+      planName: string;
+    }) => {
+      const res = await api.POST("/admin/users/{userId}/subscriptions", {
+        params: { path: { userId } },
+        body: { planId },
+      });
+      if (res.error) throw new Error("Failed to add Subscription");
+    },
+    onSuccess: (_, { fullName, planName }) => {
+      setError(null);
+      setUserActionFeedback(
+        `Added ${planName} Subscription for ${fullName}.`,
+      );
+      setSubscriptionGrantUserId(null);
+    },
+    onError: (err) => {
+      setError(
+        err instanceof Error ? err.message : "Failed to add Subscription",
+      );
+    },
+  });
+
+  const changeUserProgram = useMutation({
+    mutationFn: async ({
+      userId,
+      programId,
+      targetExamDate,
+    }: {
+      userId: string;
+      programId: string;
+      targetExamDate: string;
+      fullName: string;
+      programName: string;
+    }) => {
+      const res = await api.PATCH("/admin/users/{userId}/program", {
+        params: { path: { userId } },
+        body: { programId, targetExamDate },
+      });
+      if (res.error) throw new Error("Failed to change the user's Program");
+    },
+    onSuccess: (_, { fullName, programName, targetExamDate }) => {
+      setError(null);
+      setUserActionFeedback(
+        `Changed ${fullName}'s Program to ${programName} (${targetExamDate}).`,
+      );
+      setProgramChangeUserId(null);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["admin", "program-change-requests"],
+      });
+    },
+    onError: (err) => {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to change the user's Program",
       );
     },
   });
@@ -517,12 +644,292 @@ export default function AdminUsersClient() {
                     >
                       Revoke licenses
                     </button>
+                    {u.role === "reviewee" && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Change Program for ${u.email}`}
+                          disabled={availableProgramsLoading}
+                          onClick={() => {
+                            setAssignedProgramId(
+                              availablePrograms[0]?.id ?? "",
+                            );
+                            setTargetExamDate("");
+                            setProgramChangeUserId(u.id);
+                          }}
+                          className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
+                        >
+                          Change Program
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Add subscription for ${u.email}`}
+                          disabled={subscriptionPlansLoading}
+                          onClick={() => {
+                            setSubscriptionPlanId(
+                              subscriptionPlans[0]?.id ?? "",
+                            );
+                            setSubscriptionGrantUserId(u.id);
+                          }}
+                          className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
+                        >
+                          Add subscription
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
 
               </div>
             );
           })}
+        </div>
+      )}
+      {programChangeUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !changeUserProgram.isPending
+            ) {
+              setProgramChangeUserId(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !changeUserProgram.isPending) {
+              setProgramChangeUserId(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="program-change-title"
+            className="w-full max-w-lg space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="program-change-title"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Change Reviewee Program
+                </h2>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  This replaces all existing Program registrations for{" "}
+                  {programChangeUser.fullName}. Any pending Program change
+                  request will be rejected as superseded.
+                </p>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  Currently registered:{" "}
+                  {currentProgramRegistrationsLoading
+                    ? "Loading..."
+                    : currentProgramRegistrationsError
+                      ? "Could not load"
+                      : currentProgramRegistrations.length > 0
+                        ? currentProgramRegistrations
+                            .map((registration) => registration.name)
+                            .join(", ")
+                        : "None"}
+                </p>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                aria-label="Close Program change"
+                disabled={changeUserProgram.isPending}
+                onClick={() => setProgramChangeUserId(null)}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink-secondary disabled:opacity-50"
+              >
+                Close
+              </button>
+            </header>
+            {availableProgramsError ? (
+              <p role="alert" className="text-xs text-red-700">
+                Programs could not be loaded.
+              </p>
+            ) : availablePrograms.length === 0 ? (
+              <p className="text-xs text-ink-secondary">
+                There are no active Programs to assign.
+              </p>
+            ) : (
+              <>
+                <label className="block space-y-2 text-xs font-semibold text-ink">
+                  Program
+                  <select
+                    required
+                    value={assignedProgramId}
+                    onChange={(event) =>
+                      setAssignedProgramId(event.currentTarget.value)
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-normal text-ink"
+                  >
+                    {availablePrograms.map((program) => (
+                      <option key={program.id} value={program.id}>
+                        {program.code} · {program.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-2 text-xs font-semibold text-ink">
+                  New target exam date
+                  <input
+                    type="date"
+                    required
+                    value={targetExamDate}
+                    onChange={(event) =>
+                      setTargetExamDate(event.currentTarget.value)
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-normal text-ink"
+                  />
+                </label>
+              </>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={
+                  !assignedProgramId ||
+                  !targetExamDate ||
+                  availableProgramsError ||
+                  availablePrograms.length === 0 ||
+                  currentProgramRegistrationsLoading ||
+                  currentProgramRegistrationsError ||
+                  changeUserProgram.isPending
+                }
+                onClick={() => {
+                  const program = availablePrograms.find(
+                    (item) => item.id === assignedProgramId,
+                  );
+                  if (!program) return;
+                  changeUserProgram.mutate({
+                    userId: programChangeUser.id,
+                    fullName: programChangeUser.fullName,
+                    programId: program.id,
+                    programName: program.name,
+                    targetExamDate,
+                  });
+                }}
+                className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                {changeUserProgram.isPending
+                  ? "Changing..."
+                  : "Change Program"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {subscriptionGrantUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onMouseDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !grantUserSubscription.isPending
+            ) {
+              setSubscriptionGrantUserId(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Escape" &&
+              !grantUserSubscription.isPending
+            ) {
+              setSubscriptionGrantUserId(null);
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="subscription-grant-title"
+            className="w-full max-w-lg space-y-5 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="subscription-grant-title"
+                  className="font-display text-lg font-bold text-ink"
+                >
+                  Add a Subscription
+                </h2>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  Choose a plan to grant to {subscriptionGrantUser.fullName}.
+                  Access starts immediately. No payment is taken or recorded.
+                </p>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                aria-label="Close subscription grant"
+                disabled={grantUserSubscription.isPending}
+                onClick={() => setSubscriptionGrantUserId(null)}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink-secondary disabled:opacity-50"
+              >
+                Close
+              </button>
+            </header>
+            {subscriptionPlansError ? (
+              <p role="alert" className="text-xs text-red-700">
+                Subscription plans could not be loaded.
+              </p>
+            ) : subscriptionPlans.length === 0 ? (
+              <p className="text-xs text-ink-secondary">
+                There are no active Subscription plans to grant.
+              </p>
+            ) : (
+              <label className="block space-y-2 text-xs font-semibold text-ink">
+                Subscription plan
+                <select
+                  required
+                  value={subscriptionPlanId}
+                  onChange={(event) =>
+                    setSubscriptionPlanId(event.currentTarget.value)
+                  }
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-normal text-ink"
+                >
+                  {subscriptionPlans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.programCode} · {plan.name} ·{" "}
+                      {plan.durationType === "seasonal"
+                        ? `Until Board Exam · ${plan.seasonalBoardExamDate}`
+                        : `${plan.durationDays} days`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={
+                  !subscriptionPlanId ||
+                  subscriptionPlansError ||
+                  subscriptionPlans.length === 0 ||
+                  grantUserSubscription.isPending
+                }
+                onClick={() => {
+                  const plan = subscriptionPlans.find(
+                    (item) => item.id === subscriptionPlanId,
+                  );
+                  if (!plan) return;
+                  grantUserSubscription.mutate({
+                    userId: subscriptionGrantUser.id,
+                    fullName: subscriptionGrantUser.fullName,
+                    planId: plan.id,
+                    planName: plan.name,
+                  });
+                }}
+                className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                {grantUserSubscription.isPending
+                  ? "Adding..."
+                  : "Grant subscription"}
+              </button>
+            </div>
+          </section>
         </div>
       )}
       {accountActionUser && (

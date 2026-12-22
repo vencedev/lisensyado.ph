@@ -22,6 +22,9 @@ Dependencies are through public module interfaces, not private repositories/enti
 - subscription lifecycle
 - Admin revocation of a Reviewee's currently active Subscriptions; revocation
   cancels entitlement while preserving payment and learning history
+- Admins can manually grant an active Subscription Plan directly to a Reviewee.
+  The Subscription starts immediately and uses that plan's duration; this does
+  not create or approve a Payment Proof or record a payment.
 - Permanent User deletion removes their Subscriptions and Payment Proof records
   and deletes Payment Proof images from object storage; it does not issue refunds
 - invoice/payment state
@@ -41,6 +44,9 @@ Dependencies are through public module interfaces, not private repositories/enti
 - Admins can revoke all currently active Subscriptions for a User through
   `DELETE /admin/users/:userId/subscriptions`. This changes their status to
   `cancelled`; it does not delete Payment Proofs or automatically issue refunds.
+- Admins can grant an active plan through
+  `POST /admin/users/:userId/subscriptions` with a `planId`; only Reviewees may
+  receive a grant.
 - Permanent account deletion removes that User's Subscription and Payment Proof
   records, including the associated Payment Proof images.
 - Public application interface: **TBD**.

@@ -262,7 +262,7 @@ export function SubjectsLessonsView({
       window.scrollTo(0, 0);
     }
     previousActiveLessonIdRef.current = activeLessonId;
-  }, [activeLessonId]);
+  }, [activeLessonId, initialLessonId]);
 
   useEffect(() => {
     if (previewMode || !activeLesson || lastVisitedLessonRef.current === activeLesson.id) {
@@ -632,9 +632,17 @@ export function SubjectsLessonsView({
     );
   }, [selectedTopicId]);
 
-  // Active lesson card settle.
+  // Active lesson card settle (and scroll into view when opened via ?lessonId=...).
   useEffect(() => {
     if (!activeLessonId || !lessonCardRef.current) return;
+    if (initialLessonId && activeLessonId === initialLessonId) {
+      lessonCardRef.current.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
+    }
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     gsap.fromTo(
       lessonCardRef.current,
@@ -648,7 +656,7 @@ export function SubjectsLessonsView({
         clearProps: "transform",
       },
     );
-  }, [activeLessonId]);
+  }, [activeLessonId, initialLessonId]);
 
   function onCardMove(e: MouseEvent<HTMLButtonElement>) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

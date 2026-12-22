@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import gsap from "gsap";
 import Link from "next/link";
 import { useEffect, useRef, type MouseEvent } from "react";
@@ -88,6 +89,7 @@ export function StudyBentoGrid({
   onCardEnter: (e: MouseEvent<HTMLElement>) => void;
   onCardLeave: (e: MouseEvent<HTMLElement>) => void;
 }) {
+  const queryClient = useQueryClient();
   const latestTrail = recentTrail[0] ?? null;
   const resumeHref = latestTrail?.lessonId
     ? `/modules?lessonId=${encodeURIComponent(latestTrail.lessonId)}`
@@ -384,8 +386,12 @@ export function StudyBentoGrid({
           </div>
         </div>
 
-        <a
+        <Link
           href={resumeHref}
+          onClick={() => {
+            void queryClient.invalidateQueries({ queryKey: ["learning"] });
+            void queryClient.invalidateQueries({ queryKey: ["planner"] });
+          }}
           className="w-full h-10 rounded-[13px] border-none text-[12.5px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-transform active:scale-95"
           style={{
             backgroundColor: theme.accent,
@@ -402,7 +408,7 @@ export function StudyBentoGrid({
                 ? "Practice to Master →"
                 : "Review Lessons →"}
           </span>
-        </a>
+        </Link>
       </article>
 
       {/* 3. Recommended for Today */}

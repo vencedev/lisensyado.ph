@@ -45,6 +45,7 @@ import { ContentService } from '../content/content.service.js';
 import { CoursesService } from '../courses/courses.service.js';
 import { ExaminationsService } from '../examinations/examinations.service.js';
 import {
+  AdminChangeUserProgramDto,
   AdminExamClassificationDto,
   AdminLeaderboardManagementDto,
   AdminOverviewReportDto,
@@ -57,6 +58,7 @@ import {
   UpdateUserRoleDto,
   UpdateUserStatusDto,
 } from './admin.dto.js';
+import { GrantSubscriptionDto } from '../payments/payments.dto.js';
 import { AdminReportService } from './admin-report.service.js';
 import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
 import { ProgressService } from '../progress/progress.service.js';
@@ -66,6 +68,7 @@ import { UsersService } from '../users/users.service.js';
 import { TimeSessionService } from '../learning/time-session.service.js';
 import {
   ProgramChangeRequestDto,
+  ProgramRegistrationDto,
   RejectProgramChangeRequestDto,
 } from '../courses/courses.dto.js';
 
@@ -303,6 +306,32 @@ export class AdminController {
     await this.usersService.deleteAccount(userId);
   }
 
+  @Post('users/:userId/subscriptions')
+  @RequireRoles('admin')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  @ApiBadRequestResponse({
+    description: 'Subscriptions can only be granted to Reviewees',
+  })
+  async grantUserSubscription(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: GrantSubscriptionDto,
+  ): Promise<void> {
+    if (!this.paymentsService) {
+      throw new ServiceUnavailableException('Payments service unavailable');
+    }
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    if (user.role !== 'reviewee') {
+      throw new BadRequestException(
+        'Subscriptions can only be granted to Reviewees',
+      );
+    }
+    await this.paymentsService.grantSubscriptionToUser(userId, dto.planId);
+  }
+
   @Delete('users/:userId/subscriptions')
   @RequireRoles('admin')
   @ApiOkResponse({ type: AdminSubscriptionRevocationDto })
@@ -320,6 +349,53 @@ export class AdminController {
       revokedCount:
         await this.paymentsService.revokeActiveSubscriptionsForUser(userId),
     };
+  }
+
+  @Patch('users/:userId/program')
+  @RequireRoles('admin')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  @ApiBadRequestResponse({
+    description: 'Programs can only be changed for Reviewees',
+  })
+  async changeUserProgram(
+    @Req() req: AuthenticatedRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AdminChangeUserProgramDto,
+  ): Promise<void> {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    if (user.role !== 'reviewee') {
+      throw new BadRequestException(
+        'Programs can only be changed for Reviewees',
+      );
+    }
+    await this.coursesService.adminChangeUserProgram(
+      userId,
+      dto.programId,
+      dto.targetExamDate,
+      req.user.id,
+    );
+  }
+
+  @Get('users/:userId/programs')
+  @RequireRoles('admin')
+  @ApiOkResponse({ type: [ProgramRegistrationDto] })
+  async listUserProgramRegistrations(
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<ProgramRegistrationDto[]> {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    if (user.role !== 'reviewee') {
+      throw new BadRequestException(
+        'Programs can only be viewed for Reviewees',
+      );
+    }
+    return this.coursesService.listMyRegistrations(userId);
   }
 
   // route: GET /admin/programs/:programId/leaderboard-management -> Admin role -> 200 AdminLeaderboardManagementDto

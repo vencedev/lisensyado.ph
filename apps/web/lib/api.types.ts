@@ -631,8 +631,40 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
+        post: operations["AdminController_grantUserSubscription"];
         delete: operations["AdminController_revokeUserSubscriptions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}/program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AdminController_changeUserProgram"];
+        trace?: never;
+    };
+    "/admin/users/{userId}/programs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminController_listUserProgramRegistrations"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2593,10 +2625,29 @@ export interface components {
         UpdateUserStatusDto: {
             isActive: boolean;
         };
+        GrantSubscriptionDto: {
+            /** Format: uuid */
+            planId: string;
+        };
         AdminSubscriptionRevocationDto: {
             /** Format: uuid */
             userId: string;
             revokedCount: number;
+        };
+        AdminChangeUserProgramDto: {
+            /** Format: uuid */
+            programId: string;
+            /**
+             * Format: date
+             * @example 2027-04-20
+             */
+            targetExamDate: string;
+        };
+        ProgramRegistrationDto: {
+            programId: string;
+            code: string;
+            name: string;
+            registeredAt: string;
         };
         LeaderboardSeasonDto: {
             /** Format: uuid */
@@ -3097,12 +3148,6 @@ export interface components {
             description: string;
             /** Format: uuid */
             parentId?: string | null;
-        };
-        ProgramRegistrationDto: {
-            programId: string;
-            code: string;
-            name: string;
-            registeredAt: string;
         };
         RequestProgramChangeDto: {
             /** Format: uuid */
@@ -4805,6 +4850,36 @@ export interface operations {
             };
         };
     };
+    AdminController_grantUserSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantSubscriptionDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Subscriptions can only be granted to Reviewees */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     AdminController_revokeUserSubscriptions: {
         parameters: {
             query?: never;
@@ -4822,6 +4897,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSubscriptionRevocationDto"];
+                };
+            };
+        };
+    };
+    AdminController_changeUserProgram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminChangeUserProgramDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Programs can only be changed for Reviewees */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminController_listUserProgramRegistrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramRegistrationDto"][];
                 };
             };
         };

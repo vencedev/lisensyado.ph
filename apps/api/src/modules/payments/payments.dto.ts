@@ -158,6 +158,12 @@ export class SubscriptionDto {
   endsAt!: string;
 }
 
+export class GrantSubscriptionDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  planId!: string;
+}
+
 export class SupportMessageDto {
   @ApiProperty()
   id!: string;

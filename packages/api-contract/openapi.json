@@ -1443,6 +1443,48 @@
       }
     },
     "/admin/users/{userId}/subscriptions": {
+      "post": {
+        "operationId": "AdminController_grantUserSubscription",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantSubscriptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Subscriptions can only be granted to Reviewees"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
       "delete": {
         "operationId": "AdminController_revokeUserSubscriptions",
         "parameters": [
@@ -1462,6 +1504,91 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminSubscriptionRevocationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{userId}/program": {
+      "patch": {
+        "operationId": "AdminController_changeUserProgram",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminChangeUserProgramDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Programs can only be changed for Reviewees"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{userId}/programs": {
+      "get": {
+        "operationId": "AdminController_listUserProgramRegistrations",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramRegistrationDto"
+                  }
                 }
               }
             }
@@ -6992,6 +7119,18 @@
           "isActive"
         ]
       },
+      "GrantSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      },
       "AdminSubscriptionRevocationDto": {
         "type": "object",
         "properties": {
@@ -7006,6 +7145,47 @@
         "required": [
           "userId",
           "revokedCount"
+        ]
+      },
+      "AdminChangeUserProgramDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetExamDate": {
+            "type": "string",
+            "example": "2027-04-20",
+            "format": "date"
+          }
+        },
+        "required": [
+          "programId",
+          "targetExamDate"
+        ]
+      },
+      "ProgramRegistrationDto": {
+        "type": "object",
+        "properties": {
+          "programId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "programId",
+          "code",
+          "name",
+          "registeredAt"
         ]
       },
       "LeaderboardSeasonDto": {
@@ -8865,29 +9045,6 @@
           "code",
           "name",
           "description"
-        ]
-      },
-      "ProgramRegistrationDto": {
-        "type": "object",
-        "properties": {
-          "programId": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "registeredAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "programId",
-          "code",
-          "name",
-          "registeredAt"
         ]
       },
       "RequestProgramChangeDto": {

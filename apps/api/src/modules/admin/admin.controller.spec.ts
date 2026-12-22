@@ -236,6 +236,114 @@ describe('AdminController', () => {
     ).toHaveBeenCalledWith('u2');
   });
 
+  it('grants a plan to a Reviewee', async () => {
+    const usersService = {
+      findById: vi.fn().mockResolvedValue({ id: 'u2', role: 'reviewee' }),
+    };
+    const paymentsService = {
+      grantSubscriptionToUser: vi.fn().mockResolvedValue(undefined),
+    };
+    const controller = new AdminController(
+      usersService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      paymentsService as never,
+    );
+
+    await expect(
+      controller.grantUserSubscription('u2', { planId: 'plan-1' }),
+    ).resolves.toBeUndefined();
+    expect(paymentsService.grantSubscriptionToUser).toHaveBeenCalledWith(
+      'u2',
+      'plan-1',
+    );
+  });
+
+  it('does not grant a plan to a non-Reviewee account', async () => {
+    const usersService = {
+      findById: vi.fn().mockResolvedValue({ id: 'u2', role: 'admin' }),
+    };
+    const paymentsService = { grantSubscriptionToUser: vi.fn() };
+    const controller = new AdminController(
+      usersService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      paymentsService as never,
+    );
+
+    await expect(
+      controller.grantUserSubscription('u2', { planId: 'plan-1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(paymentsService.grantSubscriptionToUser).not.toHaveBeenCalled();
+  });
+
+  it('changes a Reviewee program directly as an Admin', async () => {
+    const usersService = {
+      findById: vi.fn().mockResolvedValue({ id: 'u2', role: 'reviewee' }),
+    };
+    const coursesService = {
+      adminChangeUserProgram: vi.fn().mockResolvedValue(undefined),
+    };
+    const controller = new AdminController(
+      usersService as never,
+      {} as never,
+      {} as never,
+      coursesService as never,
+      {} as never,
+      null,
+    );
+
+    await expect(
+      controller.changeUserProgram(
+        { user: { id: 'admin-1' } } as never,
+        'u2',
+        { programId: 'program-2', targetExamDate: '2027-04-20' },
+      ),
+    ).resolves.toBeUndefined();
+    expect(coursesService.adminChangeUserProgram).toHaveBeenCalledWith(
+      'u2',
+      'program-2',
+      '2027-04-20',
+      'admin-1',
+    );
+  });
+
+  it('does not change the Program for a non-Reviewee account', async () => {
+    const usersService = {
+      findById: vi.fn().mockResolvedValue({ id: 'u2', role: 'admin' }),
+    };
+    const coursesService = { adminChangeUserProgram: vi.fn() };
+    const controller = new AdminController(
+      usersService as never,
+      {} as never,
+      {} as never,
+      coursesService as never,
+      {} as never,
+      null,
+    );
+
+    await expect(
+      controller.changeUserProgram(
+        { user: { id: 'admin-1' } } as never,
+        'u2',
+        { programId: 'program-2', targetExamDate: '2027-04-20' },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(coursesService.adminChangeUserProgram).not.toHaveBeenCalled();
+  });
+
   it('bulk-updates multi-device login for selected users, including the admin', async () => {
     const users = [
       { id: 'u1', allowMultipleSessions: true },

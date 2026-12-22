@@ -712,6 +712,16 @@ export class CoursesService {
   ): Promise<ProgramChangeRequestDto> {
     const db = this.requireDb();
     return db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('update')
+        .limit(1);
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+
       const [pending] = await tx
         .select({ id: programChangeRequests.id })
         .from(programChangeRequests)
@@ -915,6 +925,67 @@ export class CoursesService {
       approvedRequest.requestedProgramId,
     );
     return approvedRequest;
+  }
+
+  async adminChangeUserProgram(
+    userId: string,
+    programId: string,
+    targetExamDate: string,
+    adminUserId: string,
+  ): Promise<void> {
+    const db = this.requireDb();
+    await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('update')
+        .limit(1);
+      if (!user) {
+        throw new NotFoundException('User not found');
+      }
+      if (user.role !== 'reviewee') {
+        throw new BadRequestException(
+          'Programs can only be changed for Reviewees',
+        );
+      }
+
+      const [program] = await tx
+        .select({ id: programs.id })
+        .from(programs)
+        .where(and(eq(programs.id, programId), eq(programs.isActive, true)))
+        .limit(1);
+      if (!program) {
+        throw new NotFoundException('Program not found');
+      }
+
+      const decidedAt = new Date();
+      await tx
+        .update(programChangeRequests)
+        .set({
+          status: 'rejected',
+          decidedAt,
+          decidedByUserId: adminUserId,
+          rejectionReason: 'Superseded by an Admin program change.',
+        })
+        .where(
+          and(
+            eq(programChangeRequests.userId, userId),
+            eq(programChangeRequests.status, 'pending'),
+          ),
+        );
+
+      await tx
+        .delete(programRegistrations)
+        .where(eq(programRegistrations.userId, userId));
+      await tx.insert(programRegistrations).values({ userId, programId });
+      await tx
+        .update(users)
+        .set({ targetExamDate })
+        .where(eq(users.id, userId));
+    });
+
+    await this.queuesService?.scheduleStudyPlanRefresh(userId, programId);
   }
 
   async rejectProgramChangeRequest(

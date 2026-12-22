@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CAPABILITIES_KEY, RolesGuard } from '../auth/roles.guard.js';
 import { CoursesController } from './courses.controller.js';
 import { buildSubjectTree, CoursesService } from './courses.service.js';
@@ -348,5 +348,83 @@ describe('CoursesService', () => {
       name: 'Civil Engineering',
       registeredAt: createdAt.toISOString(),
     });
+  });
+
+  it('replaces a Reviewee program and supersedes pending change requests', async () => {
+    const insertedRegistrations: Record<string, unknown>[] = [];
+    const updates: Array<{ table: unknown; values: Record<string, unknown> }> =
+      [];
+    let selectCall = 0;
+    const fakeTx = {
+      select: () => {
+        const result =
+          selectCall++ === 0
+            ? [{ role: 'reviewee' }]
+            : [{ id: 'program-2' }];
+        const builder = {
+          from: () => builder,
+          where: () => builder,
+          for: () => builder,
+          limit: () => Promise.resolve(result),
+        };
+        return builder;
+      },
+      delete: () => ({
+        where: () => Promise.resolve(),
+      }),
+      insert: () => ({
+        values: (values: Record<string, unknown>) => {
+          insertedRegistrations.push(values);
+          return Promise.resolve();
+        },
+      }),
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => {
+          updates.push({ table, values });
+          return { where: () => Promise.resolve() };
+        },
+      }),
+    };
+    const fakeDb = {
+      transaction: (callback: (tx: typeof fakeTx) => Promise<void>) =>
+        callback(fakeTx),
+    };
+    const scheduleStudyPlanRefresh = vi.fn().mockResolvedValue(undefined);
+    const service = new CoursesService(
+      fakeDb as never,
+      {} as never,
+      { scheduleStudyPlanRefresh } as never,
+    );
+
+    await service.adminChangeUserProgram(
+      'user-1',
+      'program-2',
+      '2027-04-20',
+      'admin-1',
+    );
+
+    expect(insertedRegistrations).toEqual([
+      { userId: 'user-1', programId: 'program-2' },
+    ]);
+    expect(updates).toEqual(
+      expect.arrayContaining([
+        {
+          table: expect.anything(),
+          values: expect.objectContaining({
+            status: 'rejected',
+            decidedByUserId: 'admin-1',
+            rejectionReason: 'Superseded by an Admin program change.',
+          }),
+        },
+        {
+          table: expect.anything(),
+          values: { targetExamDate: '2027-04-20' },
+        },
+      ]),
+    );
+    expect(scheduleStudyPlanRefresh).toHaveBeenCalledWith(
+      'user-1',
+      'program-2',
+    );
   });
 });

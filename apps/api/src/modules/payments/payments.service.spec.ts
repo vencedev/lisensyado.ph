@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { PaymentsService } from './payments.service.js';
@@ -648,6 +649,93 @@ describe('PaymentsService', () => {
     await expect(
       service.reviewProof('admin1', 'admin', 'pr1', 'approve'),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('grants an active fixed plan immediately without recording a payment', async () => {
+    const insertedValues: Record<string, unknown>[] = [];
+    const fakeTx = {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({
+              limit: async () => [
+                {
+                  id: 'plan-1',
+                  programId: 'program-1',
+                  durationType: 'fixed',
+                  durationDays: 30,
+                  seasonalBoardExamDate: null,
+                },
+              ],
+            }),
+          }),
+        }),
+      }),
+      insert: () => ({
+        values: (values: Record<string, unknown>) => {
+          insertedValues.push(values);
+          return Promise.resolve();
+        },
+      }),
+    };
+    const fakeDb = {
+      transaction: (callback: (tx: typeof fakeTx) => Promise<void>) =>
+        callback(fakeTx),
+    };
+    const service = new PaymentsService(
+      fakeDb as never,
+      {} as never,
+      allowAuthorization as never,
+    );
+    const before = Date.now();
+
+    await service.grantSubscriptionToUser('user-1', 'plan-1');
+
+    const subscription = insertedValues[0];
+    expect(subscription).toMatchObject({
+      userId: 'user-1',
+      programId: 'program-1',
+      planId: 'plan-1',
+      status: 'active',
+    });
+    const startsAt = subscription.startsAt;
+    const endsAt = subscription.endsAt;
+    expect(startsAt).toBeInstanceOf(Date);
+    expect(endsAt).toBeInstanceOf(Date);
+    if (!(startsAt instanceof Date) || !(endsAt instanceof Date)) {
+      throw new Error('Expected the grant to persist subscription dates');
+    }
+    expect(endsAt.getTime() - startsAt.getTime()).toBe(
+      30 * 24 * 60 * 60 * 1000,
+    );
+    expect(startsAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('rejects manual grants for plans that are not active', async () => {
+    const fakeTx = {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({
+              limit: async () => [],
+            }),
+          }),
+        }),
+      }),
+    };
+    const fakeDb = {
+      transaction: (callback: (tx: typeof fakeTx) => Promise<unknown>) =>
+        callback(fakeTx),
+    };
+    const service = new PaymentsService(
+      fakeDb as never,
+      {} as never,
+      allowAuthorization as never,
+    );
+
+    await expect(
+      service.grantSubscriptionToUser('user-1', 'inactive-plan'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('rejects non-admin access to admin support threads', async () => {

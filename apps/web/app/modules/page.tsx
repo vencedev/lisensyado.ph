@@ -51,6 +51,7 @@ function ModulesContent() {
       )}
       {overview && (
         <SubjectsLessonsView
+          key={initialLessonId ?? "all"}
           lessons={overview.lessons}
           topics={overview.topics}
           isPending={completeLesson.isPending}

@@ -60,6 +60,31 @@ function getSeasonalPlanEnd(boardExamDate: string): Date {
   return new Date(`${dayAfterExam}T00:00:00.000+08:00`);
 }
 
+function getSubscriptionEnd(
+  plan: {
+    durationType: 'fixed' | 'seasonal';
+    durationDays: number | null;
+    seasonalBoardExamDate: string | null;
+  },
+  startsAt: Date,
+): Date {
+  const endsAt =
+    plan.durationType === 'seasonal'
+      ? plan.seasonalBoardExamDate
+        ? getSeasonalPlanEnd(plan.seasonalBoardExamDate)
+        : null
+      : plan.durationDays === null
+        ? null
+        : new Date(startsAt.getTime() + plan.durationDays * DAY_MS);
+
+  if (!endsAt || endsAt <= startsAt) {
+    throw new ConflictException(
+      'Subscription plan duration is no longer valid',
+    );
+  }
+  return endsAt;
+}
+
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -586,6 +611,48 @@ export class PaymentsService {
     }));
   }
 
+  async grantSubscriptionToUser(
+    userId: string,
+    planId: string,
+  ): Promise<void> {
+    const db = this.requireDb();
+    await db.transaction(async (tx) => {
+      const [plan] = await tx
+        .select({
+          id: subscriptionPlans.id,
+          programId: subscriptionPlans.programId,
+          durationType: subscriptionPlans.durationType,
+          durationDays: subscriptionPlans.durationDays,
+          seasonalBoardExamDate: subscriptionPlans.seasonalBoardExamDate,
+        })
+        .from(subscriptionPlans)
+        .innerJoin(programs, eq(subscriptionPlans.programId, programs.id))
+        .where(
+          and(
+            eq(subscriptionPlans.id, planId),
+            eq(subscriptionPlans.isActive, true),
+          ),
+        )
+        .limit(1);
+
+      if (!plan) {
+        throw new NotFoundException('Active subscription plan not found');
+      }
+
+      const startsAt = new Date();
+      const endsAt = getSubscriptionEnd(plan, startsAt);
+
+      await tx.insert(subscriptions).values({
+        userId,
+        programId: plan.programId,
+        planId: plan.id,
+        status: 'active',
+        startsAt,
+        endsAt,
+      });
+    });
+  }
+
   private async ensureThread(userId: string): Promise<string> {
     const db = this.requireDb();
     await db
@@ -895,19 +962,7 @@ export class PaymentsService {
         );
 
       if (decision === 'approve') {
-        const endsAt =
-          plan.durationType === 'seasonal'
-            ? plan.seasonalBoardExamDate
-              ? getSeasonalPlanEnd(plan.seasonalBoardExamDate)
-              : null
-            : plan.durationDays === null
-              ? null
-              : new Date(now.getTime() + plan.durationDays * DAY_MS);
-        if (!endsAt || endsAt <= now) {
-          throw new ConflictException(
-            'Subscription plan duration is no longer valid',
-          );
-        }
+        const endsAt = getSubscriptionEnd(plan, now);
         await tx.insert(subscriptions).values({
           userId: proof.userId,
           programId: plan.programId,

@@ -22,6 +22,8 @@ Dependencies are through public module interfaces, not private repositories/enti
 - course create/update/publish/archive
 - course listing and detail
 - enrollment lifecycle
+- Admins can directly change a Reviewee's Program and target exam date
+- Admins can directly change a Reviewee's Program and target exam date
 
 ## Boundary rules
 
@@ -40,6 +42,14 @@ Dependencies are through public module interfaces, not private repositories/enti
 - `PATCH /programs/{programId}/subjects/{subjectId}` updates a Subject's code,
   name, and description. The operation is restricted to Admins and preserves
   its parent and sort order.
+- `PATCH /admin/users/{userId}/program` replaces all of a Reviewee's Program
+  registrations and requires a new target exam date. Any pending Program
+  change request is rejected as superseded in the same transaction.
+- `GET /admin/users/{userId}/programs` lets Admins view a Reviewee's current
+  registrations before changing them.
+- `PATCH /admin/users/{userId}/program` replaces all of a Reviewee's Program
+  registrations and requires a new target exam date. Any pending Program
+  change request is rejected as superseded in the same transaction.
 - `GET /learning/programs/{programId}/overview` includes a recursive Topic
   tree for Reviewee lesson navigation. Lessons remain attached to their
   existing Subject.

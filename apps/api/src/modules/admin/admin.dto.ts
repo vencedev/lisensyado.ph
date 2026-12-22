@@ -85,6 +85,17 @@ export class AdminSubscriptionRevocationDto {
   revokedCount!: number;
 }
 
+export class AdminChangeUserProgramDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  programId!: string;
+
+  @ApiProperty({ example: '2027-04-20', format: 'date' })
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  targetExamDate!: string;
+}
+
 export class SetBoardExamDateDto {
   @ApiProperty({ example: '2027-04-20', format: 'date' })
   @IsDateString()
