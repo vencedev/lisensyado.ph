@@ -295,6 +295,13 @@
       "when": 1797875230570,
       "tag": "0041_question_groups_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797913883736,
+      "tag": "0042_planner_study_method_and_pomodoro",
+      "breakpoints": true
     }
   ]
 }

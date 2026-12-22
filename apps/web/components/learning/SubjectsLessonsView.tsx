@@ -287,17 +287,92 @@ export function SubjectsLessonsView({
     };
   }, [activeLesson, previewMode, programId, queryClient]);
 
+  const plannerQuery = useQuery({
+    queryKey: ["planner", programId],
+    enabled: !previewMode && Boolean(programId),
+    queryFn: async () => {
+      const res = await api.GET("/planner/programs/{programId}", {
+        params: { path: { programId: programId! } },
+      });
+      if (res.error || !res.data) return null;
+      return res.data;
+    },
+  });
+  const activeStudyMethod = plannerQuery.data?.setupCompleted
+    ? plannerQuery.data.studyMethod
+    : null;
+  const activeStudyTechnique = plannerQuery.data?.setupCompleted
+    ? plannerQuery.data.studyTechnique
+    : null;
+  const pomodoroFocusMinutes = plannerQuery.data?.pomodoroFocusMinutes ?? 25;
+
+  const guidedLessonMinutes = (lesson: LessonViewItem) => {
+    const base = lessonEstimatedMinutes(lesson);
+    if (activeStudyTechnique !== "pomodoro") return base;
+    const focus = Math.max(5, pomodoroFocusMinutes);
+    return Math.max(1, Math.round(base / focus)) * focus;
+  };
+
   const orderedLessons = useMemo(() => {
     const topicOrder = new Map<string, number>();
+    const rootTopicIdBySubjectId = new Map<string, string>();
+    const registerRoot = (topic: LessonTopicViewItem, rootId: string) => {
+      rootTopicIdBySubjectId.set(topic.id, rootId);
+      for (const child of topic.children) {
+        registerRoot(child, rootId);
+      }
+    };
+    for (const root of topicRoots) registerRoot(root, root.id);
+
     flattenedTopics.forEach((topic, index) => {
       topicOrder.set(topic.id, index);
     });
-    return [...lessons].sort((a, b) => {
-      const aOrder = topicOrder.get(a.subjectId || a.subjectCode) ?? Number.MAX_SAFE_INTEGER;
-      const bOrder = topicOrder.get(b.subjectId || b.subjectCode) ?? Number.MAX_SAFE_INTEGER;
+
+    const baseSorted = [...lessons].sort((a, b) => {
+      const aOrder =
+        topicOrder.get(a.subjectId || a.subjectCode) ?? Number.MAX_SAFE_INTEGER;
+      const bOrder =
+        topicOrder.get(b.subjectId || b.subjectCode) ?? Number.MAX_SAFE_INTEGER;
       return aOrder - bOrder;
     });
-  }, [flattenedTopics, lessons]);
+
+    if (activeStudyMethod !== "chop_suey") {
+      // "Adobo" method (or default): finish all lessons in one parent topic before moving on
+      return baseSorted;
+    }
+
+    // "Chop suey" method: take one lesson per parent topic at the same level, then cycle back
+    const queuesByRoot = new Map<string, LessonViewItem[]>();
+    const rootOrder: string[] = [];
+    for (const lesson of baseSorted) {
+      const key =
+        rootTopicIdBySubjectId.get(lesson.subjectId || lesson.subjectCode) ??
+        lesson.subjectCode;
+      let queue = queuesByRoot.get(key);
+      if (!queue) {
+        queue = [];
+        queuesByRoot.set(key, queue);
+        rootOrder.push(key);
+      }
+      queue.push(lesson);
+    }
+
+    const interleaved: LessonViewItem[] = [];
+    let round = 0;
+    let remaining = true;
+    while (remaining) {
+      remaining = false;
+      for (const key of rootOrder) {
+        const item = queuesByRoot.get(key)?.[round];
+        if (item) {
+          interleaved.push(item);
+          remaining = true;
+        }
+      }
+      round += 1;
+    }
+    return interleaved;
+  }, [activeStudyMethod, flattenedTopics, lessons, topicRoots]);
 
   const completedCount = useMemo(
     () => orderedLessons.filter((lesson) => lesson.completed).length,
@@ -849,10 +924,20 @@ export function SubjectsLessonsView({
                     <span className="text-xs font-semibold text-ink-secondary">
                       · ~
                       {formatEstimatedMinutes(
-                        lessonEstimatedMinutes(nextRecommendedLesson),
+                        guidedLessonMinutes(nextRecommendedLesson),
                       )}{" "}
                       estimated
                     </span>
+                    {activeStudyMethod && (
+                      <span className="rounded-full border border-accent/30 bg-surface px-2 py-0.5 text-[10px] font-bold text-accent">
+                        {activeStudyMethod === "chop_suey"
+                          ? "\"Chop suey\""
+                          : "\"Adobo\""}
+                        {activeStudyTechnique === "pomodoro"
+                          ? ` · Pomodoro (${pomodoroFocusMinutes}m)`
+                          : " · Normal"}
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-base font-bold text-ink">
                     <MathText text={nextRecommendedLesson.title} />
@@ -1081,8 +1166,8 @@ export function SubjectsLessonsView({
                     className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   >
                     {activeLesson.completed || activeLesson.locked
-                      ? `Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(lessonEstimatedMinutes(nextGuidedLesson))}) →`
-                      : `Complete & Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(lessonEstimatedMinutes(nextGuidedLesson))}) →`}
+                      ? `Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(guidedLessonMinutes(nextGuidedLesson))}) →`
+                      : `Complete & Next: ${nextGuidedLesson.title} (~${formatEstimatedMinutes(guidedLessonMinutes(nextGuidedLesson))}) →`}
                   </button>
                 )}
               </nav>

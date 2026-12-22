@@ -73,6 +73,8 @@ export class PlannerController {
       programId,
       dto.dailyMinutes,
       dto.studyMethod,
+      dto.studyTechnique,
+      dto.pomodoroFocusMinutes,
     );
   }
 
@@ -89,6 +91,13 @@ export class PlannerController {
       programId,
       dto.dailyMinutes,
       dto.studyMethod,
+      dto.studyTechnique,
+      {
+        focusMinutes: dto.pomodoroFocusMinutes,
+        shortBreakMinutes: dto.pomodoroShortBreakMinutes,
+        longBreakMinutes: dto.pomodoroLongBreakMinutes,
+        cyclesBeforeLongBreak: dto.pomodoroCyclesBeforeLongBreak,
+      },
     );
   }
 

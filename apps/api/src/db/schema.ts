@@ -885,6 +885,18 @@ export const studyPlannerSetups = pgTable(
       .notNull()
       .references(() => programs.id, { onDelete: 'cascade' }),
     dailyMinutes: integer('daily_minutes').notNull().default(90),
+    studyMethod: text('study_method').notNull().default('chop_suey'),
+    studyTechnique: text('study_technique').notNull().default('pomodoro'),
+    pomodoroFocusMinutes: integer('pomodoro_focus_minutes').notNull().default(25),
+    pomodoroShortBreakMinutes: integer('pomodoro_short_break_minutes')
+      .notNull()
+      .default(5),
+    pomodoroLongBreakMinutes: integer('pomodoro_long_break_minutes')
+      .notNull()
+      .default(15),
+    pomodoroCyclesBeforeLongBreak: integer('pomodoro_cycles_before_long_break')
+      .notNull()
+      .default(4),
     setupCompletedAt: timestamp('setup_completed_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -900,6 +912,30 @@ export const studyPlannerSetups = pgTable(
     check(
       'study_planner_setups_daily_minutes_check',
       sql`${table.dailyMinutes} >= 30 AND ${table.dailyMinutes} <= 600`,
+    ),
+    check(
+      'study_planner_setups_study_method_check',
+      sql`${table.studyMethod} IN ('chop_suey', 'adobo')`,
+    ),
+    check(
+      'study_planner_setups_study_technique_check',
+      sql`${table.studyTechnique} IN ('pomodoro', 'normal')`,
+    ),
+    check(
+      'study_planner_setups_pomodoro_focus_check',
+      sql`${table.pomodoroFocusMinutes} >= 5 AND ${table.pomodoroFocusMinutes} <= 90`,
+    ),
+    check(
+      'study_planner_setups_pomodoro_short_break_check',
+      sql`${table.pomodoroShortBreakMinutes} >= 1 AND ${table.pomodoroShortBreakMinutes} <= 30`,
+    ),
+    check(
+      'study_planner_setups_pomodoro_long_break_check',
+      sql`${table.pomodoroLongBreakMinutes} >= 5 AND ${table.pomodoroLongBreakMinutes} <= 60`,
+    ),
+    check(
+      'study_planner_setups_pomodoro_cycles_check',
+      sql`${table.pomodoroCyclesBeforeLongBreak} >= 2 AND ${table.pomodoroCyclesBeforeLongBreak} <= 10`,
     ),
   ],
 );

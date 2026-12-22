@@ -77,6 +77,12 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     setupCompleted: false,
     setupCompletedAt: null,
     savedDailyMinutes: null,
+    studyMethod: "chop_suey",
+    studyTechnique: "pomodoro",
+    pomodoroFocusMinutes: 25,
+    pomodoroShortBreakMinutes: 5,
+    pomodoroLongBreakMinutes: 15,
+    pomodoroCyclesBeforeLongBreak: 4,
     overdueCount: 0,
   };
   let latestAttempt: components["schemas"]["PracticeAttemptDto"] | null = null;
@@ -279,10 +285,14 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await page.getByRole("button", { name: "Create Study Plan" }).click();
   const setupDialog = page.getByRole("dialog", { name: "Create Study Plan" });
   await expect(setupDialog).toBeVisible();
-  await expect(setupDialog.locator("button[aria-pressed]")).toHaveCount(2);
   await expect(
-    setupDialog.getByText(/one eligible question from each lesson/),
+    setupDialog.getByText(/one lesson from a topic.*next parent topic/),
   ).toBeVisible();
+  await expect(
+    setupDialog.getByText(/Focus on one topic only.*finish all lessons/),
+  ).toBeVisible();
+  await setupDialog.getByRole("button", { name: /Adobo/ }).click();
+  await setupDialog.getByRole("button", { name: /Next/ }).click();
   await expect(
     setupDialog.getByText(/25-minute sessions.*5-minute break/),
   ).toBeVisible();
@@ -290,6 +300,10 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     setupDialog.getByText(/steady pace.*whenever you need them/),
   ).toBeVisible();
   await setupDialog.getByRole("button", { name: /Normal mode/ }).click();
+  await setupDialog.getByRole("button", { name: /Next/ }).click();
+  await expect(
+    setupDialog.getByText(/one eligible question from each lesson/),
+  ).toBeVisible();
   for (const code of ["TOP-1", "TOP-2", "TOP-3"]) {
     await page.getByLabel(new RegExp(code)).check();
   }

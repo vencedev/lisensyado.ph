@@ -114,6 +114,12 @@ export class StudySessionDto {
   completedAt!: string;
 }
 
+export const PLANNER_STUDY_METHODS = ['chop_suey', 'adobo'] as const;
+export type PlannerStudyMethod = (typeof PLANNER_STUDY_METHODS)[number];
+
+export const PLANNER_STUDY_TECHNIQUES = ['pomodoro', 'normal'] as const;
+export type PlannerStudyTechnique = (typeof PLANNER_STUDY_TECHNIQUES)[number];
+
 export class StudyPlannerDto {
   @ApiProperty({ format: 'uuid' })
   programId!: string;
@@ -168,6 +174,24 @@ export class StudyPlannerDto {
 
   @ApiProperty({ type: Number, nullable: true })
   savedDailyMinutes!: number | null;
+
+  @ApiProperty({ enum: PLANNER_STUDY_METHODS, default: 'chop_suey' })
+  studyMethod!: PlannerStudyMethod;
+
+  @ApiProperty({ enum: PLANNER_STUDY_TECHNIQUES, default: 'pomodoro' })
+  studyTechnique!: PlannerStudyTechnique;
+
+  @ApiProperty({ default: 25 })
+  pomodoroFocusMinutes!: number;
+
+  @ApiProperty({ default: 5 })
+  pomodoroShortBreakMinutes!: number;
+
+  @ApiProperty({ default: 15 })
+  pomodoroLongBreakMinutes!: number;
+
+  @ApiProperty({ default: 4 })
+  pomodoroCyclesBeforeLongBreak!: number;
 
   @ApiProperty({ default: 0 })
   overdueCount!: number;
@@ -240,9 +264,6 @@ export class UpdateSubjectTargetDto {
   targetMasteryPct!: number;
 }
 
-export const PLANNER_STUDY_METHODS = ['chop_suey', 'adobo'] as const;
-export type PlannerStudyMethod = (typeof PLANNER_STUDY_METHODS)[number];
-
 export class GenerateAdaptivePlanDto {
   @ApiPropertyOptional({ minimum: 30, maximum: 600, default: 90 })
   @IsOptional()
@@ -255,6 +276,39 @@ export class GenerateAdaptivePlanDto {
   @IsOptional()
   @IsIn(PLANNER_STUDY_METHODS)
   studyMethod?: PlannerStudyMethod;
+
+  @ApiPropertyOptional({ enum: PLANNER_STUDY_TECHNIQUES, default: 'pomodoro' })
+  @IsOptional()
+  @IsIn(PLANNER_STUDY_TECHNIQUES)
+  studyTechnique?: PlannerStudyTechnique;
+
+  @ApiPropertyOptional({ minimum: 5, maximum: 90, default: 25 })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(90)
+  pomodoroFocusMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 30, default: 5 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  pomodoroShortBreakMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 5, maximum: 60, default: 15 })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(60)
+  pomodoroLongBreakMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 2, maximum: 10, default: 4 })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(10)
+  pomodoroCyclesBeforeLongBreak?: number;
 }
 
 export class CreateStudyPlanItemDto {

@@ -30,6 +30,8 @@ import type {
   CreateStudyPlanItemDto,
   LogStudySessionDto,
   PlannerActivityType,
+  PlannerStudyMethod,
+  PlannerStudyTechnique,
   StudyPlanItemDto,
   StudyPlannerDto,
   TodayRecommendationItemDto,
@@ -284,11 +286,25 @@ export function buildAdaptiveStudyActivities(input: {
   }>;
   prioritizedSubjectCodes: string[];
   diagnosticTopicCodes: Set<string>;
+  studyMethod?: PlannerStudyMethod;
+  studyTechnique?: PlannerStudyTechnique;
+  pomodoroFocusMinutes?: number;
 }): AdaptiveStudyActivity[] {
   const rootCodeBySubjectId = mapSubjectToRootTopicCode(input.topics);
   const priorityBySubject = new Map(
     input.prioritizedSubjectCodes.map((code, index) => [code, index]),
   );
+  const isPomodoro = input.studyTechnique === 'pomodoro';
+  const focusMinutes = Math.min(
+    90,
+    Math.max(5, Math.round(input.pomodoroFocusMinutes ?? 25)),
+  );
+  const computeLessonMinutes = (estimatedMinutes: number) => {
+    const base = Math.max(10, estimatedMinutes);
+    if (!isPomodoro) return base;
+    const cycles = Math.max(1, Math.round(base / focusMinutes));
+    return cycles * focusMinutes;
+  };
   const activities: AdaptiveStudyActivity[] = [];
 
   for (const lesson of input.lessons) {
@@ -307,7 +323,7 @@ export function buildAdaptiveStudyActivities(input: {
         subjectCode,
         title: `Study Lesson: ${lesson.title}`,
         itemType: 'lesson',
-        targetMinutes: Math.max(10, lesson.estimatedMinutes),
+        targetMinutes: computeLessonMinutes(lesson.estimatedMinutes),
       });
     }
     if (
@@ -371,11 +387,52 @@ export function buildAdaptiveStudyActivities(input: {
     }
   }
 
-  return activities.sort(
+  const sortedByTopic = [...activities].sort(
     (a, b) =>
       (priorityBySubject.get(a.subjectCode) ?? Number.MAX_SAFE_INTEGER) -
       (priorityBySubject.get(b.subjectCode) ?? Number.MAX_SAFE_INTEGER),
   );
+
+  // "Adobo" method: finish all lessons/activities in one topic before moving to the next
+  if (input.studyMethod === 'adobo') {
+    return sortedByTopic;
+  }
+
+  // "Chop suey" method: after one lesson (with its paired activities) from a topic,
+  // move to the next parent topic at the same level and cycle until all are done.
+  const unitsBySubject = new Map<string, AdaptiveStudyActivity[][]>();
+  const subjectOrder: string[] = [];
+
+  for (const act of sortedByTopic) {
+    let units = unitsBySubject.get(act.subjectCode);
+    if (!units) {
+      units = [];
+      unitsBySubject.set(act.subjectCode, units);
+      subjectOrder.push(act.subjectCode);
+    }
+    if (act.itemType === 'lesson' || units.length === 0) {
+      units.push([act]);
+    } else {
+      units[units.length - 1].push(act);
+    }
+  }
+
+  const interleaved: AdaptiveStudyActivity[] = [];
+  let round = 0;
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const code of subjectOrder) {
+      const unit = unitsBySubject.get(code)?.[round];
+      if (unit) {
+        interleaved.push(...unit);
+        remaining = true;
+      }
+    }
+    round += 1;
+  }
+
+  return interleaved;
 }
 
 function mapSubjectToRootTopicCode(
@@ -419,6 +476,9 @@ export class PlannerService implements OnModuleInit {
         userId: studyPlannerSetups.userId,
         programId: studyPlannerSetups.programId,
         dailyMinutes: studyPlannerSetups.dailyMinutes,
+        studyMethod: studyPlannerSetups.studyMethod,
+        studyTechnique: studyPlannerSetups.studyTechnique,
+        pomodoroFocusMinutes: studyPlannerSetups.pomodoroFocusMinutes,
       })
       .from(studyPlannerSetups)
       .where(
@@ -439,6 +499,9 @@ export class PlannerService implements OnModuleInit {
           schedule.userId,
           schedule.programId,
           schedule.dailyMinutes,
+          schedule.studyMethod === 'adobo' ? 'adobo' : 'chop_suey',
+          schedule.studyTechnique === 'normal' ? 'normal' : 'pomodoro',
+          schedule.pomodoroFocusMinutes,
         );
       } catch (error) {
         failures.push(`${schedule.userId}/${schedule.programId}`);
@@ -737,20 +800,53 @@ export class PlannerService implements OnModuleInit {
         ? setupRow.setupCompletedAt.toISOString()
         : null,
       savedDailyMinutes: setupRow?.dailyMinutes ?? null,
+      studyMethod:
+        setupRow?.studyMethod === 'adobo' ? 'adobo' : 'chop_suey',
+      studyTechnique:
+        setupRow?.studyTechnique === 'normal' ? 'normal' : 'pomodoro',
+      pomodoroFocusMinutes: setupRow?.pomodoroFocusMinutes ?? 25,
+      pomodoroShortBreakMinutes: setupRow?.pomodoroShortBreakMinutes ?? 5,
+      pomodoroLongBreakMinutes: setupRow?.pomodoroLongBreakMinutes ?? 15,
+      pomodoroCyclesBeforeLongBreak:
+        setupRow?.pomodoroCyclesBeforeLongBreak ?? 4,
       overdueCount,
     };
   }
 
   /**
-   * Saves the dailyMinutes preference and replaces the user's plan with the
-   * activities generated from their current planner setup and diagnostic.
+   * Saves the dailyMinutes, studyMethod, studyTechnique, and Pomodoro settings
+   * and replaces the user's plan with activities generated from them.
    */
   async completeSetup(
     userId: string,
     programId: string,
     dailyMinutes = 90,
+    studyMethod: PlannerStudyMethod = 'chop_suey',
+    studyTechnique: PlannerStudyTechnique = 'pomodoro',
+    pomodoro?: {
+      focusMinutes?: number;
+      shortBreakMinutes?: number;
+      longBreakMinutes?: number;
+      cyclesBeforeLongBreak?: number;
+    },
   ): Promise<StudyPlannerDto> {
     const safeMinutes = Math.min(600, Math.max(30, Math.round(dailyMinutes)));
+    const safeFocus = Math.min(
+      90,
+      Math.max(5, Math.round(pomodoro?.focusMinutes ?? 25)),
+    );
+    const safeShort = Math.min(
+      30,
+      Math.max(1, Math.round(pomodoro?.shortBreakMinutes ?? 5)),
+    );
+    const safeLong = Math.min(
+      60,
+      Math.max(5, Math.round(pomodoro?.longBreakMinutes ?? 15)),
+    );
+    const safeCycles = Math.min(
+      10,
+      Math.max(2, Math.round(pomodoro?.cyclesBeforeLongBreak ?? 4)),
+    );
     const db = this.requireDb();
     const now = new Date();
     await db
@@ -759,6 +855,12 @@ export class PlannerService implements OnModuleInit {
         userId,
         programId,
         dailyMinutes: safeMinutes,
+        studyMethod,
+        studyTechnique,
+        pomodoroFocusMinutes: safeFocus,
+        pomodoroShortBreakMinutes: safeShort,
+        pomodoroLongBreakMinutes: safeLong,
+        pomodoroCyclesBeforeLongBreak: safeCycles,
         setupCompletedAt: now,
         updatedAt: now,
       })
@@ -766,11 +868,24 @@ export class PlannerService implements OnModuleInit {
         target: [studyPlannerSetups.userId, studyPlannerSetups.programId],
         set: {
           dailyMinutes: safeMinutes,
+          studyMethod,
+          studyTechnique,
+          pomodoroFocusMinutes: safeFocus,
+          pomodoroShortBreakMinutes: safeShort,
+          pomodoroLongBreakMinutes: safeLong,
+          pomodoroCyclesBeforeLongBreak: safeCycles,
           setupCompletedAt: now,
           updatedAt: now,
         },
       });
-    return this.generateAdaptiveSchedule(userId, programId, safeMinutes);
+    return this.generateAdaptiveSchedule(
+      userId,
+      programId,
+      safeMinutes,
+      studyMethod,
+      studyTechnique,
+      safeFocus,
+    );
   }
 
   /**
@@ -927,10 +1042,19 @@ export class PlannerService implements OnModuleInit {
     userId: string,
     programId: string,
     dailyMinutes = 90,
+    studyMethod?: PlannerStudyMethod,
+    studyTechnique?: PlannerStudyTechnique,
+    pomodoroFocusMinutes?: number,
   ): Promise<StudyPlannerDto> {
     const db = this.requireDb();
     const todayStr = toManilaDateStr();
     const current = await this.getStudyPlanner(userId, programId);
+    const effectiveMethod: PlannerStudyMethod =
+      studyMethod ?? current.studyMethod ?? 'chop_suey';
+    const effectiveTechnique: PlannerStudyTechnique =
+      studyTechnique ?? current.studyTechnique ?? 'pomodoro';
+    const effectiveFocusMinutes =
+      pomodoroFocusMinutes ?? current.pomodoroFocusMinutes ?? 25;
     const overview = await this.learningService.getProgramOverview(
       userId,
       programId,
@@ -983,6 +1107,9 @@ export class PlannerService implements OnModuleInit {
         (topic) => topic.subjectCode,
       ),
       diagnosticTopicCodes,
+      studyMethod: effectiveMethod,
+      studyTechnique: effectiveTechnique,
+      pomodoroFocusMinutes: effectiveFocusMinutes,
     });
     const planningDays = Math.max(1, current.daysUntilExam ?? 7);
     const getActivityDayOffset = (index: number) =>

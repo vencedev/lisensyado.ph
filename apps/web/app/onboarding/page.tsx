@@ -82,7 +82,15 @@ export default function OnboardingPage() {
       if (!pid) throw new Error("Program not found");
       const res = await api.POST("/planner/programs/{programId}/setup", {
         params: { path: { programId: pid } },
-        body: { dailyMinutes: Number(dailyMinutes) || 90 },
+        body: {
+          dailyMinutes: Number(dailyMinutes) || 90,
+          studyMethod: "chop_suey",
+          studyTechnique: "pomodoro",
+          pomodoroFocusMinutes: 25,
+          pomodoroShortBreakMinutes: 5,
+          pomodoroLongBreakMinutes: 15,
+          pomodoroCyclesBeforeLongBreak: 4,
+        },
       });
       if (res.error) throw new Error("Failed to save planner setup");
     },

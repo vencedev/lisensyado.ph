@@ -45,8 +45,24 @@ describe('PlannerService', () => {
     if (!handler) throw new Error('Refresh handler was not registered');
     await handler({});
 
-    expect(regenerate).toHaveBeenNthCalledWith(1, 'user-1', 'program-1', 60);
-    expect(regenerate).toHaveBeenNthCalledWith(2, 'user-2', 'program-2', 90);
+    expect(regenerate).toHaveBeenNthCalledWith(
+      1,
+      'user-1',
+      'program-1',
+      60,
+      'chop_suey',
+      'pomodoro',
+      undefined,
+    );
+    expect(regenerate).toHaveBeenNthCalledWith(
+      2,
+      'user-2',
+      'program-2',
+      90,
+      'chop_suey',
+      'pomodoro',
+      undefined,
+    );
   });
 
   it('replaces persisted plan items with the currently generated schedule', async () => {
@@ -354,6 +370,59 @@ describe('Study Planner schedule prioritization', () => {
         itemType: 'flashcards',
       },
     ]);
+  });
+
+  it('cycles one lesson per parent topic for chop_suey and finishes each topic first for adobo', () => {
+    const input = {
+      topics: [
+        { id: 'psad', parentId: null, code: 'PSAD', name: 'PSAD', description: '', sortOrder: 0, children: [] },
+        { id: 'hge', parentId: null, code: 'HGE', name: 'HGE', description: '', sortOrder: 1, children: [] },
+        { id: 'mste', parentId: null, code: 'MSTE', name: 'MSTE', description: '', sortOrder: 2, children: [] },
+      ],
+      lessons: [
+        { id: 'p1', subjectId: 'psad', subjectCode: 'PSAD', title: 'PSAD 1', estimatedMinutes: 30, locked: false, completed: false, practicePerfected: false },
+        { id: 'p2', subjectId: 'psad', subjectCode: 'PSAD', title: 'PSAD 2', estimatedMinutes: 30, locked: false, completed: false, practicePerfected: false },
+        { id: 'h1', subjectId: 'hge', subjectCode: 'HGE', title: 'HGE 1', estimatedMinutes: 30, locked: false, completed: false, practicePerfected: false },
+        { id: 'm1', subjectId: 'mste', subjectCode: 'MSTE', title: 'MSTE 1', estimatedMinutes: 30, locked: false, completed: false, practicePerfected: false },
+        { id: 'm2', subjectId: 'mste', subjectCode: 'MSTE', title: 'MSTE 2', estimatedMinutes: 30, locked: false, completed: false, practicePerfected: false },
+      ],
+      practiceQuestions: [],
+      flashcards: [],
+      prioritizedSubjectCodes: ['PSAD', 'HGE', 'MSTE'],
+      diagnosticTopicCodes: new Set(['PSAD', 'HGE', 'MSTE']),
+    };
+
+    const chopSuey = buildAdaptiveStudyActivities({
+      ...input,
+      studyMethod: 'chop_suey',
+    });
+    expect(chopSuey.map((a) => a.title)).toEqual([
+      'Study Lesson: PSAD 1',
+      'Study Lesson: HGE 1',
+      'Study Lesson: MSTE 1',
+      'Study Lesson: PSAD 2',
+      'Study Lesson: MSTE 2',
+    ]);
+
+    const adobo = buildAdaptiveStudyActivities({
+      ...input,
+      studyMethod: 'adobo',
+    });
+    expect(adobo.map((a) => a.title)).toEqual([
+      'Study Lesson: PSAD 1',
+      'Study Lesson: PSAD 2',
+      'Study Lesson: HGE 1',
+      'Study Lesson: MSTE 1',
+      'Study Lesson: MSTE 2',
+    ]);
+
+    const pomodoro = buildAdaptiveStudyActivities({
+      ...input,
+      studyMethod: 'chop_suey',
+      studyTechnique: 'pomodoro',
+      pomodoroFocusMinutes: 25,
+    });
+    expect(pomodoro.every((a) => a.targetMinutes === 25)).toBe(true);
   });
 });
 

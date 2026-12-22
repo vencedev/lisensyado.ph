@@ -7930,6 +7930,38 @@
             "type": "number",
             "nullable": true
           },
+          "studyMethod": {
+            "type": "string",
+            "enum": [
+              "chop_suey",
+              "adobo"
+            ],
+            "default": "chop_suey"
+          },
+          "studyTechnique": {
+            "type": "string",
+            "enum": [
+              "pomodoro",
+              "normal"
+            ],
+            "default": "pomodoro"
+          },
+          "pomodoroFocusMinutes": {
+            "type": "number",
+            "default": 25
+          },
+          "pomodoroShortBreakMinutes": {
+            "type": "number",
+            "default": 5
+          },
+          "pomodoroLongBreakMinutes": {
+            "type": "number",
+            "default": 15
+          },
+          "pomodoroCyclesBeforeLongBreak": {
+            "type": "number",
+            "default": 4
+          },
           "overdueCount": {
             "type": "number",
             "default": 0
@@ -7954,6 +7986,12 @@
           "setupCompleted",
           "setupCompletedAt",
           "savedDailyMinutes",
+          "studyMethod",
+          "studyTechnique",
+          "pomodoroFocusMinutes",
+          "pomodoroShortBreakMinutes",
+          "pomodoroLongBreakMinutes",
+          "pomodoroCyclesBeforeLongBreak",
           "overdueCount"
         ]
       },
@@ -7988,6 +8026,46 @@
             "minimum": 30,
             "maximum": 600,
             "default": 90
+          },
+          "studyMethod": {
+            "type": "string",
+            "enum": [
+              "chop_suey",
+              "adobo"
+            ],
+            "default": "chop_suey"
+          },
+          "studyTechnique": {
+            "type": "string",
+            "enum": [
+              "pomodoro",
+              "normal"
+            ],
+            "default": "pomodoro"
+          },
+          "pomodoroFocusMinutes": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 90,
+            "default": 25
+          },
+          "pomodoroShortBreakMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 5
+          },
+          "pomodoroLongBreakMinutes": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 60,
+            "default": 15
+          },
+          "pomodoroCyclesBeforeLongBreak": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 10,
+            "default": 4
           }
         }
       },

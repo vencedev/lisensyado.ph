@@ -2843,6 +2843,24 @@ export interface components {
             /** Format: date-time */
             setupCompletedAt: string | null;
             savedDailyMinutes: number | null;
+            /**
+             * @default chop_suey
+             * @enum {string}
+             */
+            studyMethod: "chop_suey" | "adobo";
+            /**
+             * @default pomodoro
+             * @enum {string}
+             */
+            studyTechnique: "pomodoro" | "normal";
+            /** @default 25 */
+            pomodoroFocusMinutes: number;
+            /** @default 5 */
+            pomodoroShortBreakMinutes: number;
+            /** @default 15 */
+            pomodoroLongBreakMinutes: number;
+            /** @default 4 */
+            pomodoroCyclesBeforeLongBreak: number;
             /** @default 0 */
             overdueCount: number;
         };
@@ -2854,6 +2872,24 @@ export interface components {
         GenerateAdaptivePlanDto: {
             /** @default 90 */
             dailyMinutes: number;
+            /**
+             * @default chop_suey
+             * @enum {string}
+             */
+            studyMethod: "chop_suey" | "adobo";
+            /**
+             * @default pomodoro
+             * @enum {string}
+             */
+            studyTechnique: "pomodoro" | "normal";
+            /** @default 25 */
+            pomodoroFocusMinutes: number;
+            /** @default 5 */
+            pomodoroShortBreakMinutes: number;
+            /** @default 15 */
+            pomodoroLongBreakMinutes: number;
+            /** @default 4 */
+            pomodoroCyclesBeforeLongBreak: number;
         };
         TodayRecommendationItemDto: {
             id: string;

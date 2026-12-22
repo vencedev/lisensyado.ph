@@ -9,12 +9,32 @@ import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
-type StudyMethod = "pomodoro" | "normal";
+type StudyMethod = "chop_suey" | "adobo";
+type StudyTechnique = "pomodoro" | "normal";
 type Topic = components["schemas"]["SubjectTreeDto"];
 type StudyPlanner = components["schemas"]["StudyPlannerDto"];
 
 const STUDY_METHODS: Array<{
   id: StudyMethod;
+  name: string;
+  detail: string;
+}> = [
+  {
+    id: "chop_suey",
+    name: "\"Chop suey\" Method",
+    detail:
+      "After finishing one lesson from a topic, move to the next parent topic at the same level before cycling back to the first.",
+  },
+  {
+    id: "adobo",
+    name: "\"Adobo\" Method",
+    detail:
+      "Focus on one topic only. Do not move to the next topic until you finish all lessons of the current topic.",
+  },
+];
+
+const STUDY_TECHNIQUES: Array<{
+  id: StudyTechnique;
   name: string;
   detail: string;
   minutesPerLesson: number;
@@ -78,7 +98,15 @@ export default function StudyPlannerPage() {
     isLoading: programLoading,
     overview,
   } = usePrimaryProgram();
-  const [studyMethod, setStudyMethod] = useState<StudyMethod>("pomodoro");
+  const [studyMethod, setStudyMethod] = useState<StudyMethod>("chop_suey");
+  const [studyTechnique, setStudyTechnique] =
+    useState<StudyTechnique>("pomodoro");
+  const [pomodoroFocusMinutes, setPomodoroFocusMinutes] = useState(25);
+  const [pomodoroShortBreakMinutes, setPomodoroShortBreakMinutes] = useState(5);
+  const [pomodoroLongBreakMinutes, setPomodoroLongBreakMinutes] = useState(15);
+  const [pomodoroCyclesBeforeLongBreak, setPomodoroCyclesBeforeLongBreak] =
+    useState(4);
+  const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1);
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
   const [activeTopicCode, setActiveTopicCode] = useState("all");
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
@@ -210,6 +238,7 @@ export default function StudyPlannerPage() {
   ).length;
   const daysUntilExam = planner?.daysUntilExam ?? null;
   const method = STUDY_METHODS.find((item) => item.id === studyMethod)!;
+  const technique = STUDY_TECHNIQUES.find((item) => item.id === studyTechnique)!;
   const practiceActivityCount =
     selectedLessons.filter(
       (lesson) =>
@@ -245,7 +274,10 @@ export default function StudyPlannerPage() {
       ? Math.ceil(remainingSelectedLessons / Math.max(1, daysUntilExam ?? 7))
       : 0;
   const estimatedTotalMinutes =
-    remainingSelectedLessons * method.minutesPerLesson +
+    remainingSelectedLessons *
+      (studyTechnique === "pomodoro"
+        ? pomodoroFocusMinutes
+        : technique.minutesPerLesson) +
     practiceActivityCount * 20 +
     flashcardActivityCount * 15;
   const dailyMinutes = Math.min(
@@ -303,7 +335,27 @@ export default function StudyPlannerPage() {
       if (!programId) throw new Error("Program not found");
       const res = await api.POST("/planner/programs/{programId}/setup", {
         params: { path: { programId } },
-        body: { dailyMinutes },
+        body: {
+          dailyMinutes,
+          studyMethod,
+          studyTechnique,
+          pomodoroFocusMinutes: Math.min(
+            90,
+            Math.max(5, Math.round(pomodoroFocusMinutes || 25)),
+          ),
+          pomodoroShortBreakMinutes: Math.min(
+            30,
+            Math.max(1, Math.round(pomodoroShortBreakMinutes || 5)),
+          ),
+          pomodoroLongBreakMinutes: Math.min(
+            60,
+            Math.max(5, Math.round(pomodoroLongBreakMinutes || 15)),
+          ),
+          pomodoroCyclesBeforeLongBreak: Math.min(
+            10,
+            Math.max(2, Math.round(pomodoroCyclesBeforeLongBreak || 4)),
+          ),
+        },
       });
       if (!res.data) {
         throw new Error("Unable to generate your adaptive plan.");
@@ -440,6 +492,19 @@ export default function StudyPlannerPage() {
                   Date.parse(subscription.endsAt) > Date.now(),
               );
               if (hasActiveSubscription) {
+                if (planner?.setupCompleted) {
+                  setStudyMethod(planner.studyMethod);
+                  setStudyTechnique(planner.studyTechnique);
+                  setPomodoroFocusMinutes(planner.pomodoroFocusMinutes);
+                  setPomodoroShortBreakMinutes(
+                    planner.pomodoroShortBreakMinutes,
+                  );
+                  setPomodoroLongBreakMinutes(planner.pomodoroLongBreakMinutes);
+                  setPomodoroCyclesBeforeLongBreak(
+                    planner.pomodoroCyclesBeforeLongBreak,
+                  );
+                }
+                setSetupStep(1);
                 setIsCreatePlanOpen(true);
               } else {
                 setIsSubscriptionPromptOpen(true);
@@ -590,6 +655,7 @@ export default function StudyPlannerPage() {
                       type="button"
                       onClick={() => {
                         setIsSubscriptionPromptOpen(false);
+                        setSetupStep(1);
                         setIsCreatePlanOpen(true);
                       }}
                       className="w-full rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-sm font-semibold text-ink-secondary hover:bg-canvas"
@@ -616,7 +682,7 @@ export default function StudyPlannerPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-accent">
-                        Study plan setup
+                        Study plan setup · Step {setupStep} of 3
                       </p>
                       <h2
                         id="create-study-plan-title"
@@ -625,8 +691,11 @@ export default function StudyPlannerPage() {
                         Create Study Plan
                       </h2>
                       <p className="mt-1 text-sm text-ink-secondary">
-                        Choose a study technique and three Topics before
-                        starting your diagnostic.
+                        {setupStep === 1
+                          ? "Step 1: Choose how you want to move across your topics."
+                          : setupStep === 2
+                            ? "Step 2: Choose your session pacing technique."
+                            : "Step 3: Select three Topics before starting your diagnostic."}
                       </p>
                     </div>
                     <button
@@ -639,111 +708,290 @@ export default function StudyPlannerPage() {
                       ✕
                     </button>
                   </div>
-                  <fieldset>
-                    <legend className="mb-2 text-xs font-bold text-ink">
-                      Choose your study method
-                    </legend>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {STUDY_METHODS.map((option) => (
+
+                  {/* Step progress bar */}
+                  <div className="flex items-center gap-2" aria-label="Setup steps">
+                    {([
+                      { step: 1 as const, label: "Method" },
+                      { step: 2 as const, label: "Technique" },
+                      { step: 3 as const, label: "Topics" },
+                    ]).map((item) => {
+                      const isActive = setupStep === item.step;
+                      const isDone = setupStep > item.step;
+                      return (
                         <button
-                          key={option.id}
+                          key={item.step}
                           type="button"
-                          aria-pressed={studyMethod === option.id}
-                          onClick={() => setStudyMethod(option.id)}
-                          className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${
-                            studyMethod === option.id
-                              ? "border-accent bg-accent/10"
-                              : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
+                          onClick={() => setSetupStep(item.step)}
+                          aria-current={isActive ? "step" : undefined}
+                          className={`flex flex-1 items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                            isActive
+                              ? "border-accent bg-accent/10 text-ink"
+                              : isDone
+                                ? "border-accent/40 bg-canvas text-accent"
+                                : "border-[var(--border-subtle)] bg-canvas text-ink-secondary"
                           }`}
                         >
-                          <span className="block text-xs font-bold text-ink">
-                            {option.name}
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                              isActive || isDone
+                                ? "bg-accent text-white"
+                                : "bg-surface-soft text-ink-secondary"
+                            }`}
+                          >
+                            {isDone ? "✓" : item.step}
                           </span>
-                          <span className="mt-2 block text-xs leading-relaxed text-ink-secondary">
-                            {option.detail}
-                          </span>
-                          {studyMethod === option.id && (
-                            <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
-                              Selected
-                            </span>
-                          )}
+                          <span className="truncate">{item.label}</span>
                         </button>
-                      ))}
-                    </div>
-                  </fieldset>
+                      );
+                    })}
+                  </div>
 
-                  <fieldset>
-                    <legend className="mb-2 text-xs font-bold text-ink">
-                      Select 3 Topics for your diagnostic
-                    </legend>
-                    {overview.topics.length < 3 ? (
-                      <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
-                        This Program needs at least three top-level Topics
-                        before The study planner can create the requested
-                        diagnostic.
-                      </p>
-                    ) : (
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        {overview.topics.map((topic) => {
-                          const checked = selectedTopicIds.includes(topic.id);
-                          const count = topicLessonCounts.get(topic.id) ?? 0;
-                          return (
-                            <label
-                              key={topic.id}
-                              className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
-                                checked
-                                  ? "border-accent bg-accent/10"
-                                  : "border-[var(--border-subtle)] bg-canvas"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={
-                                  attempt?.status === "in_progress" ||
-                                  (!checked && selectedTopicIds.length >= 3)
-                                }
-                                onChange={(event) => {
-                                  setSelectedTopicIds((current) =>
-                                    event.target.checked
-                                      ? current.length < 3
-                                        ? [...current, topic.id]
-                                        : current
-                                      : current.filter((id) => id !== topic.id),
-                                  );
-                                }}
-                                className="mt-0.5 h-4 w-4 accent-[#148f83]"
-                              />
-                              <span className="min-w-0">
-                                <span className="block truncate text-xs font-bold text-ink">
-                                  {topic.code} · {topic.name}
-                                </span>
-                                <span className="mt-1 block text-[10px] text-ink-secondary">
-                                  {count} {count === 1 ? "lesson" : "lessons"}
-                                </span>
+                  {setupStep === 1 && (
+                    <fieldset>
+                      <legend className="mb-2 text-xs font-bold text-ink">
+                        Choose your study method
+                      </legend>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {STUDY_METHODS.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={studyMethod === option.id}
+                            onClick={() => setStudyMethod(option.id)}
+                            className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${
+                              studyMethod === option.id
+                                ? "border-accent bg-accent/10"
+                                : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
+                            }`}
+                          >
+                            <span className="block text-xs font-bold text-ink">
+                              {option.name}
+                            </span>
+                            <span className="mt-2 block text-xs leading-relaxed text-ink-secondary">
+                              {option.detail}
+                            </span>
+                            {studyMethod === option.id && (
+                              <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
+                                Selected
                               </span>
-                            </label>
-                          );
-                        })}
+                            )}
+                          </button>
+                        ))}
                       </div>
-                    )}
-                    <p className="mt-2 text-[10px] text-ink-muted">
-                      The diagnostic follows LisensyadoPH&apos;s lesson-based
-                      format: one eligible question from each lesson in your
-                      selected Topics. Each lesson contributes one question.
-                    </p>
-                  </fieldset>
+                    </fieldset>
+                  )}
+
+                  {setupStep === 2 && (
+                    <fieldset className="space-y-4">
+                      <legend className="mb-2 text-xs font-bold text-ink">
+                        Choose your study technique
+                      </legend>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {STUDY_TECHNIQUES.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={studyTechnique === option.id}
+                            onClick={() => setStudyTechnique(option.id)}
+                            className={`min-h-28 rounded-xl border p-4 text-left transition-colors ${
+                              studyTechnique === option.id
+                                ? "border-accent bg-accent/10"
+                                : "border-[var(--border-subtle)] bg-canvas hover:border-accent/60"
+                            }`}
+                          >
+                            <span className="block text-xs font-bold text-ink">
+                              {option.name}
+                            </span>
+                            <span className="mt-2 block text-xs leading-relaxed text-ink-secondary">
+                              {option.detail}
+                            </span>
+                            {studyTechnique === option.id && (
+                              <span className="mt-1 block text-[9px] font-extrabold uppercase tracking-wide text-accent">
+                                Selected
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+
+                      {studyTechnique === "pomodoro" && (
+                        <div className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2.5">
+                          <p className="text-xs font-bold text-ink">
+                            Customize Pomodoro timer
+                          </p>
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                            <label className="grid gap-1 font-semibold text-ink-secondary">
+                              Focus (min)
+                              <input
+                                type="number"
+                                min={5}
+                                max={90}
+                                value={pomodoroFocusMinutes}
+                                onChange={(e) =>
+                                  setPomodoroFocusMinutes(
+                                    Number(e.target.value),
+                                  )
+                                }
+                                className="rounded-lg border border-[var(--border-subtle)] bg-surface px-2.5 py-1.5 text-xs text-ink"
+                              />
+                            </label>
+                            <label className="grid gap-1 font-semibold text-ink-secondary">
+                              Short break
+                              <input
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={pomodoroShortBreakMinutes}
+                                onChange={(e) =>
+                                  setPomodoroShortBreakMinutes(
+                                    Number(e.target.value),
+                                  )
+                                }
+                                className="rounded-lg border border-[var(--border-subtle)] bg-surface px-2.5 py-1.5 text-xs text-ink"
+                              />
+                            </label>
+                            <label className="grid gap-1 font-semibold text-ink-secondary">
+                              Long break
+                              <input
+                                type="number"
+                                min={5}
+                                max={60}
+                                value={pomodoroLongBreakMinutes}
+                                onChange={(e) =>
+                                  setPomodoroLongBreakMinutes(
+                                    Number(e.target.value),
+                                  )
+                                }
+                                className="rounded-lg border border-[var(--border-subtle)] bg-surface px-2.5 py-1.5 text-xs text-ink"
+                              />
+                            </label>
+                            <label className="grid gap-1 font-semibold text-ink-secondary">
+                              Cycles / long
+                              <input
+                                type="number"
+                                min={2}
+                                max={10}
+                                value={pomodoroCyclesBeforeLongBreak}
+                                onChange={(e) =>
+                                  setPomodoroCyclesBeforeLongBreak(
+                                    Number(e.target.value),
+                                  )
+                                }
+                                className="rounded-lg border border-[var(--border-subtle)] bg-surface px-2.5 py-1.5 text-xs text-ink"
+                              />
+                            </label>
+                          </div>
+                          <p className="text-[10px] text-ink-muted">
+                            A floating heartbeat Pomodoro timer appears across your study pages when Pomodoro is active.
+                          </p>
+                        </div>
+                      )}
+                    </fieldset>
+                  )}
+
+                  {setupStep === 3 && (
+                    <fieldset>
+                      <legend className="mb-2 text-xs font-bold text-ink">
+                        Select 3 Topics for your diagnostic
+                      </legend>
+                      {overview.topics.length < 3 ? (
+                        <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                          This Program needs at least three top-level Topics
+                          before The study planner can create the requested
+                          diagnostic.
+                        </p>
+                      ) : (
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          {overview.topics.map((topic) => {
+                            const checked = selectedTopicIds.includes(topic.id);
+                            const count = topicLessonCounts.get(topic.id) ?? 0;
+                            return (
+                              <label
+                                key={topic.id}
+                                className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
+                                  checked
+                                    ? "border-accent bg-accent/10"
+                                    : "border-[var(--border-subtle)] bg-canvas"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={
+                                    attempt?.status === "in_progress" ||
+                                    (!checked && selectedTopicIds.length >= 3)
+                                  }
+                                  onChange={(event) => {
+                                    setSelectedTopicIds((current) =>
+                                      event.target.checked
+                                        ? current.length < 3
+                                          ? [...current, topic.id]
+                                          : current
+                                        : current.filter((id) => id !== topic.id),
+                                    );
+                                  }}
+                                  className="mt-0.5 h-4 w-4 accent-[#148f83]"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block truncate text-xs font-bold text-ink">
+                                    {topic.code} · {topic.name}
+                                  </span>
+                                  <span className="mt-1 block text-[10px] text-ink-secondary">
+                                    {count} {count === 1 ? "lesson" : "lessons"}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <p className="mt-2 text-[10px] text-ink-muted">
+                        The diagnostic follows LisensyadoPH&apos;s lesson-based
+                        format: one eligible question from each lesson in your
+                        selected Topics. Each lesson contributes one question.
+                      </p>
+                    </fieldset>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-                    <p className="text-xs text-ink-secondary">
-                      {scheduleActivityCount} study activities ·{" "}
-                      {selectedTopics.reduce(
-                        (sum, topic) =>
-                          sum + (topicLessonCounts.get(topic.id) ?? 0),
-                        0,
-                      )}{" "}
-                      lessons · estimated {dailyMinutes} min/day
-                    </p>
+                    <div className="flex items-center gap-3">
+                      {setupStep > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSetupStep((s) => (s === 3 ? 2 : 1))
+                          }
+                          className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas"
+                        >
+                          ← Back
+                        </button>
+                      ) : (
+                        <p className="text-xs text-ink-secondary">
+                          {method.name} · {technique.name}
+                        </p>
+                      )}
+                      {setupStep === 3 && (
+                        <p className="text-xs text-ink-secondary">
+                          {scheduleActivityCount} activities ·{" "}
+                          {selectedTopics.reduce(
+                            (sum, topic) =>
+                              sum + (topicLessonCounts.get(topic.id) ?? 0),
+                            0,
+                          )}{" "}
+                          lessons · ~{dailyMinutes} min/day
+                        </p>
+                      )}
+                    </div>
+                    {setupStep < 3 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSetupStep((s) => (s === 1 ? 2 : 3))}
+                        className="rounded-xl bg-accent px-5 py-2.5 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
+                      >
+                        Next →
+                      </button>
+                    ) : (
                     <button
                       type="button"
                       disabled={
@@ -762,6 +1010,7 @@ export default function StudyPlannerPage() {
                             ? "Run Diagnostic Again →"
                             : "Run Diagnostic →"}
                     </button>
+                    )}
                   </div>
                   {startDiagnostic.isError && (
                     <p
@@ -1166,7 +1415,13 @@ export default function StudyPlannerPage() {
                         ● Adaptive: On
                       </span>
                       <span className="rounded-full bg-surface-soft px-2.5 py-1 font-semibold text-ink-secondary">
-                        {method.name}
+                        {planner.studyMethod === "adobo"
+                          ? "\"Adobo\" Method"
+                          : "\"Chop suey\" Method"}{" "}
+                        ·{" "}
+                        {planner.studyTechnique === "normal"
+                          ? "Normal mode"
+                          : `Pomodoro (${planner.pomodoroFocusMinutes}/${planner.pomodoroShortBreakMinutes}/${planner.pomodoroLongBreakMinutes}m)`}
                       </span>
                     </div>
                     <span className="text-[10px] font-semibold text-ink-secondary">
@@ -1218,7 +1473,10 @@ export default function StudyPlannerPage() {
                               {item.title.replace(/^Study Lesson: /, "")}
                             </p>
                             <p className="mt-1 text-[10px] text-ink-secondary">
-                              {item.targetMinutes} min · {method.name}
+                              {item.targetMinutes} min ·{" "}
+                              {planner.studyTechnique === "normal"
+                                ? "Normal mode"
+                                : "Pomodoro"}
                             </p>
                           </article>
                         );
