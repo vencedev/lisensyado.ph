@@ -252,6 +252,9 @@ export class LearningService {
           difficulty: q.difficulty,
           tags: q.tags,
           choices: q.choices,
+          groupId: q.groupKey,
+          groupOrder: q.groupOrder,
+          group: q.group,
         })),
       flashcards: cards
         .filter(

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -12,15 +12,27 @@ import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
 type PracticeQuestion = components["schemas"]["PracticeQuestionDto"];
+type PracticeAttempt = components["schemas"]["PracticeAttemptDto"];
+type PracticeAttemptSummary =
+  components["schemas"]["PracticeAttemptSummaryDto"];
 type SubjectTreeNode = components["schemas"]["SubjectTreeDto"];
 
+const MAX_RANDOM_PRACTICE_QUESTIONS = 50;
+
 type PracticeSession = {
+  attemptId: string;
   title: string;
   questions: PracticeQuestion[];
   timed: boolean;
   durationSeconds: number;
+  expiresAt: string | null;
   pastBoardOnly: boolean;
+  readOnly: boolean;
 };
+type PracticeSessionStart = Omit<
+  PracticeSession,
+  "attemptId" | "expiresAt" | "readOnly"
+>;
 
 type PracticeResult = {
   correct: boolean;
@@ -29,8 +41,158 @@ type PracticeResult = {
   detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
 };
 
+function PracticeHistoryEntry({
+  attempt,
+  disabled,
+  onReview,
+}: {
+  attempt: PracticeAttemptSummary;
+  disabled: boolean;
+  onReview: (attemptId: string) => void;
+}) {
+  return (
+    <article
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-canvas p-3"
+    >
+      <div>
+        <p className="text-sm font-semibold text-ink">{attempt.sourceTitle}</p>
+        <p className="text-xs text-ink-secondary">
+          {new Date(attempt.startedAt).toLocaleString()} ·{" "}
+          {attempt.questionCount} questions ·{" "}
+          {attempt.status === "in_progress"
+            ? "In progress"
+            : `${attempt.correctCount ?? 0}/${attempt.questionCount} correct`}
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onReview(attempt.id)}
+        className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent disabled:opacity-50 cursor-pointer"
+      >
+        {attempt.status === "in_progress" ? "Resume" : "Review"}
+      </button>
+    </article>
+  );
+}
+
 function isPastBoardQuestion(q: PracticeQuestion): boolean {
   return (q.tags ?? []).some((tag) => /past board/i.test(tag));
+}
+
+type PracticeQuestionGroup = {
+  id: string;
+  label: string;
+  answerSource?: string;
+  stem: string;
+  diagram?: { svg: string; alt: string; caption?: string };
+  image?: { url: string; alt: string; caption?: string };
+  table?: { headers: unknown[]; rows: unknown[][] };
+};
+
+function groupKeyForQuestion(q: PracticeQuestion): string | null {
+  if (!q.groupId) return null;
+  return `${q.sourceLessonId ?? "unlinked"}::${q.groupId}`;
+}
+
+/**
+ * Selects up to maxCount questions while keeping every grouped problem atomic
+ * (never splitting sub-questions from the same group) and preserving sub-question order.
+ */
+function pickRandomWithGroups(
+  items: PracticeQuestion[],
+  maxCount: number,
+): PracticeQuestion[] {
+  const units: PracticeQuestion[][] = [];
+  const byGroup = new Map<string, PracticeQuestion[]>();
+
+  for (const item of items) {
+    const key = groupKeyForQuestion(item);
+    if (!key) {
+      units.push([item]);
+      continue;
+    }
+    const existing = byGroup.get(key);
+    if (existing) {
+      existing.push(item);
+    } else {
+      const list = [item];
+      byGroup.set(key, list);
+      units.push(list);
+    }
+  }
+
+  for (const list of byGroup.values()) {
+    list.sort(
+      (a, b) =>
+        (a.groupOrder ?? Number.MAX_SAFE_INTEGER) -
+        (b.groupOrder ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+
+  // Shuffle units using Fisher-Yates
+  for (let i = units.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [units[i], units[j]] = [units[j], units[i]];
+  }
+
+  const picked: PracticeQuestion[] = [];
+  for (const unit of units) {
+    if (picked.length + unit.length <= maxCount) {
+      picked.push(...unit);
+    } else if (picked.length === 0) {
+      picked.push(...unit.slice(0, maxCount));
+      break;
+    }
+  }
+  return picked;
+}
+
+function buildDisplayEntries(items: PracticeQuestion[]): Array<
+  | {
+      kind: "group";
+      key: string;
+      group: PracticeQuestionGroup;
+      entries: Array<{ question: PracticeQuestion; index: number }>;
+    }
+  | { kind: "standalone"; question: PracticeQuestion; index: number }
+> {
+  const out: Array<
+    | {
+        kind: "group";
+        key: string;
+        group: PracticeQuestionGroup;
+        entries: Array<{ question: PracticeQuestion; index: number }>;
+      }
+    | { kind: "standalone"; question: PracticeQuestion; index: number }
+  > = [];
+  const groupPos = new Map<string, number>();
+
+  items.forEach((question, index) => {
+    const key = groupKeyForQuestion(question);
+    const group = question.group as PracticeQuestionGroup | null | undefined;
+    if (!key || !group) {
+      out.push({ kind: "standalone", question, index });
+      return;
+    }
+    const existingIdx = groupPos.get(key);
+    if (existingIdx !== undefined) {
+      const target = out[existingIdx];
+      if (target && target.kind === "group") {
+        target.entries.push({ question, index });
+      }
+      return;
+    }
+    groupPos.set(key, out.length);
+    out.push({
+      kind: "group",
+      key,
+      group,
+      entries: [{ question, index }],
+    });
+  });
+
+  return out;
 }
 
 function shuffleQuestions(items: PracticeQuestion[]): PracticeQuestion[] {
@@ -70,8 +232,69 @@ function parseTimerDuration(value: string): number | null {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
+function practiceSessionFromAttempt(attempt: PracticeAttempt): PracticeSession {
+  return {
+    attemptId: attempt.id,
+    title: attempt.sourceTitle,
+    questions: attempt.questions.map((question) => ({
+      id: question.questionId,
+      subjectId: "",
+      subjectCode: question.subjectCode,
+      sourceLessonId: null,
+      lessonTitle: null,
+      type: question.type,
+      prompt: question.prompt,
+      diagramSvg: question.diagramSvg,
+      difficulty: "medium",
+      tags: [],
+      choices: question.choices,
+      groupId: question.groupId ?? null,
+      groupOrder: question.groupOrder ?? null,
+      group: question.group ?? null,
+    })),
+    timed: attempt.timed,
+    durationSeconds: attempt.durationSeconds ?? 0,
+    expiresAt: attempt.expiresAt,
+    pastBoardOnly: false,
+    readOnly: attempt.status !== "in_progress",
+  };
+}
+
+function practiceResultsFromAttempt(
+  attempt: PracticeAttempt,
+): Record<string, PracticeResult> {
+  const results: Record<string, PracticeResult> = {};
+  for (const question of attempt.questions) {
+    if (
+      question.isCorrect == null ||
+      question.correctAnswer == null
+    ) {
+      continue;
+    }
+    results[question.questionId] = {
+      correct: question.isCorrect,
+      correctAnswer: question.correctAnswer,
+      explanation: question.explanation ?? "",
+      detailedSolution: question.detailedSolution,
+    };
+  }
+  return results;
+}
+
+function practiceAnswersFromAttempt(
+  attempt: PracticeAttempt,
+): Record<string, string> {
+  return Object.fromEntries(
+    attempt.questions.map((question) => [
+      question.questionId,
+      question.selectedAnswer ?? "",
+    ]),
+  );
+}
+
 function PracticeCenter() {
-  const { overview, isLoading, isError } = usePrimaryProgram();
+  const { overview, isLoading, isError, programId } = usePrimaryProgram();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const requestedLessonId = searchParams.get("lessonId");
 
@@ -88,6 +311,8 @@ function PracticeCenter() {
   const [generatorTopicDialogStack, setGeneratorTopicDialogStack] = useState<
     SubjectTreeNode[]
   >([]);
+  const [showRandomPracticeModeDialog, setShowRandomPracticeModeDialog] =
+    useState(false);
   const generatorTopicDialog =
     generatorTopicDialogStack[generatorTopicDialogStack.length - 1] ?? null;
 
@@ -99,6 +324,77 @@ function PracticeCenter() {
   const [isScoringTimed, setIsScoringTimed] = useState(false);
   const [showUnansweredConfirmation, setShowUnansweredConfirmation] =
     useState(false);
+  const [showPracticeHistoryDialog, setShowPracticeHistoryDialog] =
+    useState(false);
+  const practiceHistoryQuery = useQuery({
+    queryKey: ["learning", "practice", "attempts", programId],
+    enabled: Boolean(programId),
+    queryFn: async () => {
+      const res = await api.GET("/learning/practice/attempts", {
+        params: { query: { programId } },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to load practice history.");
+      }
+      return res.data;
+    },
+  });
+  const timedPracticeHistory = practiceHistoryQuery.data?.filter(
+    (attempt) => attempt.timed,
+  );
+  const latestPracticeAttempt = timedPracticeHistory?.[0];
+  const previousPracticeAttempts = timedPracticeHistory?.slice(1) ?? [];
+  const activeTimedAttempt = practiceHistoryQuery.data?.find(
+    (attempt) => attempt.timed && attempt.status === "in_progress",
+  );
+  const activeAttemptQuery = useQuery({
+    queryKey: ["learning", "practice", "attempt", activeTimedAttempt?.id],
+    enabled: Boolean(activeTimedAttempt),
+    queryFn: async () => {
+      if (!activeTimedAttempt) throw new Error("Practice attempt not found.");
+      const res = await api.GET(
+        "/learning/practice/attempts/{attemptId}",
+        { params: { path: { attemptId: activeTimedAttempt.id } } },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to restore timed practice.");
+      }
+      return res.data;
+    },
+  });
+  const restoredSession = useMemo(
+    () =>
+      activeTimedAttempt && activeAttemptQuery.data
+        ? practiceSessionFromAttempt(activeAttemptQuery.data)
+        : null,
+    [activeAttemptQuery.data, activeTimedAttempt],
+  );
+  const restoredAnswers = useMemo(
+    () =>
+      activeTimedAttempt && activeAttemptQuery.data
+        ? practiceAnswersFromAttempt(activeAttemptQuery.data)
+        : null,
+    [activeAttemptQuery.data, activeTimedAttempt],
+  );
+  const restoredResults = useMemo(
+    () =>
+      activeTimedAttempt && activeAttemptQuery.data
+        ? practiceResultsFromAttempt(activeAttemptQuery.data)
+        : null,
+    [activeAttemptQuery.data, activeTimedAttempt],
+  );
+  const currentSession = session ?? restoredSession;
+  const currentAnswers = session ? answers : restoredAnswers ?? answers;
+  const currentResults = session ? results : restoredResults ?? results;
+  const currentTimedSubmitted = session
+    ? timedSubmitted
+    : activeTimedAttempt && activeAttemptQuery.data
+      ? activeAttemptQuery.data.status !== "in_progress"
+      : timedSubmitted;
+  const currentSecondsRemaining = secondsRemaining;
+  const isRestoringPractice =
+    practiceHistoryQuery.isLoading ||
+    Boolean(activeTimedAttempt && activeAttemptQuery.isLoading);
 
   const allQuestions = useMemo(
     () => overview?.practiceQuestions ?? [],
@@ -351,28 +647,31 @@ function PracticeCenter() {
   }
 
   const generatorPool = useMemo(() => {
-    if (effectiveSelectedLessonIds.length === 0) return filteredPool;
+    if (effectiveSelectedLessonIds.length === 0) return [];
     const selectedSet = new Set(effectiveSelectedLessonIds);
     return filteredPool.filter((q) =>
       selectedSet.has(q.sourceLessonId ?? "unlinked"),
     );
   }, [effectiveSelectedLessonIds, filteredPool]);
   const selectedQuestionCount = useMemo(() => {
-    if (effectiveSelectedLessonIds.length === 0) return generatorPool.length;
+    if (effectiveSelectedLessonIds.length === 0) return 0;
     const countsByLesson = new Map<string, number>();
     for (const question of generatorPool) {
       const lessonId = question.sourceLessonId ?? "unlinked";
       countsByLesson.set(lessonId, (countsByLesson.get(lessonId) ?? 0) + 1);
     }
-    return Array.from(countsByLesson.entries()).reduce(
-      (total, [lessonId, count]) => {
-        const rawLimit = lessonQuestionLimits[lessonId]?.trim();
-        const limit = rawLimit
-          ? Math.min(count, Math.max(1, Number(rawLimit) || count))
-          : count;
-        return total + limit;
-      },
-      0,
+    return Math.min(
+      MAX_RANDOM_PRACTICE_QUESTIONS,
+      Array.from(countsByLesson.entries()).reduce(
+        (total, [lessonId, count]) => {
+          const rawLimit = lessonQuestionLimits[lessonId]?.trim();
+          const limit = rawLimit
+            ? Math.min(count, Math.max(1, Number(rawLimit) || count))
+            : count;
+          return total + limit;
+        },
+        0,
+      ),
     );
   }, [
     effectiveSelectedLessonIds.length,
@@ -388,6 +687,122 @@ function PracticeCenter() {
     : presetDurationMinutes * 60;
   const invalidDurationTime =
     timedMode && selectedDurationSeconds === null;
+
+  function applyPracticeAttempt(attempt: PracticeAttempt) {
+    const nextSession = practiceSessionFromAttempt(attempt);
+    setSession(nextSession);
+    setAnswers(practiceAnswersFromAttempt(attempt));
+    setResults(practiceResultsFromAttempt(attempt));
+    setTimedSubmitted(attempt.status !== "in_progress");
+    setSecondsRemaining(
+      attempt.expiresAt
+        ? Math.max(
+            0,
+            Math.ceil((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000),
+          )
+        : 0,
+    );
+    setShowUnansweredConfirmation(false);
+  }
+
+  const createPracticeAttempt = useMutation({
+    mutationFn: async (next: PracticeSessionStart) => {
+      if (!programId) throw new Error("Program not found.");
+      const res = await api.POST("/learning/practice/attempts", {
+        body: {
+          sourceType: "random",
+          sourceId: programId,
+          questionCount: next.questions.length,
+          questionIds: next.questions.map((question) => question.id),
+          sourceTitle: next.title,
+          timed: next.timed,
+          durationSeconds: next.timed ? next.durationSeconds : undefined,
+        },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to start practice.");
+      }
+      return res.data;
+    },
+    onSuccess: (attempt) => {
+      applyPracticeAttempt(attempt);
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "practice", "attempts", programId],
+      });
+    },
+  });
+
+  const savePracticeAnswer = useMutation({
+    scope: { id: "practice-attempt-answer" },
+    mutationFn: async ({
+      attemptId,
+      questionId,
+      answer,
+    }: {
+      attemptId: string;
+      questionId: string;
+      answer: string;
+    }) => {
+      const res = await api.PUT(
+        "/learning/practice/attempts/{attemptId}/answers",
+        {
+          params: { path: { attemptId } },
+          body: { questionId, answer },
+        },
+      );
+      if (res.error) throw new Error("Unable to save practice answer.");
+    },
+  });
+
+  const submitPracticeAttempt = useMutation({
+    mutationFn: async ({
+      attemptId,
+      answers: submittedAnswers,
+    }: {
+      attemptId: string;
+      answers: Array<{ questionId: string; answer: string }>;
+      leaveAfterSubmit?: boolean;
+    }) => {
+      const res = await api.POST(
+        "/learning/practice/attempts/{attemptId}/submit",
+        {
+          params: { path: { attemptId } },
+          body: { answers: submittedAnswers },
+        },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to submit practice.");
+      }
+      return res.data;
+    },
+    onSuccess: (attempt, variables) => {
+      applyPracticeAttempt(attempt);
+      if (variables.leaveAfterSubmit) setSession(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "practice", "attempts", programId],
+      });
+    },
+    onSettled: () => setIsScoringTimed(false),
+  });
+
+  const loadPracticeAttempt = useMutation({
+    mutationFn: async (attemptId: string) => {
+      const res = await api.GET(
+        "/learning/practice/attempts/{attemptId}",
+        { params: { path: { attemptId } } },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to load practice history.");
+      }
+      return res.data;
+    },
+    onSuccess: applyPracticeAttempt,
+  });
+
+  function reviewPracticeAttempt(attemptId: string) {
+    setShowPracticeHistoryDialog(false);
+    loadPracticeAttempt.mutate(attemptId);
+  }
 
   const checkPractice = useMutation({
     mutationFn: async ({
@@ -408,58 +823,107 @@ function PracticeCenter() {
     },
   });
 
-  const finishTimedSession = useCallback(async () => {
-    if (!session || timedSubmitted || isScoringTimed) return;
-    setIsScoringTimed(true);
-    try {
-      const entries = await Promise.all(
-        session.questions.map(async (q) => {
-          const answer = answers[q.id]?.trim();
-          if (!answer) return [q.id, null] as const;
-          const res = await api.POST("/learning/practice/check", {
-            body: { questionId: q.id, answer },
-          });
-          if (res.error || !res.data) return [q.id, null] as const;
-          return [q.id, res.data] as const;
-        }),
-      );
-      const nextResults: Record<string, PracticeResult> = {};
-      for (const [qId, result] of entries) {
-        if (result) nextResults[qId] = result;
-      }
-      setResults(nextResults);
-      setTimedSubmitted(true);
-    } finally {
-      setIsScoringTimed(false);
+  const finishTimedSession = useCallback(() => {
+    if (
+      !currentSession?.timed ||
+      currentSession.readOnly ||
+      currentTimedSubmitted ||
+      isScoringTimed
+    ) {
+      return;
     }
-  }, [answers, isScoringTimed, session, timedSubmitted]);
+    setIsScoringTimed(true);
+    submitPracticeAttempt.mutate({
+      attemptId: currentSession.attemptId,
+      answers: currentSession.questions.map((question) => ({
+        questionId: question.id,
+        answer: currentAnswers[question.id] ?? "",
+      })),
+    });
+  }, [
+    currentAnswers,
+    currentSession,
+    currentTimedSubmitted,
+    isScoringTimed,
+    submitPracticeAttempt,
+  ]);
 
   useEffect(() => {
-    if (!session?.timed || timedSubmitted) return;
-    const id = window.setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          void finishTimedSession();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [finishTimedSession, session?.timed, timedSubmitted]);
+    if (
+      !currentSession?.timed ||
+      currentSession.readOnly ||
+      currentTimedSubmitted ||
+      !currentSession.expiresAt
+    ) {
+      return;
+    }
 
-  function startSession(next: PracticeSession) {
-    setSession(next);
-    setAnswers({});
-    setResults({});
-    setTimedSubmitted(false);
-    setShowUnansweredConfirmation(false);
-    setSecondsRemaining(next.timed ? next.durationSeconds : 0);
+    const updateRemaining = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil(
+          (new Date(currentSession.expiresAt!).getTime() - Date.now()) / 1000,
+        ),
+      );
+      setSecondsRemaining(remaining);
+      if (remaining === 0) {
+        window.clearInterval(id);
+        finishTimedSession();
+      }
+    };
+    const id = window.setInterval(updateRemaining, 1000);
+    updateRemaining();
+    return () => window.clearInterval(id);
+  }, [currentSession, currentTimedSubmitted, finishTimedSession]);
+
+  function startSession(next: PracticeSessionStart) {
+    createPracticeAttempt.mutate(next);
   }
 
-  function startRandomPractice() {
-    if (selectedQuestionCount === 0 || invalidDurationTime) return;
+  function openRandomPracticeModeDialog() {
+    setTimedMode(false);
+    setShowRandomPracticeModeDialog(true);
+  }
+
+  function updateAnswer(questionId: string, answer: string) {
+    if (!session && restoredSession) setSession(restoredSession);
+    setAnswers((prev) => ({
+      ...currentAnswers,
+      ...prev,
+      [questionId]: answer,
+    }));
+    if (currentSession && !currentSession.readOnly) {
+      savePracticeAnswer.mutate({
+        attemptId: currentSession.attemptId,
+        questionId,
+        answer,
+      });
+    }
+  }
+
+  function leavePracticeSession() {
+    if (!currentSession) return;
+    if (currentSession.readOnly) {
+      setSession(null);
+      return;
+    }
+    submitPracticeAttempt.mutate({
+      attemptId: currentSession.attemptId,
+      answers: currentSession.questions.map((question) => ({
+        questionId: question.id,
+        answer: currentAnswers[question.id] ?? "",
+      })),
+      leaveAfterSubmit: true,
+    });
+  }
+
+  function startRandomPractice(timed: boolean) {
+    if (
+      selectedQuestionCount === 0 ||
+      (timed && selectedDurationSeconds === null)
+    ) {
+      return;
+    }
 
     // Respect per-lesson custom question limits when specific lessons are checked
     let candidatePool: PracticeQuestion[];
@@ -487,36 +951,38 @@ function PracticeCenter() {
       candidatePool = generatorPool;
     }
 
-    const picked = shuffleQuestions(candidatePool);
+    const picked = pickRandomWithGroups(candidatePool, selectedQuestionCount);
     startSession({
       title: `Random Practice (${picked.length} question${picked.length === 1 ? "" : "s"})`,
       questions: picked,
-      timed: timedMode,
-      durationSeconds: selectedDurationSeconds ?? presetDurationMinutes * 60,
+      timed,
+      durationSeconds: timed
+        ? selectedDurationSeconds ?? presetDurationMinutes * 60
+        : 0,
       pastBoardOnly,
     });
   }
 
   const timedScore = useMemo(() => {
-    if (!session || !timedSubmitted) return null;
-    const correctCount = session.questions.filter(
-      (q) => results[q.id]?.correct,
+    if (!currentSession?.timed || !currentTimedSubmitted) return null;
+    const correctCount = currentSession.questions.filter(
+      (q) => currentResults[q.id]?.correct,
     ).length;
-    const total = session.questions.length;
+    const total = currentSession.questions.length;
     return {
       correct: correctCount,
       total,
       pct: total > 0 ? Math.round((correctCount / total) * 100) : 0,
     };
-  }, [results, session, timedSubmitted]);
+  }, [currentResults, currentSession, currentTimedSubmitted]);
   const unansweredQuestions = useMemo(
     () =>
-      session?.questions.flatMap((question, index) =>
-        answers[question.id]?.trim()
+      currentSession?.questions.flatMap((question, index) =>
+        currentAnswers[question.id]?.trim()
           ? []
           : [{ question, number: index + 1 }],
       ) ?? [],
-    [answers, session],
+    [currentAnswers, currentSession],
   );
 
   function requestTimedFinish() {
@@ -528,15 +994,29 @@ function PracticeCenter() {
   }
 
   useEffect(() => {
-    if (!showUnansweredConfirmation) return;
+    if (
+      !showUnansweredConfirmation &&
+      !showPracticeHistoryDialog &&
+      !showRandomPracticeModeDialog
+    ) {
+      return;
+    }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setShowUnansweredConfirmation(false);
+      if (event.key === "Escape") {
+        setShowUnansweredConfirmation(false);
+        setShowPracticeHistoryDialog(false);
+        setShowRandomPracticeModeDialog(false);
+      }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showUnansweredConfirmation]);
+  }, [
+    showPracticeHistoryDialog,
+    showRandomPracticeModeDialog,
+    showUnansweredConfirmation,
+  ]);
 
   return (
     <WorkspaceShell title="Practice Center">
@@ -544,6 +1024,16 @@ function PracticeCenter() {
         {isLoading && (
           <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm">
             <p className="text-sm text-ink-secondary">Loading practice...</p>
+          </div>
+        )}
+        {isRestoringPractice && !currentSession && (
+          <div
+            role="status"
+            className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-sm"
+          >
+            <p className="text-sm text-ink-secondary">
+              Restoring your active timed practice...
+            </p>
           </div>
         )}
         {isError && (
@@ -557,8 +1047,31 @@ function PracticeCenter() {
             </p>
           </div>
         )}
+        {(practiceHistoryQuery.isError || activeAttemptQuery.isError) && (
+          <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+            Unable to load your practice history or restore your active timed
+            practice. Refresh to try again.
+          </p>
+        )}
+        {(createPracticeAttempt.isError ||
+          savePracticeAnswer.isError ||
+          submitPracticeAttempt.isError ||
+          loadPracticeAttempt.isError) && (
+          <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+            {savePracticeAnswer.isError
+              ? "Your latest answer could not be saved. It will be retried when you change it or finish practice."
+              : submitPracticeAttempt.isError
+                ? "Practice could not be submitted. Your saved answers are safe—please retry."
+                : createPracticeAttempt.isError
+                  ? "Unable to start practice. Please retry."
+                  : "Unable to open this practice history. Please retry."}
+          </p>
+        )}
 
-        {overview && !session && (
+        {overview &&
+          !currentSession &&
+          !activeTimedAttempt &&
+          !isRestoringPractice && (
           <>
             {requestedLessonId && (
               <div
@@ -593,12 +1106,12 @@ function PracticeCenter() {
                 <div
                   role="group"
                   aria-label="Filter question source"
-                  className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold"
+                  className="flex w-full flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold sm:inline-flex sm:w-auto sm:flex-row"
                 >
                   <button
                     type="button"
                     onClick={() => setPastBoardOnly(false)}
-                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                    className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
                       !pastBoardOnly
                         ? "bg-accent text-white"
                         : "text-ink-secondary hover:text-ink"
@@ -609,7 +1122,7 @@ function PracticeCenter() {
                   <button
                     type="button"
                     onClick={() => setPastBoardOnly(true)}
-                    className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                    className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
                       pastBoardOnly
                         ? "bg-accent text-white"
                         : "text-ink-secondary hover:text-ink"
@@ -623,6 +1136,94 @@ function PracticeCenter() {
             </section>
 
             <section
+              aria-label="Practice history"
+              className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-ink">
+                    Practice History
+                  </h3>
+                  <p className="text-xs text-ink-secondary">
+                    Your latest timed practice session for this Program.
+                  </p>
+                </div>
+                {previousPracticeAttempts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPracticeHistoryDialog(true)}
+                    className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Show more ({previousPracticeAttempts.length})
+                  </button>
+                )}
+              </div>
+              {timedPracticeHistory?.length === 0 && (
+                <p className="text-sm text-ink-muted">
+                  Your completed timed practice sessions will appear here.
+                </p>
+              )}
+              {latestPracticeAttempt && (
+                <PracticeHistoryEntry
+                  attempt={latestPracticeAttempt}
+                  disabled={loadPracticeAttempt.isPending}
+                  onReview={reviewPracticeAttempt}
+                />
+              )}
+            </section>
+
+            {showPracticeHistoryDialog &&
+              previousPracticeAttempts.length > 0 && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                  onMouseDown={(event) => {
+                    if (event.target === event.currentTarget) {
+                      setShowPracticeHistoryDialog(false);
+                    }
+                  }}
+                >
+                  <section
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="previous-practice-history-title"
+                    className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-2xl sm:p-6"
+                  >
+                    <header className="mb-4 flex items-center justify-between gap-4">
+                      <div>
+                        <h2
+                          id="previous-practice-history-title"
+                          className="font-display text-lg font-bold text-ink"
+                        >
+                          Previous practice sessions
+                        </h2>
+                        <p className="text-xs text-ink-secondary">
+                          Your other recent timed practice sessions for this Program.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        autoFocus
+                        onClick={() => setShowPracticeHistoryDialog(false)}
+                        className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink"
+                      >
+                        Close
+                      </button>
+                    </header>
+                    <div className="space-y-2">
+                      {previousPracticeAttempts.map((attempt) => (
+                        <PracticeHistoryEntry
+                          key={attempt.id}
+                          attempt={attempt}
+                          disabled={loadPracticeAttempt.isPending}
+                          onReview={reviewPracticeAttempt}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              )}
+
+            <section
               aria-label="Random practice generator"
               className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4"
             >
@@ -632,8 +1233,8 @@ function PracticeCenter() {
                     Random Practice Generator
                   </h3>
                   <p className="text-xs text-ink-secondary">
-                    Pick which lessons to include, set the item count, and
-                    optionally enable a timed board-exam simulation.
+                    Select lessons and choose a practice mode. Each session
+                    includes up to 50 questions.
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -670,7 +1271,7 @@ function PracticeCenter() {
                       return (
                         <label
                           key={card.id}
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${
+                          className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${
                             checked
                               ? "border-accent bg-surface-soft/50"
                               : "border-[var(--border-subtle)] bg-canvas"
@@ -716,63 +1317,150 @@ function PracticeCenter() {
               )}
 
               <div className="flex flex-wrap items-end gap-4 pt-1">
-                <label className="flex items-center gap-2 py-2 text-xs font-semibold text-ink">
-                  <input
-                    type="checkbox"
-                    checked={timedMode}
-                    onChange={(e) => setTimedMode(e.target.checked)}
-                    className="h-4 w-4 accent-[#3E5F44]"
-                  />
-                  Timed practice (Board Exam mode)
-                </label>
-
-                {timedMode && (
-                  <div className="grid gap-1 text-xs font-semibold text-ink-secondary">
-                    <label htmlFor="practice-timer-duration">
-                      Timer (HH:MM:SS)
-                    </label>
-                    <input
-                      id="practice-timer-duration"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="HH:MM:SS"
-                      aria-invalid={invalidDurationTime}
-                      aria-describedby={
-                        invalidDurationTime
-                          ? "practice-timer-duration-error"
-                          : undefined
-                      }
-                      value={
-                        durationTime ||
-                        formatTimer(presetDurationMinutes * 60)
-                      }
-                      onChange={(e) => setDurationTime(e.target.value)}
-                      className="w-32 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                    />
-                    {invalidDurationTime && (
-                      <span
-                        id="practice-timer-duration-error"
-                        role="alert"
-                        className="font-normal text-red-700"
-                      >
-                        Enter a valid time as HH:MM:SS.
-                      </span>
-                    )}
-                  </div>
-                )}
-
                 <button
                   type="button"
-                  disabled={
-                    selectedQuestionCount === 0 || invalidDurationTime
-                  }
-                  onClick={startRandomPractice}
+                  disabled={selectedQuestionCount === 0}
+                  onClick={openRandomPracticeModeDialog}
                   className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
                 >
                   Generate Random Practice ({selectedQuestionCount})
                 </button>
               </div>
             </section>
+
+            {showRandomPracticeModeDialog && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) {
+                    setShowRandomPracticeModeDialog(false);
+                  }
+                }}
+              >
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="random-practice-mode-title"
+                  className="w-full max-w-lg rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-2xl sm:p-6"
+                >
+                  <header className="mb-4 flex items-center justify-between gap-4">
+                    <div>
+                      <h2
+                        id="random-practice-mode-title"
+                        className="font-display text-lg font-bold text-ink"
+                      >
+                        Choose practice mode
+                      </h2>
+                      <p className="text-xs text-ink-secondary">
+                        Choose normal or timed practice before you start.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      autoFocus
+                      onClick={() => setShowRandomPracticeModeDialog(false)}
+                      className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink"
+                    >
+                      Close
+                    </button>
+                  </header>
+                  <fieldset className="space-y-3">
+                    <legend className="sr-only">Practice mode</legend>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-sm text-ink">
+                      <input
+                        type="radio"
+                        name="random-practice-mode"
+                        checked={!timedMode}
+                        onChange={() => setTimedMode(false)}
+                        className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                      />
+                      <span>
+                        <span className="block font-semibold">
+                          Normal practice
+                        </span>
+                        <span className="text-xs text-ink-secondary">
+                          Practice without a timer.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-sm text-ink">
+                      <input
+                        type="radio"
+                        name="random-practice-mode"
+                        checked={timedMode}
+                        onChange={() => setTimedMode(true)}
+                        className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                      />
+                      <span>
+                        <span className="block font-semibold">
+                          Timed practice (Board Exam mode)
+                        </span>
+                        <span className="text-xs text-ink-secondary">
+                          Finish before the countdown expires.
+                        </span>
+                      </span>
+                    </label>
+                  </fieldset>
+                  {timedMode && (
+                    <div className="mt-4 grid gap-1 text-xs font-semibold text-ink-secondary">
+                      <label htmlFor="practice-timer-duration">
+                        Timer (HH:MM:SS)
+                      </label>
+                      <input
+                        id="practice-timer-duration"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="HH:MM:SS"
+                        aria-invalid={invalidDurationTime}
+                        aria-describedby={
+                          invalidDurationTime
+                            ? "practice-timer-duration-error"
+                            : undefined
+                        }
+                        value={
+                          durationTime ||
+                          formatTimer(presetDurationMinutes * 60)
+                        }
+                        onChange={(event) => setDurationTime(event.target.value)}
+                        className="w-32 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
+                      />
+                      {invalidDurationTime && (
+                        <span
+                          id="practice-timer-duration-error"
+                          role="alert"
+                          className="font-normal text-red-700"
+                        >
+                          Enter a valid time as HH:MM:SS.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="mt-5 flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowRandomPracticeModeDialog(false)}
+                      className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-surface-soft cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedQuestionCount === 0 || invalidDurationTime}
+                      onClick={() => {
+                        const timed = timedMode;
+                        setShowRandomPracticeModeDialog(false);
+                        startRandomPractice(timed);
+                      }}
+                      className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                    >
+                      {timedMode
+                        ? "Start timed practice"
+                        : "Start normal practice"}
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
 
             {generatorTopicDialog && (
               <div
@@ -813,112 +1501,42 @@ function PracticeCenter() {
               </div>
             )}
 
-            {requestedLessonId && (
-              <section className="space-y-3">
-                <h3 className="font-display text-base font-bold text-ink">
-                  Practice by Lesson
-                </h3>
-                {visibleLessonCards.length === 0 ? (
-                  <p className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 text-xs text-ink-secondary">
-                    No matching practice problems available.
-                  </p>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {visibleLessonCards.map((card) => (
-                      <article
-                        key={card.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm space-y-4"
-                      >
-                        <div>
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                            {card.subjectCode}
-                          </span>
-                          <h4 className="mt-1 font-display text-base font-bold text-ink">
-                            {card.title}
-                          </h4>
-                          <p className="mt-1 text-xs text-ink-secondary">
-                            {card.questions.length} problem
-                            {card.questions.length === 1 ? "" : "s"}
-                            {card.pastBoardCount > 0
-                              ? ` · ${card.pastBoardCount} Past Board`
-                              : ""}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              startSession({
-                                title: card.title,
-                                questions: card.questions,
-                                timed: false,
-                                durationSeconds: 0,
-                                pastBoardOnly,
-                              })
-                            }
-                            className="flex-1 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
-                          >
-                            Practice Lesson
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              startSession({
-                                title: `${card.title} (Timed)`,
-                                questions: shuffleQuestions(card.questions),
-                                timed: true,
-                                durationSeconds:
-                                  Math.max(5, card.questions.length * 2) * 60,
-                                pastBoardOnly,
-                              })
-                            }
-                            className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                          >
-                            Timed
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
           </>
         )}
 
-        {session && (
+        {currentSession && (
           <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+            <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-surface/95 pb-4 backdrop-blur">
               <div>
-                {(!session.timed || timedSubmitted) && (
+                {(!currentSession.timed || currentTimedSubmitted) && (
                   <button
                     type="button"
-                    onClick={() => setSession(null)}
+                    onClick={leavePracticeSession}
                     className="text-xs font-semibold text-accent hover:underline cursor-pointer"
                   >
                     ← Back to Practice Center
                   </button>
                 )}
                 <h2 className="mt-1 text-xl font-bold text-ink">
-                  {session.title}
+                  {currentSession.title}
                 </h2>
-                {session.pastBoardOnly && (
+                {currentSession.pastBoardOnly && (
                   <span className="mt-1 inline-block rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                     Past Board Exams Only
                   </span>
                 )}
               </div>
 
-              {session.timed && (
+              {currentSession.timed && (
                 <div className="flex items-center gap-3">
                   <span
                     className={`rounded-xl border px-3 py-1.5 font-mono text-sm font-bold tabular-nums ${
-                      secondsRemaining <= 60 && !timedSubmitted
+                      currentSecondsRemaining <= 60 && !currentTimedSubmitted
                         ? "border-red-300 bg-red-50 text-red-700"
                         : "border-[var(--border-subtle)] bg-canvas text-ink"
                     }`}
                   >
-                    Time left: {formatTimer(secondsRemaining)}
+                    Time left: {formatTimer(currentSecondsRemaining)}
                   </span>
                 </div>
               )}
@@ -935,114 +1553,168 @@ function PracticeCenter() {
             )}
 
             <div className="space-y-4">
-              {session.questions.map((q, idx) => {
-                const res = results[q.id];
-                const locked = session.timed && timedSubmitted;
-                return (
-                  <div
-                    key={q.id}
-                    role="group"
-                    aria-label={`Question ${idx + 1}`}
-                    className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-5 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
-                      <span>
-                        Q{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
-                      </span>
-                      {(q.tags ?? []).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
-                        >
-                          {tag}
+              {buildDisplayEntries(currentSession.questions).map((entry) => {
+                const renderQuestionCard = (q: PracticeQuestion, idx: number, nested = false) => {
+                  const res = currentResults[q.id];
+                  const locked =
+                    currentSession.readOnly ||
+                    (currentSession.timed && currentTimedSubmitted);
+                  return (
+                    <div
+                      key={q.id}
+                      role="group"
+                      aria-label={`Question ${idx + 1}`}
+                      className={
+                        nested
+                          ? "border-t border-[var(--border-subtle)] p-5 space-y-3 first:border-t-0"
+                          : "rounded-2xl border border-[var(--border-subtle)] bg-canvas p-5 space-y-3"
+                      }
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
+                        <span>
+                          Q{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
                         </span>
-                      ))}
-                    </div>
-                    <p className="text-sm font-medium text-ink">
-                      <MathText text={q.prompt} />
-                    </p>
-                    {q.diagramSvg && (
-                      <div
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
-                        dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
-                      />
-                    )}
-                    {q.type === "mcq" ? (
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {q.choices.map((choice) => (
-                          <button
-                            key={choice}
-                            type="button"
-                            disabled={locked}
-                            onClick={() =>
-                              setAnswers((prev) => ({
-                                ...prev,
-                                [q.id]: choice,
-                              }))
-                            }
-                            className={`rounded-xl border px-3 py-2 text-left text-xs font-medium cursor-pointer ${
-                              answers[q.id] === choice
-                                ? "border-accent bg-surface-soft text-ink"
-                                : "border-[var(--border-subtle)] bg-surface text-ink-secondary"
-                            } ${locked ? "opacity-80" : ""}`}
+                        {(q.tags ?? []).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
                           >
-                            <MathText text={choice} />
-                          </button>
+                            {tag}
+                          </span>
                         ))}
                       </div>
-                    ) : (
-                      <input
-                        type="text"
-                        disabled={locked}
-                        placeholder="Enter numerical answer"
-                        value={answers[q.id] ?? ""}
-                        onChange={(e) =>
-                          setAnswers((prev) => ({
-                            ...prev,
-                            [q.id]: e.target.value,
-                          }))
-                        }
-                        className="w-full max-w-xs rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-sm text-ink"
-                      />
-                    )}
-
-                    {!session.timed && (
-                      <button
-                        type="button"
-                        disabled={!answers[q.id] || checkPractice.isPending}
-                        onClick={() =>
-                          checkPractice.mutate({
-                            questionId: q.id,
-                            answer: answers[q.id] ?? "",
-                          })
-                        }
-                        className="rounded-xl bg-accent px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                      >
-                        Check answer
-                      </button>
-                    )}
-
-                    {res && (
-                      <div className="space-y-2">
-                        <p
-                          className={`text-xs font-semibold ${res.correct ? "text-accent" : "text-red-700"}`}
-                        >
-                          {res.correct
-                            ? "Correct!"
-                            : `Incorrect (Answer: ${res.correctAnswer}).`}
-                        </p>
-                        <DetailedSolutionCard
-                          correctAnswer={res.correctAnswer}
-                          explanation={res.explanation}
-                          detailedSolution={res.detailedSolution}
+                      <p className="text-sm font-medium text-ink">
+                        <MathText text={q.prompt} />
+                      </p>
+                      {q.diagramSvg && (
+                        <div
+                          className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                          dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
                         />
+                      )}
+                      {q.type === "mcq" ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {q.choices.map((choice) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              disabled={locked}
+                              onClick={() => updateAnswer(q.id, choice)}
+                              className={`rounded-xl border px-3 py-2 text-left text-xs font-medium cursor-pointer ${
+                                currentAnswers[q.id] === choice
+                                  ? "border-accent bg-surface-soft text-ink"
+                                  : "border-[var(--border-subtle)] bg-surface text-ink-secondary"
+                              } ${locked ? "opacity-80" : ""}`}
+                            >
+                              <MathText text={choice} />
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          disabled={locked}
+                          placeholder="Enter numerical answer"
+                          value={currentAnswers[q.id] ?? ""}
+                          onChange={(e) => updateAnswer(q.id, e.target.value)}
+                          className="w-full max-w-xs rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 text-sm text-ink"
+                        />
+                      )}
+
+                      {!currentSession.timed && !currentSession.readOnly && (
+                        <button
+                          type="button"
+                          disabled={!currentAnswers[q.id] || checkPractice.isPending}
+                          onClick={() =>
+                            checkPractice.mutate({
+                              questionId: q.id,
+                              answer: currentAnswers[q.id] ?? "",
+                            })
+                          }
+                          className="rounded-xl bg-accent px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          Check answer
+                        </button>
+                      )}
+
+                      {res && (
+                        <div className="space-y-2">
+                          <p
+                            className={`text-xs font-semibold ${res.correct ? "text-accent" : "text-red-700"}`}
+                          >
+                            {res.correct
+                              ? "Correct!"
+                              : `Incorrect (Answer: ${res.correctAnswer}).`}
+                          </p>
+                          <DetailedSolutionCard
+                            correctAnswer={res.correctAnswer}
+                            explanation={res.explanation}
+                            detailedSolution={res.detailedSolution}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                };
+
+                if (entry.kind === "standalone") {
+                  return renderQuestionCard(entry.question, entry.index, false);
+                }
+
+                return (
+                  <section
+                    key={`group-${entry.key}`}
+                    aria-label={entry.group.label}
+                    className="overflow-hidden rounded-2xl border border-accent/40 bg-canvas"
+                  >
+                    <div className="border-b border-[var(--border-subtle)] bg-surface-soft/60 p-5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-white">
+                            {entry.group.label}
+                          </span>
+                          {entry.group.answerSource && (
+                            <span className="rounded-full border border-[var(--border-subtle)] bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
+                              {entry.group.answerSource}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-ink-muted">
+                          {entry.entries.length} sub-question
+                          {entry.entries.length === 1 ? "" : "s"}
+                        </span>
                       </div>
-                    )}
-                  </div>
+                      <p className="text-sm leading-relaxed text-ink">
+                        <MathText text={entry.group.stem} />
+                      </p>
+                      {entry.group.diagram?.svg && (
+                        <figure className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-surface p-3 text-center">
+                          <div
+                            role="img"
+                            aria-label={entry.group.diagram.alt || entry.group.label}
+                            className="[&>svg]:mx-auto [&>svg]:max-w-full"
+                            dangerouslySetInnerHTML={{
+                              __html: entry.group.diagram.svg,
+                            }}
+                          />
+                          {entry.group.diagram.caption && (
+                            <figcaption className="mt-2 text-xs text-ink-muted">
+                              <MathText text={entry.group.diagram.caption} />
+                            </figcaption>
+                          )}
+                        </figure>
+                      )}
+                    </div>
+                    <div>
+                      {entry.entries.map((sub) =>
+                        renderQuestionCard(sub.question, sub.index, true),
+                      )}
+                    </div>
+                  </section>
                 );
               })}
             </div>
-            {session.timed && !timedSubmitted && (
+            {currentSession.timed && !currentTimedSubmitted && (
               <div
                 role="group"
                 aria-label="Timed practice actions"
@@ -1050,7 +1722,7 @@ function PracticeCenter() {
               >
                 <button
                   type="button"
-                  disabled={isScoringTimed}
+                  disabled={isScoringTimed || submitPracticeAttempt.isPending}
                   onClick={requestTimedFinish}
                   className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
                 >
@@ -1060,7 +1732,9 @@ function PracticeCenter() {
             )}
           </div>
         )}
-        {showUnansweredConfirmation && session?.timed && !timedSubmitted && (
+        {showUnansweredConfirmation &&
+          currentSession?.timed &&
+          !currentTimedSubmitted && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
             onMouseDown={(event) => {

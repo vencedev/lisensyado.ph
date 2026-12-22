@@ -50,6 +50,12 @@ Every data-driven view should handle loading, empty, error, and success states. 
   - **Dark mode**: canvas `#0D1410`, surface `#1D2D23`, soft surface `#283E30`, text `#E8FFD7` / `#93DA97` / `#7EB587`, primary accent `#5E936C` (hover `#4C7B58`, soft `#93DA97`).
 - **Typography**: `Plus Jakarta Sans` (headings/display) and `Inter` (body).
 
+## Math & LaTeX rendering (project-wide directive)
+
+- All text involving math, formulas, equations, variables, Greek symbols, subscripts, or technical notation must use LaTeX (`\(...\)` inline, `\[...\]` display) in stored content, API payloads, prompts, and UI copy.
+- Always render math-capable text (lesson titles, summaries, prompts, choices, explanations, flashcards, recommendations, trail entries, exam titles, and table cells) with `<MathText>` (`apps/web/components/content/MathText.tsx`) rather than plain JSX strings.
+- Standalone HTML previews must use KaTeX auto-render configured for `\[...\]`, `\(...\)`, and `$$...$$`.
+
 ## Testing
 
 Use **Vitest + React Testing Library** for component/exam-UX state tests and **Playwright** for critical end-to-end journeys (auth, **Program** registration, **Formal Exam** submit/expiry, **Payment Proof** upload). Keep test fixtures clearly separate from production data.

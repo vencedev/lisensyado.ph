@@ -240,6 +240,9 @@ export class UpdateSubjectTargetDto {
   targetMasteryPct!: number;
 }
 
+export const PLANNER_STUDY_METHODS = ['chop_suey', 'adobo'] as const;
+export type PlannerStudyMethod = (typeof PLANNER_STUDY_METHODS)[number];
+
 export class GenerateAdaptivePlanDto {
   @ApiPropertyOptional({ minimum: 30, maximum: 600, default: 90 })
   @IsOptional()
@@ -247,6 +250,11 @@ export class GenerateAdaptivePlanDto {
   @Min(30)
   @Max(600)
   dailyMinutes?: number;
+
+  @ApiPropertyOptional({ enum: PLANNER_STUDY_METHODS, default: 'chop_suey' })
+  @IsOptional()
+  @IsIn(PLANNER_STUDY_METHODS)
+  studyMethod?: PlannerStudyMethod;
 }
 
 export class CreateStudyPlanItemDto {

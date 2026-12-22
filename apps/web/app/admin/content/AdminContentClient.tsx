@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "@/lib/api.types";
-import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import {
   AI_MASTER_PROMPT,
   EXAM_PROGRAM_AI_PROMPT,
@@ -96,10 +95,6 @@ export default function AdminContentClient() {
   const [lessonActionLesson, setLessonActionLesson] =
     useState<AuthoringLesson | null>(null);
   const [isLessonPreviewOpen, setIsLessonPreviewOpen] = useState(false);
-  const [previewTab, setPreviewTab] = useState<"reader" | "html">("html");
-  const [stagedPreviewTab, setStagedPreviewTab] = useState<"reader" | "html">(
-    "html",
-  );
   const [previewDocument, setPreviewDocument] =
     useState<EmbeddedLessonImportPreviewState | null>(null);
   const [showAiPrompt, setShowAiPrompt] = useState(false);
@@ -1864,36 +1859,12 @@ export default function AdminContentClient() {
                       </h3>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-surface p-1 text-xs font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => setStagedPreviewTab("html")}
-                          className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                            stagedPreviewTab === "html"
-                              ? "bg-accent text-white"
-                              : "text-ink-secondary hover:text-ink"
-                          }`}
-                        >
-                          HTML Preview
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStagedPreviewTab("reader")}
-                          className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                            stagedPreviewTab === "reader"
-                              ? "bg-accent text-white"
-                              : "text-ink-secondary hover:text-ink"
-                          }`}
-                        >
-                          Reader
-                        </button>
-                      </div>
                       <button
                         type="button"
                         onClick={() => {
                           const html = buildEmbeddedLessonHtml(
                             currentPreview.document,
-                            `${activeLesson.subjectCode} · Staged HTML Preview`,
+                            `${activeLesson.subjectCode} · Embedded Lesson Preview`,
                           );
                           const blob = new Blob([html], { type: "text/html" });
                           const url = URL.createObjectURL(blob);
@@ -1901,7 +1872,7 @@ export default function AdminContentClient() {
                         }}
                         className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
                       >
-                        Open HTML Preview ↗
+                        Open in new tab ↗
                       </button>
                     </div>
                   </div>
@@ -1929,25 +1900,15 @@ export default function AdminContentClient() {
                       </ul>
                     )}
                   </div>
-                  {stagedPreviewTab === "html" ? (
-                    <iframe
-                      title={`Staged HTML preview for ${activeLesson.title}`}
-                      srcDoc={buildEmbeddedLessonHtml(
-                        currentPreview.document,
-                        `${activeLesson.subjectCode} · Staged HTML Preview`,
-                      )}
-                      sandbox="allow-scripts allow-same-origin"
-                      className="h-[70vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
-                    />
-                  ) : (
-                    <EmbeddedLessonReader
-                      lessonId={activeLesson.id}
-                      programId={programId}
-                      initialDocument={currentPreview.document}
-                      previewMode
-                      authoringPreview
-                    />
-                  )}
+                  <iframe
+                    title={`Staged HTML preview for ${activeLesson.title}`}
+                    srcDoc={buildEmbeddedLessonHtml(
+                      currentPreview.document,
+                      `${activeLesson.subjectCode} · Embedded Lesson Preview`,
+                    )}
+                    sandbox="allow-scripts allow-same-origin"
+                    className="h-[78vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
+                  />
                 </section>
               )}
 
@@ -2039,7 +2000,6 @@ export default function AdminContentClient() {
                 onClick={() => {
                   setSelectedLessonId(lessonActionLesson.id);
                   setLessonActionLesson(null);
-                  setPreviewTab("html");
                   setIsLessonPreviewOpen(true);
                 }}
                 className="flex-1 rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
@@ -2079,9 +2039,6 @@ export default function AdminContentClient() {
       {isLessonPreviewOpen && previewLesson && (
         <LessonPreviewDialog
           lesson={previewLesson}
-          programId={programId}
-          previewTab={previewTab}
-          onChangeTab={setPreviewTab}
           onClose={() => setIsLessonPreviewOpen(false)}
         />
       )}
@@ -2766,20 +2723,13 @@ export default function AdminContentClient() {
 
 function LessonPreviewDialog({
   lesson,
-  programId,
-  previewTab,
-  onChangeTab,
   onClose,
 }: {
   lesson: AuthoringLesson;
-  programId: string;
-  previewTab: "reader" | "html";
-  onChangeTab: (tab: "reader" | "html") => void;
   onClose: () => void;
 }) {
   const savedDocQuery = useQuery({
     queryKey: ["content", "lesson-document", lesson.id],
-    enabled: previewTab === "html",
     queryFn: async () => {
       const res = await api.GET("/learning/lessons/{lessonId}/document", {
         params: { path: { lessonId: lesson.id } },
@@ -2830,31 +2780,7 @@ function LessonPreviewDialog({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => onChangeTab("reader")}
-                className={`rounded-lg px-3 py-1.5 cursor-pointer ${
-                  previewTab === "reader"
-                    ? "bg-accent text-white"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
-              >
-                Reader
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeTab("html")}
-                className={`rounded-lg px-3 py-1.5 cursor-pointer ${
-                  previewTab === "html"
-                    ? "bg-accent text-white"
-                    : "text-ink-secondary hover:text-ink"
-                }`}
-              >
-                HTML Preview
-              </button>
-            </div>
-            {previewTab === "html" && htmlPreview && (
+            {htmlPreview && (
               <button
                 type="button"
                 onClick={() => {
@@ -2878,16 +2804,9 @@ function LessonPreviewDialog({
           </div>
         </div>
 
-        {previewTab === "reader" ? (
-          <EmbeddedLessonReader
-            lessonId={lesson.id}
-            programId={programId}
-            previewMode
-            authoringPreview
-          />
-        ) : savedDocQuery.isLoading ? (
+        {savedDocQuery.isLoading ? (
           <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">
-            Loading embedded HTML preview...
+            Loading embedded lesson preview...
           </p>
         ) : !htmlPreview ? (
           <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">

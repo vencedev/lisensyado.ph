@@ -19,6 +19,7 @@ import {
   flashcards,
   lessonMaterials,
   lessons,
+  type QuestionGroupSnapshot,
   questions,
   subjects,
 } from '../../db/schema.js';
@@ -188,12 +189,16 @@ export function parseDetailedSolutionJson(
 
 type ImportedQuestion = {
   sourceItemId: string;
+  groupId?: string;
+  order?: number;
   type: 'mcq' | 'numerical';
   tags: string[];
   prompt: string;
   diagram: string;
   choices: string[];
   answerKey: string;
+  accepted?: number[];
+  tol?: number;
   explanation: string;
   detailedSolution: DetailedSolutionDto | null;
 };
@@ -207,6 +212,7 @@ type ImportedFlashcard = {
 export function normalizeEmbeddedLessonDocument(input: unknown): {
   document: Record<string, unknown>;
   warnings: string[];
+  questionGroups: QuestionGroupSnapshot[];
   questions: ImportedQuestion[];
   flashcards: ImportedFlashcard[];
 } {
@@ -324,6 +330,67 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         } else {
           normalized.url = value;
         }
+        continue;
+      }
+      if (type === 'table' && key === 'rows' && Array.isArray(value)) {
+        normalized.rows = value.map((rawRow, rIdx) => {
+          if (!Array.isArray(rawRow)) return [];
+          return rawRow.map((rawCell, cIdx) => {
+            if (rawCell === null || rawCell === undefined) return '';
+            if (typeof rawCell === 'string' || typeof rawCell === 'number') {
+              return rawCell;
+            }
+            if (typeof rawCell === 'object' && !Array.isArray(rawCell)) {
+              const cell = rawCell as Record<string, unknown>;
+              const out: Record<string, unknown> = {};
+              if (typeof cell.text === 'string') out.text = cell.text;
+              if (Array.isArray(cell.lines)) {
+                out.lines = cell.lines.filter(
+                  (line): line is string => typeof line === 'string',
+                );
+              }
+              if (
+                cell.diagram &&
+                typeof cell.diagram === 'object' &&
+                !Array.isArray(cell.diagram)
+              ) {
+                const diag = cell.diagram as Record<string, unknown>;
+                const svg = typeof diag.svg === 'string' ? diag.svg.trim() : '';
+                if (svg && isSafeInlineSvg(svg)) {
+                  out.diagram = {
+                    svg,
+                    alt: typeof diag.alt === 'string' ? diag.alt : '',
+                    ...(typeof diag.caption === 'string'
+                      ? { caption: diag.caption }
+                      : {}),
+                  };
+                } else if (svg) {
+                  warnings.push(
+                    `Block ${index + 1} table cell (${rIdx + 1},${cIdx + 1}) contains unsafe SVG and was skipped.`,
+                  );
+                }
+              }
+              if (
+                cell.image &&
+                typeof cell.image === 'object' &&
+                !Array.isArray(cell.image)
+              ) {
+                const img = cell.image as Record<string, unknown>;
+                if (typeof img.url === 'string' && img.url.trim()) {
+                  out.image = {
+                    url: img.url.trim(),
+                    alt: typeof img.alt === 'string' ? img.alt : '',
+                    ...(typeof img.caption === 'string'
+                      ? { caption: img.caption }
+                      : {}),
+                  };
+                }
+              }
+              return out;
+            }
+            return '';
+          });
+        });
         continue;
       }
       normalized[key] = value;
@@ -472,13 +539,39 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         question.detailedSolution,
       );
 
+      const groupId =
+        typeof question.groupId === 'string' && question.groupId.trim()
+          ? question.groupId.trim()
+          : undefined;
+      const order =
+        typeof question.order === 'number' &&
+        Number.isInteger(question.order) &&
+        question.order > 0
+          ? question.order
+          : undefined;
+      const accepted = Array.isArray(question.accepted)
+        ? question.accepted.filter(
+            (n): n is number => typeof n === 'number' && Number.isFinite(n),
+          )
+        : undefined;
+      const tol =
+        typeof question.tol === 'number' &&
+        Number.isFinite(question.tol) &&
+        question.tol >= 0
+          ? question.tol
+          : undefined;
+
       const normalizedContent: Omit<ImportedQuestion, 'sourceItemId'> = {
+        ...(groupId ? { groupId } : {}),
+        ...(order !== undefined ? { order } : {}),
         type,
         tags,
         prompt,
         diagram,
         choices: type === 'mcq' ? choices : [],
         answerKey,
+        ...(accepted && accepted.length > 0 ? { accepted } : {}),
+        ...(tol !== undefined ? { tol } : {}),
         explanation,
         detailedSolution,
       };
@@ -495,12 +588,16 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         if (
           ![
             'id',
+            'groupId',
+            'order',
             'type',
             'tags',
             'prompt',
             'diagram',
             'choices',
             'answerKey',
+            'accepted',
+            'tol',
             'explanation',
             'detailedSolution',
           ].includes(key)
@@ -565,19 +662,100 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
   const importedQuestions = normalizeQuestions();
   const importedFlashcards = normalizeFlashcards();
 
+  const normalizeQuestionGroups = (): Record<string, unknown>[] => {
+    if (source.questionGroups === undefined) return [];
+    if (!Array.isArray(source.questionGroups)) {
+      warnings.push(
+        'The questionGroups field must be an array; it was ignored.',
+      );
+      return [];
+    }
+    return source.questionGroups.flatMap((rawGroup, index) => {
+      if (!rawGroup || typeof rawGroup !== 'object' || Array.isArray(rawGroup)) {
+        warnings.push(
+          `Question group ${index + 1} was skipped because it is not an object.`,
+        );
+        return [];
+      }
+      const g = rawGroup as Record<string, unknown>;
+      const id =
+        typeof g.id === 'string' && g.id.trim()
+          ? g.id.trim()
+          : `group-${index + 1}`;
+      const normalizedGroup: Record<string, unknown> = {
+        id,
+        label: typeof g.label === 'string' ? g.label : id,
+        stem: typeof g.stem === 'string' ? g.stem : '',
+        questionIds: Array.isArray(g.questionIds)
+          ? g.questionIds.filter((qid): qid is string => typeof qid === 'string')
+          : [],
+      };
+      if (typeof g.answerSource === 'string') {
+        normalizedGroup.answerSource = g.answerSource;
+      }
+      if (g.diagram && typeof g.diagram === 'object' && !Array.isArray(g.diagram)) {
+        const d = g.diagram as Record<string, unknown>;
+        const svg = typeof d.svg === 'string' ? d.svg.trim() : '';
+        if (svg && isSafeInlineSvg(svg)) {
+          normalizedGroup.diagram = {
+            svg,
+            alt: typeof d.alt === 'string' ? d.alt : '',
+            ...(typeof d.caption === 'string' ? { caption: d.caption } : {}),
+          };
+        } else if (svg) {
+          warnings.push(
+            `Question group "${id}" diagram contains unsafe SVG and was skipped.`,
+          );
+        }
+      }
+      if (g.image && typeof g.image === 'object' && !Array.isArray(g.image)) {
+        const img = g.image as Record<string, unknown>;
+        if (typeof img.url === 'string' && img.url.trim()) {
+          normalizedGroup.image = {
+            url: img.url.trim(),
+            alt: typeof img.alt === 'string' ? img.alt : '',
+            ...(typeof img.caption === 'string' ? { caption: img.caption } : {}),
+          };
+        }
+      }
+      if (g.table && typeof g.table === 'object' && !Array.isArray(g.table)) {
+        const tbl = g.table as Record<string, unknown>;
+        normalizedGroup.table = {
+          headers: Array.isArray(tbl.headers) ? tbl.headers : [],
+          rows: Array.isArray(tbl.rows) ? tbl.rows : [],
+        };
+      }
+      return [normalizedGroup];
+    });
+  };
+
+  const questionGroups = normalizeQuestionGroups() as QuestionGroupSnapshot[];
+  const metadata =
+    source.metadata &&
+    typeof source.metadata === 'object' &&
+    !Array.isArray(source.metadata)
+      ? (source.metadata as Record<string, unknown>)
+      : undefined;
+
   return {
     document: {
-      version: 1,
+      version: metadata ? 3 : 1,
       title: typeof source.title === 'string' ? source.title : '',
+      ...(metadata ? { metadata } : {}),
       blocks,
+      ...(questionGroups.length > 0 ? { questionGroups } : {}),
       questions: importedQuestions.map((question) => ({
         id: question.sourceItemId,
+        ...(question.groupId ? { groupId: question.groupId } : {}),
+        ...(question.order !== undefined ? { order: question.order } : {}),
         type: question.type,
         tags: question.tags,
         prompt: question.prompt,
         diagram: question.diagram,
         choices: question.choices,
         answerKey: question.answerKey,
+        ...(question.accepted ? { accepted: question.accepted } : {}),
+        ...(question.tol !== undefined ? { tol: question.tol } : {}),
         explanation: question.explanation,
         ...(question.detailedSolution
           ? { detailedSolution: question.detailedSolution }
@@ -591,6 +769,7 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
       warnings,
     },
     warnings,
+    questionGroups,
     questions: importedQuestions,
     flashcards: importedFlashcards,
   };
@@ -621,6 +800,9 @@ export type PracticeQuestionItem = {
   difficulty: 'easy' | 'medium' | 'hard';
   choices: string[];
   isFreePreview: boolean;
+  groupKey: string | null;
+  groupOrder: number | null;
+  group: QuestionGroupSnapshot | null;
 };
 
 export type FlashcardItem = {
@@ -709,6 +891,9 @@ export class ContentService {
         difficulty: questions.difficulty,
         choicesJson: questions.choicesJson,
         isFreePreview: questions.isFreePreview,
+        groupKey: questions.groupKey,
+        groupOrder: questions.groupOrder,
+        groupJson: questions.groupJson,
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
@@ -732,6 +917,9 @@ export class ContentService {
           : 'medium',
       choices: r.choicesJson ? (JSON.parse(r.choicesJson) as string[]) : [],
       isFreePreview: r.isFreePreview,
+      groupKey: r.groupKey ?? null,
+      groupOrder: r.groupOrder ?? null,
+      group: r.groupJson ?? null,
     }));
   }
 
@@ -1176,8 +1364,14 @@ export class ContentService {
     }
 
     try {
+      const groupById = new Map(
+        normalized.questionGroups.map((g) => [g.id, g]),
+      );
       await db.transaction(async (tx) => {
         for (const question of normalized.questions) {
+          const groupJson = question.groupId
+            ? (groupById.get(question.groupId) ?? null)
+            : null;
           await tx
             .insert(questions)
             .values({
@@ -1196,6 +1390,9 @@ export class ContentService {
               detailedSolutionJson: question.detailedSolution
                 ? JSON.stringify(question.detailedSolution)
                 : null,
+              groupKey: question.groupId ?? null,
+              groupOrder: question.order ?? null,
+              groupJson,
               isFreePreview: lesson[0].isFreePreview,
               sourceLessonId: lessonId,
               sourceItemId: question.sourceItemId,
@@ -1212,6 +1409,9 @@ export class ContentService {
                 answerKey: sql`excluded.answer_key`,
                 explanation: sql`excluded.explanation`,
                 detailedSolutionJson: sql`excluded.detailed_solution_json`,
+                groupKey: sql`excluded.group_key`,
+                groupOrder: sql`excluded.group_order`,
+                groupJson: sql`excluded.group_json`,
                 isFreePreview: sql`excluded.is_free_preview`,
                 version: sql`${questions.version} + CASE WHEN
                   ${questions.subjectId} IS DISTINCT FROM excluded.subject_id OR
@@ -1223,6 +1423,9 @@ export class ContentService {
                   ${questions.answerKey} IS DISTINCT FROM excluded.answer_key OR
                   ${questions.explanation} IS DISTINCT FROM excluded.explanation OR
                   ${questions.detailedSolutionJson} IS DISTINCT FROM excluded.detailed_solution_json OR
+                  ${questions.groupKey} IS DISTINCT FROM excluded.group_key OR
+                  ${questions.groupOrder} IS DISTINCT FROM excluded.group_order OR
+                  ${questions.groupJson} IS DISTINCT FROM excluded.group_json OR
                   ${questions.isFreePreview} IS DISTINCT FROM excluded.is_free_preview
                   THEN 1 ELSE 0 END`,
               },

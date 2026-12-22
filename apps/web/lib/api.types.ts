@@ -1701,7 +1701,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["PracticeAttemptController_listGeneratedAttempts"];
         put?: never;
         post: operations["PracticeAttemptController_startAttempt"];
         delete?: never;
@@ -1719,6 +1719,22 @@ export interface paths {
         };
         get: operations["PracticeAttemptController_getAttempt"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/practice/attempts/{attemptId}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["PracticeAttemptController_saveAnswer"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3128,6 +3144,9 @@ export interface components {
             difficulty: "easy" | "medium" | "hard";
             tags: string[];
             choices: string[];
+            groupId?: string | null;
+            groupOrder?: number | null;
+            group?: Record<string, never> | null;
         };
         FlashcardDto: {
             id: string;
@@ -3388,7 +3407,7 @@ export interface components {
         };
         PracticeAvailabilityDto: {
             /** @enum {string} */
-            sourceType: "topic" | "lesson" | "diagnostic";
+            sourceType: "topic" | "lesson";
             /** Format: uuid */
             sourceId: string;
             sourceTitle: string;
@@ -3415,6 +3434,9 @@ export interface components {
             correctAnswer?: string | null;
             explanation?: string | null;
             detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
+            groupId?: string | null;
+            groupOrder?: number | null;
+            group?: Record<string, never> | null;
         };
         PracticeAttemptDto: {
             /** Format: uuid */
@@ -3422,7 +3444,7 @@ export interface components {
             /** Format: uuid */
             programId: string;
             /** @enum {string} */
-            sourceType: "topic" | "lesson" | "diagnostic";
+            sourceType: "topic" | "lesson" | "diagnostic" | "random";
             /** Format: uuid */
             sourceId: string;
             sourceTitle: string;
@@ -3432,6 +3454,10 @@ export interface components {
             status: "in_progress" | "submitted" | "abandoned";
             correctCount: number | null;
             scorePercentage: number | null;
+            timed: boolean;
+            durationSeconds: number | null;
+            /** Format: date-time */
+            expiresAt: string | null;
             /** Format: date-time */
             startedAt: string;
             /** Format: date-time */
@@ -3440,10 +3466,36 @@ export interface components {
         };
         StartPracticeAttemptDto: {
             /** @enum {string} */
-            sourceType: "topic" | "lesson" | "diagnostic";
+            sourceType: "topic" | "lesson" | "random";
             /** Format: uuid */
             sourceId: string;
             questionCount: number;
+            questionIds?: string[];
+            sourceTitle?: string;
+            timed?: boolean;
+            durationSeconds?: number;
+        };
+        PracticeAttemptSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            sourceTitle: string;
+            questionCount: number;
+            /** @enum {string} */
+            status: "in_progress" | "submitted" | "abandoned";
+            correctCount: number | null;
+            scorePercentage: number | null;
+            timed: boolean;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            submittedAt: string | null;
+        };
+        SavePracticeAttemptAnswerDto: {
+            /** Format: uuid */
+            questionId: string;
+            answer: string;
         };
         PracticeAttemptAnswerInputDto: {
             /** Format: uuid */
@@ -6238,7 +6290,7 @@ export interface operations {
     PracticeAttemptController_getAvailability: {
         parameters: {
             query: {
-                sourceType: "topic" | "lesson" | "diagnostic";
+                sourceType: "topic" | "lesson";
                 sourceId: string;
             };
             header?: never;
@@ -6301,6 +6353,27 @@ export interface operations {
             };
         };
     };
+    PracticeAttemptController_listGeneratedAttempts: {
+        parameters: {
+            query: {
+                programId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeAttemptSummaryDto"][];
+                };
+            };
+        };
+    };
     PracticeAttemptController_startAttempt: {
         parameters: {
             query?: never;
@@ -6342,6 +6415,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PracticeAttemptDto"];
                 };
+            };
+        };
+    };
+    PracticeAttemptController_saveAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePracticeAttemptAnswerDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

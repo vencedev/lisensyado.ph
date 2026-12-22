@@ -32,6 +32,7 @@ Do not assume unconfirmed product behavior, pricing, role permissions, tenancy r
 10. **Never fabricate completion.** Run relevant commands and report exact outcomes. If a command was not run, say so.
 11. **Keep changes scoped.** Do not perform broad refactors, add dependencies, alter deployment topology, or change public contracts without explaining impact and obtaining approval where material.
 12. **No production fake data.** Mock data belongs in tests, stories, or explicitly marked development fixtures.
+13. **LaTeX for all math text (project-wide directive).** Any stored, generated, or rendered text involving math, formulas, equations, variables, Greek symbols, subscripts, superscripts, or technical expressions must use LaTeX (`\(...\)` for inline, `\[...\]` for display). Frontend UI must render math-capable text through `<MathText>` (`apps/web/components/content/MathText.tsx` / KaTeX) rather than raw text interpolation.
 
 ## Before every task
 

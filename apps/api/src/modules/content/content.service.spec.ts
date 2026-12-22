@@ -635,4 +635,112 @@ describe('ContentService & ContentController', () => {
       ],
     });
   });
+
+  it('normalizes v3 metadata, questionGroups, rich table cells, and grouped question fields', () => {
+    const result = normalizeEmbeddedLessonDocument({
+      title: 'Determinacy of Structures',
+      metadata: {
+        source: 'CE Handout',
+        warningStatus: 'all_resolved',
+        totalGroups: 1,
+        totalQuestions: 2,
+      },
+      blocks: [
+        {
+          id: 'connections-tbl',
+          type: 'table',
+          headers: ['Type', 'Equations'],
+          rows: [
+            [
+              {
+                text: 'Internal Hinge',
+                diagram: {
+                  svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='10' r='5'/></svg>",
+                  alt: 'Hinge pin',
+                },
+              },
+              { lines: ['\\(\\Sigma F_x \\neq 0\\)', '\\(\\Sigma M = 0\\)'] },
+            ],
+            [
+              {
+                text: 'Bad SVG cell',
+                diagram: {
+                  svg: '<svg><script>alert(1)</script></svg>',
+                  alt: 'Unsafe',
+                },
+              },
+              '1',
+            ],
+          ],
+        },
+      ],
+      questionGroups: [
+        {
+          id: 'problem-1',
+          label: 'Problem 1',
+          answerSource: 'Printed Key',
+          stem: 'Shared beam stem.',
+          diagram: {
+            svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40'><rect width='100' height='40'/></svg>",
+            alt: 'Beam diagram',
+            caption: 'Fig 1',
+          },
+          questionIds: ['problem-1-01', 'problem-1-02'],
+        },
+      ],
+      questions: [
+        {
+          id: 'problem-1-01',
+          groupId: 'problem-1',
+          order: 1,
+          type: 'mcq',
+          prompt: 'Sub-question 1',
+          choices: ['10', '20'],
+          answerKey: 'A',
+          explanation: 'Step 1',
+        },
+        {
+          id: 'problem-1-02',
+          groupId: 'problem-1',
+          order: 2,
+          type: 'numerical',
+          prompt: 'Sub-question 2',
+          answerKey: '200 mm',
+          accepted: [200, 204],
+          tol: 0.5,
+          explanation: 'Step 2',
+        },
+      ],
+      warnings: [],
+    });
+
+    expect(result.document.version).toBe(3);
+    expect(result.document.metadata).toMatchObject({
+      source: 'CE Handout',
+      totalGroups: 1,
+      totalQuestions: 2,
+    });
+    expect(result.document.questionGroups).toHaveLength(1);
+    const groups = result.document.questionGroups as Array<Record<string, unknown>>;
+    expect(groups[0]?.diagram).toMatchObject({ alt: 'Beam diagram', caption: 'Fig 1' });
+    expect(result.questions[0]).toMatchObject({
+      sourceItemId: 'problem-1-01',
+      groupId: 'problem-1',
+      order: 1,
+    });
+    expect(result.questions[1]).toMatchObject({
+      sourceItemId: 'problem-1-02',
+      accepted: [200, 204],
+      tol: 0.5,
+    });
+    const tbl = (result.document.blocks as Array<Record<string, unknown>>)[0];
+    const rows = tbl.rows as Array<Array<Record<string, unknown>>>;
+    expect(rows[0]?.[0]?.diagram).toMatchObject({ alt: 'Hinge pin' });
+    expect(rows[0]?.[1]?.lines).toEqual([
+      '\\(\\Sigma F_x \\neq 0\\)',
+      '\\(\\Sigma M = 0\\)',
+    ]);
+    expect(rows[1]?.[0]?.diagram).toBeUndefined();
+    expect(result.warnings.join(' ')).toContain('unsafe SVG');
+  });
 });

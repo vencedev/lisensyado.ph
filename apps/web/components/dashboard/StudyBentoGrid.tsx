@@ -3,6 +3,7 @@
 import gsap from "gsap";
 import Link from "next/link";
 import { useEffect, useRef, type MouseEvent } from "react";
+import { MathText } from "@/components/content/MathText";
 import type { ThemeTokens } from "@/lib/theme";
 
 function computeProgressiveGoal(masteryPct: number): number {
@@ -328,9 +329,11 @@ export function StudyBentoGrid({
                   : `${programCode} CURRICULUM`}
               </div>
               <h3 className="text-sm font-bold leading-snug mt-0.5 truncate">
-                {latestTrail?.lessonTitle
-                  ? latestTrail.lessonTitle
-                  : `${practiceCount} Practice Drills · ${flashcardCount} Flash Cards`}
+                {latestTrail?.lessonTitle ? (
+                  <MathText text={latestTrail.lessonTitle} />
+                ) : (
+                  `${practiceCount} Practice Drills · ${flashcardCount} Flash Cards`
+                )}
               </h3>
               {latestTrail && (
                 <p className="text-[10.5px] opacity-70 mt-0.5 truncate">
@@ -463,9 +466,11 @@ export function StudyBentoGrid({
                 }}
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-bold truncate">{item.title}</div>
+                  <div className="text-xs font-bold truncate">
+                    <MathText text={item.title} />
+                  </div>
                   <div className="text-[10.5px] opacity-65 mt-0.5 truncate">
-                    {item.subtitle}
+                    <MathText text={item.subtitle} />
                   </div>
                 </div>
                 <span className="text-[10.5px] font-bold opacity-75 shrink-0">

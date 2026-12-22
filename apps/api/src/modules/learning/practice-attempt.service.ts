@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
@@ -22,9 +22,12 @@ import { PaymentsService } from '../payments/payments.service.js';
 import {
   MAX_PRACTICE_QUESTIONS,
   type LatestDiagnosticPerformanceDto,
+  type PracticeAvailabilitySourceType,
   type PracticeAttemptDto,
+  type PracticeAttemptSummaryDto,
   type PracticeAvailabilityDto,
   type PracticeSourceType,
+  type SavePracticeAttemptAnswerDto,
   type StartDiagnosticAttemptDto,
   type StartPracticeAttemptDto,
   type SubmitPracticeAttemptDto,
@@ -115,6 +118,25 @@ export function collectDescendantSubjectIds(
   return visited;
 }
 
+export function selectQuestionsByIds(
+  pool: SnapshotItem[],
+  questionIds: string[],
+): SnapshotItem[] {
+  const questionsById = new Map(
+    pool.map((question) => [question.questionId, question]),
+  );
+  const selected = questionIds.flatMap((id) => {
+    const question = questionsById.get(id);
+    return question ? [question] : [];
+  });
+  if (selected.length !== questionIds.length) {
+    throw new BadRequestException(
+      'One or more selected questions are unavailable.',
+    );
+  }
+  return selected;
+}
+
 function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -153,7 +175,7 @@ export class PracticeAttemptService {
 
   private async resolvePool(
     userId: string,
-    sourceType: PracticeSourceType,
+    sourceType: Exclude<PracticeSourceType, 'diagnostic' | 'random'>,
     sourceId: string,
   ): Promise<{
     programId: string;
@@ -212,6 +234,9 @@ export class PracticeAttemptService {
           answerKey: q.answerKey,
           explanation: q.explanation,
           detailedSolutionJson: q.detailedSolutionJson,
+          groupKey: q.groupKey,
+          groupOrder: q.groupOrder,
+          group: q.groupJson,
         })),
       };
     }
@@ -293,6 +318,9 @@ export class PracticeAttemptService {
         answerKey: q.answerKey,
         explanation: q.explanation,
         detailedSolutionJson: q.detailedSolutionJson,
+        groupKey: q.groupKey,
+        groupOrder: q.groupOrder,
+        group: q.groupJson,
       })),
     };
   }
@@ -310,6 +338,9 @@ export class PracticeAttemptService {
       status: row.status as 'in_progress' | 'submitted' | 'abandoned',
       correctCount: row.correctCount,
       scorePercentage: row.scorePercentage,
+      timed: row.timed,
+      durationSeconds: row.durationSeconds,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
       startedAt: row.startedAt.toISOString(),
       submittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
       questions: row.questionSnapshotJson.map((item) => {
@@ -323,6 +354,9 @@ export class PracticeAttemptService {
             diagramSvg: item.diagramSvg,
             choices: item.choices,
             selectedAnswer,
+            groupId: item.groupKey ?? null,
+            groupOrder: item.groupOrder ?? null,
+            group: item.group ?? null,
           };
         }
         const isCorrect =
@@ -340,8 +374,28 @@ export class PracticeAttemptService {
           correctAnswer: item.answerKey,
           explanation: item.explanation,
           detailedSolution: parseDetailedSolutionJson(item.detailedSolutionJson),
+          groupId: item.groupKey ?? null,
+          groupOrder: item.groupOrder ?? null,
+          group: item.group ?? null,
         };
       }),
+    };
+  }
+
+  private toSummaryDto(
+    row: typeof practiceAttempts.$inferSelect,
+  ): PracticeAttemptSummaryDto {
+    return {
+      id: row.id,
+      sourceTitle: row.sourceTitle,
+      questionCount: row.questionCount,
+      status: row.status as 'in_progress' | 'submitted' | 'abandoned',
+      correctCount: row.correctCount,
+      scorePercentage: row.scorePercentage,
+      timed: row.timed,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      startedAt: row.startedAt.toISOString(),
+      submittedAt: row.submittedAt?.toISOString() ?? null,
     };
   }
 
@@ -553,7 +607,7 @@ export class PracticeAttemptService {
 
   async getAvailability(
     userId: string,
-    sourceType: PracticeSourceType,
+    sourceType: PracticeAvailabilitySourceType,
     sourceId: string,
   ): Promise<PracticeAvailabilityDto> {
     const { sourceTitle, pool } = await this.resolvePool(
@@ -577,11 +631,90 @@ export class PracticeAttemptService {
     userId: string,
     dto: StartPracticeAttemptDto,
   ): Promise<PracticeAttemptDto> {
-    const { programId, sourceTitle, pool } = await this.resolvePool(
-      userId,
-      dto.sourceType,
-      dto.sourceId,
-    );
+    if (dto.timed && (!dto.durationSeconds || dto.durationSeconds < 1)) {
+      throw new BadRequestException(
+        'A timed practice attempt needs a positive duration.',
+      );
+    }
+    if (!dto.timed && dto.durationSeconds !== undefined) {
+      throw new BadRequestException(
+        'An untimed practice attempt cannot have a duration.',
+      );
+    }
+
+    let programId: string;
+    let sourceTitle: string;
+    let pool: SnapshotItem[];
+    if (dto.sourceType === 'random') {
+      if (!dto.questionIds || dto.questionIds.length !== dto.questionCount) {
+        throw new BadRequestException(
+          'Provide the selected question IDs for random practice.',
+        );
+      }
+
+      const registered = await this.coursesService.isRegistered(
+        userId,
+        dto.sourceId,
+      );
+      if (!registered) {
+        throw new ForbiddenException('Program registration required');
+      }
+      const entitled = await this.paymentsService.hasActiveEntitlement(
+        userId,
+        dto.sourceId,
+      );
+      const rows = await this.requireDb()
+        .select({
+          questionId: questions.id,
+          subjectId: questions.subjectId,
+          subjectCode: subjects.code,
+          type: questions.type,
+          prompt: questions.prompt,
+          diagramSvg: questions.diagramSvg,
+          choicesJson: questions.choicesJson,
+          answerKey: questions.answerKey,
+          explanation: questions.explanation,
+          detailedSolutionJson: questions.detailedSolutionJson,
+          groupKey: questions.groupKey,
+          groupOrder: questions.groupOrder,
+          groupJson: questions.groupJson,
+          isFreePreview: questions.isFreePreview,
+        })
+        .from(questions)
+        .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+        .where(eq(subjects.programId, dto.sourceId));
+      pool = rows
+        .filter((question) => entitled || question.isFreePreview)
+        .map((question) => ({
+          questionId: question.questionId,
+          subjectId: question.subjectId,
+          subjectCode: question.subjectCode,
+          type: question.type,
+          prompt: question.prompt,
+          diagramSvg: question.diagramSvg,
+          choices: parseChoices(question.choicesJson),
+          answerKey: question.answerKey,
+          explanation: question.explanation,
+          detailedSolutionJson: question.detailedSolutionJson,
+          groupKey: question.groupKey,
+          groupOrder: question.groupOrder,
+          group: question.groupJson,
+        }));
+      pool = selectQuestionsByIds(pool, dto.questionIds);
+      programId = dto.sourceId;
+      sourceTitle = dto.sourceTitle?.trim() || 'Random Practice';
+    } else {
+      if (dto.questionIds) {
+        throw new BadRequestException(
+          'Selected question IDs are only supported for random practice.',
+        );
+      }
+      ({ programId, sourceTitle, pool } = await this.resolvePool(
+        userId,
+        dto.sourceType,
+        dto.sourceId,
+      ));
+    }
     if (pool.length === 0) {
       throw new BadRequestException(
         'No eligible practice questions are available for this source.',
@@ -593,7 +726,11 @@ export class PracticeAttemptService {
       );
     }
 
-    const selected = shuffle(pool).slice(0, dto.questionCount);
+    const selected =
+      dto.sourceType === 'random'
+        ? pool
+        : shuffle(pool).slice(0, dto.questionCount);
+    const startedAt = new Date();
     const [created] = await this.requireDb()
       .insert(practiceAttempts)
       .values({
@@ -607,10 +744,35 @@ export class PracticeAttemptService {
         questionSnapshotJson: selected,
         answersJson: {},
         status: 'in_progress',
+        timed: Boolean(dto.timed),
+        durationSeconds: dto.timed ? dto.durationSeconds! : null,
+        expiresAt: dto.timed
+          ? new Date(startedAt.getTime() + dto.durationSeconds! * 1000)
+          : null,
+        startedAt,
       })
       .returning();
 
     return this.toDto(created);
+  }
+
+  async listGeneratedAttempts(
+    userId: string,
+    programId: string,
+  ): Promise<PracticeAttemptSummaryDto[]> {
+    const rows = await this.requireDb()
+      .select()
+      .from(practiceAttempts)
+      .where(
+        and(
+          eq(practiceAttempts.userId, userId),
+          eq(practiceAttempts.programId, programId),
+          eq(practiceAttempts.timed, true),
+        ),
+      )
+      .orderBy(desc(practiceAttempts.startedAt))
+      .limit(20);
+    return rows.map((row) => this.toSummaryDto(row));
   }
 
   async getAttempt(
@@ -625,7 +787,60 @@ export class PracticeAttemptService {
     if (!row || row.userId !== userId) {
       throw new NotFoundException('Practice attempt not found');
     }
+    if (
+      row.status === 'in_progress' &&
+      row.timed &&
+      row.expiresAt &&
+      row.expiresAt.getTime() <= Date.now()
+    ) {
+      return this.submitAttempt(userId, attemptId, { answers: [] });
+    }
     return this.toDto(row);
+  }
+
+  async saveAnswer(
+    userId: string,
+    attemptId: string,
+    dto: SavePracticeAttemptAnswerDto,
+  ): Promise<void> {
+    const db = this.requireDb();
+    const [row] = await db
+      .select()
+      .from(practiceAttempts)
+      .where(eq(practiceAttempts.id, attemptId))
+      .limit(1);
+    if (!row || row.userId !== userId) {
+      throw new NotFoundException('Practice attempt not found');
+    }
+    if (row.status !== 'in_progress') {
+      throw new BadRequestException('Practice attempt is already finalized.');
+    }
+    if (!row.questionSnapshotJson.some((q) => q.questionId === dto.questionId)) {
+      throw new NotFoundException('Question is not part of this practice attempt.');
+    }
+    if (row.timed && row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
+      await this.submitAttempt(userId, attemptId, { answers: [] });
+      throw new BadRequestException('Timed practice attempt has expired.');
+    }
+
+    const [updated] = await db
+      .update(practiceAttempts)
+      .set({
+        answersJson: sql`${practiceAttempts.answersJson} || ${JSON.stringify({
+          [dto.questionId]: dto.answer,
+        })}::jsonb`,
+      })
+      .where(
+        and(
+          eq(practiceAttempts.id, attemptId),
+          eq(practiceAttempts.userId, userId),
+          eq(practiceAttempts.status, 'in_progress'),
+        ),
+      )
+      .returning({ id: practiceAttempts.id });
+    if (!updated) {
+      throw new BadRequestException('Practice attempt is already finalized.');
+    }
   }
 
   async submitAttempt(
@@ -646,7 +861,7 @@ export class PracticeAttemptService {
       return this.toDto(row);
     }
 
-    const answerMap: Record<string, string> = {};
+    const answerMap: Record<string, string> = { ...row.answersJson };
     for (const entry of dto.answers) {
       answerMap[entry.questionId] = entry.answer;
     }

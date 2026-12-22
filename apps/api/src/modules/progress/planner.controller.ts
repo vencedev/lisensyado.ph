@@ -72,6 +72,7 @@ export class PlannerController {
       req.user.id,
       programId,
       dto.dailyMinutes,
+      dto.studyMethod,
     );
   }
 
@@ -87,6 +88,7 @@ export class PlannerController {
       req.user.id,
       programId,
       dto.dailyMinutes,
+      dto.studyMethod,
     );
   }
 

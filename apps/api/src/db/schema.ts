@@ -442,6 +442,16 @@ export const lessonMaterials = pgTable(
   ],
 );
 
+export type QuestionGroupSnapshot = {
+  id: string;
+  label: string;
+  answerSource?: string;
+  stem: string;
+  diagram?: { svg: string; alt: string; caption?: string };
+  image?: { url: string; alt: string; caption?: string };
+  table?: { headers: unknown[]; rows: unknown[][] };
+};
+
 export const questions = pgTable(
   'questions',
   {
@@ -458,6 +468,9 @@ export const questions = pgTable(
     answerKey: text('answer_key').notNull(),
     explanation: text('explanation').notNull(),
     detailedSolutionJson: text('detailed_solution_json'),
+    groupKey: text('group_key'),
+    groupOrder: integer('group_order'),
+    groupJson: jsonb('group_json').$type<QuestionGroupSnapshot | null>(),
     isFreePreview: boolean('is_free_preview').notNull().default(false),
     version: integer('version').notNull().default(1),
     sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
@@ -1185,6 +1198,9 @@ export const practiceAttempts = pgTable(
           answerKey: string;
           explanation: string;
           detailedSolutionJson: string | null;
+          groupKey?: string | null;
+          groupOrder?: number | null;
+          group?: QuestionGroupSnapshot | null;
         }>
       >()
       .notNull(),
@@ -1195,6 +1211,9 @@ export const practiceAttempts = pgTable(
     correctCount: integer('correct_count'),
     scorePercentage: integer('score_percentage'),
     status: text('status').notNull().default('in_progress'),
+    timed: boolean('timed').notNull().default(false),
+    durationSeconds: integer('duration_seconds'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1208,7 +1227,7 @@ export const practiceAttempts = pgTable(
     ),
     check(
       'practice_attempts_source_type_check',
-      sql`${table.sourceType} IN ('topic', 'lesson', 'diagnostic')`,
+      sql`${table.sourceType} IN ('topic', 'lesson', 'diagnostic', 'random')`,
     ),
     check(
       'practice_attempts_status_check',
@@ -1217,6 +1236,10 @@ export const practiceAttempts = pgTable(
     check(
       'practice_attempts_counts_check',
       sql`${table.requestedQuestionCount} > 0 AND ${table.questionCount} > 0`,
+    ),
+    check(
+      'practice_attempts_timer_check',
+      sql`(${table.timed} = false AND ${table.durationSeconds} IS NULL AND ${table.expiresAt} IS NULL) OR (${table.timed} = true AND ${table.durationSeconds} > 0 AND ${table.expiresAt} IS NOT NULL)`,
     ),
   ],
 );

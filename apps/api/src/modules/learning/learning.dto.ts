@@ -170,6 +170,23 @@ export class PracticeQuestionDto {
 
   @ApiProperty({ type: [String] })
   choices!: string[];
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  groupId?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  groupOrder?: number | null;
+
+  @ApiPropertyOptional({ type: Object, nullable: true })
+  group?: {
+    id: string;
+    label: string;
+    answerSource?: string;
+    stem: string;
+    diagram?: { svg: string; alt: string; caption?: string };
+    image?: { url: string; alt: string; caption?: string };
+    table?: { headers: unknown[]; rows: unknown[][] };
+  } | null;
 }
 
 export class LessonFlashcardDto {

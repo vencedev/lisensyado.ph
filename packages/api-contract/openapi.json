@@ -4116,8 +4116,7 @@
             "schema": {
               "enum": [
                 "topic",
-                "lesson",
-                "diagnostic"
+                "lesson"
               ],
               "type": "string"
             }
@@ -4264,6 +4263,42 @@
         "tags": [
           "learning"
         ]
+      },
+      "get": {
+        "operationId": "PracticeAttemptController_listGeneratedAttempts",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PracticeAttemptSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
       }
     },
     "/learning/practice/attempts/{attemptId}": {
@@ -4289,6 +4324,44 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/practice/attempts/{attemptId}/answers": {
+      "put": {
+        "operationId": "PracticeAttemptController_saveAnswer",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePracticeAttemptAnswerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
           }
         },
         "security": [
@@ -8993,6 +9066,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupOrder": {
+            "type": "number",
+            "nullable": true
+          },
+          "group": {
+            "type": "object",
+            "nullable": true
           }
         },
         "required": [
@@ -10022,8 +10107,7 @@
             "type": "string",
             "enum": [
               "topic",
-              "lesson",
-              "diagnostic"
+              "lesson"
             ]
           },
           "sourceId": {
@@ -10128,6 +10212,18 @@
                 "$ref": "#/components/schemas/DetailedSolutionDto"
               }
             ]
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupOrder": {
+            "type": "number",
+            "nullable": true
+          },
+          "group": {
+            "type": "object",
+            "nullable": true
           }
         },
         "required": [
@@ -10155,7 +10251,8 @@
             "enum": [
               "topic",
               "lesson",
-              "diagnostic"
+              "diagnostic",
+              "random"
             ]
           },
           "sourceId": {
@@ -10187,6 +10284,18 @@
             "type": "number",
             "nullable": true
           },
+          "timed": {
+            "type": "boolean"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "startedAt": {
             "type": "string",
             "format": "date-time"
@@ -10214,6 +10323,9 @@
           "status",
           "correctCount",
           "scorePercentage",
+          "timed",
+          "durationSeconds",
+          "expiresAt",
           "startedAt",
           "submittedAt",
           "questions"
@@ -10227,7 +10339,7 @@
             "enum": [
               "topic",
               "lesson",
-              "diagnostic"
+              "random"
             ]
           },
           "sourceId": {
@@ -10238,12 +10350,108 @@
             "type": "number",
             "minimum": 1,
             "maximum": 50
+          },
+          "questionIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "sourceTitle": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "timed": {
+            "type": "boolean"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "minimum": 1
           }
         },
         "required": [
           "sourceType",
           "sourceId",
           "questionCount"
+        ]
+      },
+      "PracticeAttemptSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceTitle": {
+            "type": "string"
+          },
+          "questionCount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_progress",
+              "submitted",
+              "abandoned"
+            ]
+          },
+          "correctCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "scorePercentage": {
+            "type": "number",
+            "nullable": true
+          },
+          "timed": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "sourceTitle",
+          "questionCount",
+          "status",
+          "correctCount",
+          "scorePercentage",
+          "timed",
+          "expiresAt",
+          "startedAt",
+          "submittedAt"
+        ]
+      },
+      "SavePracticeAttemptAnswerDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
         ]
       },
       "PracticeAttemptAnswerInputDto": {

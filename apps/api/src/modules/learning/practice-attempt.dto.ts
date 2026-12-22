@@ -3,11 +3,14 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
+  IsBoolean,
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Max,
   Min,
   ValidateNested,
@@ -16,8 +19,23 @@ import { Type } from 'class-transformer';
 import { DetailedSolutionDto } from '../content/content.dto.js';
 
 export const MAX_PRACTICE_QUESTIONS = 50;
-export const PRACTICE_SOURCE_TYPES = ['topic', 'lesson', 'diagnostic'] as const;
+export const PRACTICE_SOURCE_TYPES = [
+  'topic',
+  'lesson',
+  'diagnostic',
+  'random',
+] as const;
 export type PracticeSourceType = (typeof PRACTICE_SOURCE_TYPES)[number];
+export const PRACTICE_AVAILABILITY_SOURCE_TYPES = ['topic', 'lesson'] as const;
+export type PracticeAvailabilitySourceType =
+  (typeof PRACTICE_AVAILABILITY_SOURCE_TYPES)[number];
+export const PRACTICE_START_SOURCE_TYPES = [
+  'topic',
+  'lesson',
+  'random',
+] as const;
+export type PracticeStartSourceType =
+  (typeof PRACTICE_START_SOURCE_TYPES)[number];
 
 export class StartDiagnosticAttemptDto {
   @ApiProperty({ format: 'uuid' })
@@ -62,8 +80,8 @@ export class LatestDiagnosticPerformanceDto {
 }
 
 export class PracticeAvailabilityDto {
-  @ApiProperty({ enum: PRACTICE_SOURCE_TYPES })
-  sourceType!: PracticeSourceType;
+  @ApiProperty({ enum: PRACTICE_AVAILABILITY_SOURCE_TYPES })
+  sourceType!: PracticeAvailabilitySourceType;
 
   @ApiProperty({ format: 'uuid' })
   sourceId!: string;
@@ -82,9 +100,9 @@ export class PracticeAvailabilityDto {
 }
 
 export class StartPracticeAttemptDto {
-  @ApiProperty({ enum: PRACTICE_SOURCE_TYPES })
-  @IsIn(PRACTICE_SOURCE_TYPES)
-  sourceType!: PracticeSourceType;
+  @ApiProperty({ enum: PRACTICE_START_SOURCE_TYPES })
+  @IsIn(PRACTICE_START_SOURCE_TYPES)
+  sourceType!: PracticeStartSourceType;
 
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -95,6 +113,43 @@ export class StartPracticeAttemptDto {
   @Min(1)
   @Max(MAX_PRACTICE_QUESTIONS)
   questionCount!: number;
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', maxItems: MAX_PRACTICE_QUESTIONS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_PRACTICE_QUESTIONS)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  questionIds?: string[];
+
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  sourceTitle?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  timed?: boolean;
+
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  durationSeconds?: number;
+}
+
+export class SavePracticeAttemptAnswerDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  questionId!: string;
+
+  @ApiProperty({ maxLength: 500 })
+  @IsString()
+  @MaxLength(500)
+  answer!: string;
 }
 
 export class PracticeAttemptQuestionDto {
@@ -130,6 +185,23 @@ export class PracticeAttemptQuestionDto {
 
   @ApiPropertyOptional({ type: DetailedSolutionDto, nullable: true })
   detailedSolution?: DetailedSolutionDto | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  groupId?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  groupOrder?: number | null;
+
+  @ApiPropertyOptional({ type: Object, nullable: true })
+  group?: {
+    id: string;
+    label: string;
+    answerSource?: string;
+    stem: string;
+    diagram?: { svg: string; alt: string; caption?: string };
+    image?: { url: string; alt: string; caption?: string };
+    table?: { headers: unknown[]; rows: unknown[][] };
+  } | null;
 }
 
 export class PracticeAttemptDto {
@@ -163,6 +235,15 @@ export class PracticeAttemptDto {
   @ApiProperty({ type: Number, nullable: true })
   scorePercentage!: number | null;
 
+  @ApiProperty()
+  timed!: boolean;
+
+  @ApiProperty({ type: Number, nullable: true })
+  durationSeconds!: number | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  expiresAt!: string | null;
+
   @ApiProperty({ format: 'date-time' })
   startedAt!: string;
 
@@ -171,6 +252,38 @@ export class PracticeAttemptDto {
 
   @ApiProperty({ type: [PracticeAttemptQuestionDto] })
   questions!: PracticeAttemptQuestionDto[];
+}
+
+export class PracticeAttemptSummaryDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  sourceTitle!: string;
+
+  @ApiProperty()
+  questionCount!: number;
+
+  @ApiProperty({ enum: ['in_progress', 'submitted', 'abandoned'] })
+  status!: 'in_progress' | 'submitted' | 'abandoned';
+
+  @ApiProperty({ type: Number, nullable: true })
+  correctCount!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  scorePercentage!: number | null;
+
+  @ApiProperty()
+  timed!: boolean;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  expiresAt!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  startedAt!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  submittedAt!: string | null;
 }
 
 export class PracticeAttemptAnswerInputDto {

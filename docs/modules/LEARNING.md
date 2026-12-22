@@ -19,6 +19,13 @@ Dependencies are through public module interfaces, not private repositories/enti
 - practice activity if not a formal exam
 - learning event emission
 
+Timed Practice attempts are stored as user-owned sessions. The Practice Center
+shows the latest timed session for the active Program and keeps older timed
+sessions in a “Show more” dialog; untimed practice is not included in history.
+An active timed session resumes with its saved answers and original server
+expiry time. These timed drills remain learning activities, not Formal Exams or
+authoritative licensure assessment scores.
+
 ## Approved learner navigation behavior
 
 - **Subjects & Lessons** suggests matching Topics and Lesson titles while
@@ -36,7 +43,8 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 ## Boundary rules
 
-- Do not own formal exam attempts or authoritative scores.
+- Do not own Formal Exam attempts or authoritative licensure assessment scores.
+- Persist Practice session history and active timed Practice state in PostgreSQL.
 - Persist durable activity in PostgreSQL; Redis may accelerate ephemeral state.
 
 ## Persistence and API

@@ -2374,7 +2374,7 @@ test.describe("Lisensyado E2E journeys", () => {
     );
   });
 
-  test("mobile lesson cards remain inside the lesson grid", async ({
+  test("mobile lesson actions and Practice filters preserve lesson scope", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 383, height: 800 });
@@ -2391,6 +2391,8 @@ test.describe("Lisensyado E2E journeys", () => {
               targetExamDate: null,
               avatarUrl: null,
             }
+          : pathname === "/auth/portal-access"
+            ? { capabilities: [], staffRoles: [] }
           : pathname === "/programs/registrations"
             ? [
                 {
@@ -2413,9 +2415,43 @@ test.describe("Lisensyado E2E journeys", () => {
                       completed: false,
                     },
                   ],
-                  practiceQuestions: [],
+                  practiceQuestions: [
+                    {
+                      id: "mobile-practice-question",
+                      subjectCode: "MSTE",
+                      sourceLessonId: "long-title-lesson",
+                      lessonTitle:
+                        "Engineering Economy: Simple & Compound Interest",
+                      type: "mcq",
+                      prompt: "Mobile practice question",
+                      diagramSvg: null,
+                      tags: [],
+                      choices: ["A", "B"],
+                    },
+                  ],
                   flashcards: [],
                 }
+              : pathname === "/learning/lessons/long-title-lesson/practice"
+                ? {
+                    lessonId: "long-title-lesson",
+                    lessonTitle:
+                      "Engineering Economy: Simple & Compound Interest",
+                    subjectCode: "MSTE",
+                    questions: [],
+                    progress: {
+                      attemptsCount: 0,
+                      bestScore: 0,
+                      totalQuestions: 0,
+                      bestPercentage: 0,
+                      perfected: false,
+                    },
+                  }
+                : pathname === "/learning/lessons/long-title-lesson/document"
+                  ? {
+                      title:
+                        "Engineering Economy: Simple & Compound Interest",
+                      blocks: [],
+                    }
               : [];
 
       await route.fulfill({
@@ -2434,6 +2470,47 @@ test.describe("Lisensyado E2E journeys", () => {
 
     if (!box) throw new Error("Lesson selector is not visible");
     expect(box.x + box.width).toBeLessThanOrEqual(384);
+    await lesson.click();
+
+    const goToQuestions = page.getByRole("link", { name: "Go to questions" });
+    const goToFlashcards = page.getByRole("link", { name: "Go to flashcards" });
+    const questionsBox = await goToQuestions.boundingBox();
+    const flashcardsBox = await goToFlashcards.boundingBox();
+    expect(
+      Math.abs((flashcardsBox?.width ?? 0) - (questionsBox?.width ?? 0)),
+    ).toBeLessThan(1);
+    expect(flashcardsBox?.y).toBeGreaterThan(questionsBox?.y ?? 0);
+    expect(
+      (flashcardsBox?.x ?? 0) + (flashcardsBox?.width ?? 0),
+    ).toBeLessThanOrEqual(384);
+
+    await goToQuestions.click();
+    await expect(page).toHaveURL(
+      /\/practice\?lessonId=long-title-lesson$/,
+    );
+    await expect(
+      page.getByRole("status").filter({ hasText: "Questions filtered for" }),
+    ).toContainText("Engineering Economy: Simple & Compound Interest");
+
+    const questionSourceFilter = page.getByRole("group", {
+      name: "Filter question source",
+    });
+    const allProblemsButton = questionSourceFilter.getByRole("button", {
+      name: /All Problems/,
+    });
+    const pastBoardButton = questionSourceFilter.getByRole("button", {
+      name: /Past Board Exams Only/,
+    });
+    const allProblemsBox = await allProblemsButton.boundingBox();
+    const pastBoardBox = await pastBoardButton.boundingBox();
+    const filterBox = await questionSourceFilter.boundingBox();
+    expect(
+      Math.abs((pastBoardBox?.width ?? 0) - (allProblemsBox?.width ?? 0)),
+    ).toBeLessThan(1);
+    expect(pastBoardBox?.y).toBeGreaterThan(allProblemsBox?.y ?? 0);
+    expect((filterBox?.x ?? 0) + (filterBox?.width ?? 0)).toBeLessThanOrEqual(
+      384,
+    );
   });
 
   test("mobile navigation expands to show additional app functions", async ({
@@ -3735,8 +3812,168 @@ test.describe("Lisensyado E2E journeys", () => {
   test("flashcards empty state prompts to activate on lessons and practice center supports cards, past board filter, random and timed practice", async ({
     page,
   }) => {
+    const questions = [
+      {
+        id: "q-board",
+        subjectId: "sub-mste",
+        subjectCode: "MSTE",
+        sourceLessonId: "lesson-1",
+        lessonTitle: "Integral Calculus 1",
+        type: "mcq",
+        prompt: "[Past CE Board Exam: Nov 2019] Area under curve?",
+        diagramSvg: null,
+        difficulty: "medium",
+        tags: ["Past Board Exam", "CE Board - Nov 2019"],
+        choices: ["A. 1.000", "B. 2.828"],
+      },
+      {
+        id: "q-regular",
+        subjectId: "sub-mste",
+        subjectCode: "MSTE",
+        sourceLessonId: "lesson-1",
+        lessonTitle: "Integral Calculus 1",
+        type: "mcq",
+        prompt: "Derivative of sin x?",
+        diagramSvg: null,
+        difficulty: "medium",
+        tags: [],
+        choices: ["A. cos x", "B. -cos x"],
+      },
+    ];
+    const savedAnswers: Record<string, string> = {};
+    let activeExpiresAt = "";
+    let attemptStarted = false;
+    let attemptSubmitted = false;
+    let attemptQuestions = questions;
+    const makeAttempt = () => {
+      const correctCount = attemptQuestions.filter(
+        (question) =>
+          savedAnswers[question.id] ===
+          (question.id === "q-board" ? "B. 2.828" : "A. cos x"),
+      ).length;
+      return {
+        id: "attempt-1",
+        programId: "prog-ce",
+        sourceType: "random",
+        sourceId: "prog-ce",
+        sourceTitle: "Random Practice (1 question)",
+        requestedQuestionCount: attemptQuestions.length,
+        questionCount: attemptQuestions.length,
+        status: attemptSubmitted ? "submitted" : "in_progress",
+        correctCount: attemptSubmitted ? correctCount : null,
+        scorePercentage: attemptSubmitted
+          ? Math.round((correctCount / attemptQuestions.length) * 100)
+          : null,
+        timed: true,
+        durationSeconds: 360,
+        expiresAt: activeExpiresAt,
+        startedAt: new Date().toISOString(),
+        submittedAt: attemptSubmitted ? new Date().toISOString() : null,
+        questions: attemptQuestions.map((question) => ({
+          questionId: question.id,
+          subjectCode: question.subjectCode,
+          type: question.type,
+          prompt: question.prompt,
+          diagramSvg: question.diagramSvg,
+          choices: question.choices,
+          selectedAnswer: savedAnswers[question.id] ?? null,
+          ...(attemptSubmitted
+            ? {
+                isCorrect:
+                  savedAnswers[question.id] ===
+                  (question.id === "q-board" ? "B. 2.828" : "A. cos x"),
+                correctAnswer:
+                  question.id === "q-board" ? "B. 2.828" : "A. cos x",
+                explanation: "Area is 2 sqrt(2).",
+                detailedSolution: null,
+              }
+            : {}),
+        })),
+      };
+    };
+
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
+      const method = route.request().method();
+      if (pathname === "/learning/practice/attempts" && method === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            attemptStarted
+              ? [
+                  {
+                    id: "attempt-1",
+                    sourceTitle: "Random Practice (1 question)",
+                    questionCount: attemptQuestions.length,
+                    status: attemptSubmitted ? "submitted" : "in_progress",
+                    correctCount: attemptSubmitted ? 1 : null,
+                    scorePercentage: attemptSubmitted ? 100 : null,
+                    timed: true,
+                    expiresAt: activeExpiresAt,
+                    startedAt: new Date().toISOString(),
+                    submittedAt: attemptSubmitted
+                      ? new Date().toISOString()
+                      : null,
+                  },
+                ]
+              : [],
+          ),
+        });
+        return;
+      }
+      if (pathname === "/learning/practice/attempts" && method === "POST") {
+        const body = route.request().postDataJSON();
+        attemptStarted = true;
+        attemptQuestions = questions.filter((question) =>
+          body.questionIds.includes(question.id),
+        );
+        activeExpiresAt = new Date(
+          Date.now() + body.durationSeconds * 1000,
+        ).toISOString();
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify(makeAttempt()),
+        });
+        return;
+      }
+      if (
+        pathname === "/learning/practice/attempts/attempt-1" &&
+        method === "GET"
+      ) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(makeAttempt()),
+        });
+        return;
+      }
+      if (
+        pathname === "/learning/practice/attempts/attempt-1/answers" &&
+        method === "PUT"
+      ) {
+        const { questionId, answer } = route.request().postDataJSON();
+        savedAnswers[questionId] = answer;
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      if (
+        pathname === "/learning/practice/attempts/attempt-1/submit" &&
+        method === "POST"
+      ) {
+        const { answers } = route.request().postDataJSON();
+        for (const { questionId, answer } of answers) {
+          savedAnswers[questionId] = answer;
+        }
+        attemptSubmitted = true;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(makeAttempt()),
+        });
+        return;
+      }
       if (pathname === "/learning/practice/check") {
         const body = route.request().postDataJSON() as {
           questionId: string;
@@ -3802,32 +4039,7 @@ test.describe("Lisensyado E2E journeys", () => {
                         materials: [],
                       },
                     ],
-                    practiceQuestions: [
-                      {
-                        id: "q-board",
-                        subjectId: "sub-mste",
-                        subjectCode: "MSTE",
-                        sourceLessonId: "lesson-1",
-                        lessonTitle: "Integral Calculus 1",
-                        type: "mcq",
-                        prompt: "[Past CE Board Exam: Nov 2019] Area under curve?",
-                        diagramSvg: null,
-                        tags: ["Past Board Exam", "CE Board - Nov 2019"],
-                        choices: ["A. 1.000", "B. 2.828"],
-                      },
-                      {
-                        id: "q-regular",
-                        subjectId: "sub-mste",
-                        subjectCode: "MSTE",
-                        sourceLessonId: "lesson-1",
-                        lessonTitle: "Integral Calculus 1",
-                        type: "mcq",
-                        prompt: "Derivative of sin x?",
-                        diagramSvg: null,
-                        tags: [],
-                        choices: ["A. cos x", "B. -cos x"],
-                      },
-                    ],
+                    practiceQuestions: questions,
                     flashcards: [],
                   }
                 : [];
@@ -3877,15 +4089,24 @@ test.describe("Lisensyado E2E journeys", () => {
       }),
     ).toBeVisible();
 
-    await page.getByLabel(/Timed practice \(Board Exam mode\)/i).check();
-    const timerInput = page.getByLabel("Timer (HH:MM:SS)");
-    await expect(timerInput).toHaveValue("00:04:00");
-    await timerInput.fill("00:06:00");
     await page
       .getByRole("button", { name: /Generate Random Practice/i })
       .click();
+    const modeDialog = page.getByRole("dialog", {
+      name: "Choose practice mode",
+    });
+    await expect(modeDialog).toBeVisible();
+    await modeDialog
+      .getByRole("radio", { name: /Timed practice \(Board Exam mode\)/i })
+      .check();
+    const timerInput = modeDialog.getByLabel("Timer (HH:MM:SS)");
+    await expect(timerInput).toHaveValue("00:04:00");
+    await timerInput.fill("00:06:00");
+    await modeDialog
+      .getByRole("button", { name: "Start timed practice" })
+      .click();
 
-    await expect(page.getByText("Time left: 00:06:00")).toBeVisible();
+    await expect(page.getByText(/^Time left: 00:0[56]:\d\d$/)).toBeVisible();
     await page.getByRole("button", { name: "B. 2.828" }).click();
     await page.getByRole("button", { name: "Finish & Score" }).click();
     await expect(page.getByRole("status")).toContainText(

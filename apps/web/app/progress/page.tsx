@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { MathText } from "@/components/content/MathText";
 import { StudyTimerWidget } from "@/components/learning/StudyTimerWidget";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
@@ -263,10 +264,10 @@ export default function ProgressPage() {
                           </span>
                         </div>
                         <h3 className="mt-2 text-sm font-bold text-[#1E3524] dark:text-[#E8FFD7]">
-                          {rec.title}
+                          <MathText text={rec.title} />
                         </h3>
                         <p className="mt-1 text-xs text-[#5E7463] dark:text-[#9BB59E]">
-                          {rec.description}
+                          <MathText text={rec.description} />
                         </p>
                       </div>
 
@@ -447,7 +448,7 @@ export default function ProgressPage() {
                     >
                       <div>
                         <p className="text-sm font-semibold text-[#1E3524] dark:text-[#E8FFD7]">
-                          {exam.examTitle}
+                          <MathText text={exam.examTitle} />
                         </p>
                         <p className="text-xs text-[#5E7463] dark:text-[#9BB59E]">
                           {exam.status.toUpperCase()} ·{" "}

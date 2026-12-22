@@ -1018,16 +1018,16 @@ export function SubjectsLessonsView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-bold text-ink">Lesson reader</h4>
                   {!previewMode && (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                       <Link
                         href={`/practice?lessonId=${encodeURIComponent(activeLesson.id)}`}
-                        className="rounded-xl border border-accent px-3 py-2 text-xs font-bold text-accent hover:bg-surface-soft"
+                        className="w-full rounded-xl border border-accent px-3 py-2 text-center text-xs font-bold text-accent hover:bg-surface-soft sm:w-auto"
                       >
                         Go to questions
                       </Link>
                       <Link
                         href={`/flash-cards?lessonId=${encodeURIComponent(activeLesson.id)}&programId=${encodeURIComponent(programId)}`}
-                        className="rounded-xl border border-accent px-3 py-2 text-xs font-bold text-accent hover:bg-surface-soft"
+                        className="w-full rounded-xl border border-accent px-3 py-2 text-center text-xs font-bold text-accent hover:bg-surface-soft sm:w-auto"
                       >
                         Go to flashcards
                       </Link>

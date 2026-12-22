@@ -452,7 +452,7 @@ function WorkspaceShellInner({
   return (
     <div
       data-theme={isDark ? "dark" : "light"}
-      className="min-h-screen w-full overflow-x-hidden transition-colors duration-300 motion-reduce:transition-none"
+      className="min-h-screen w-full overflow-x-clip transition-colors duration-300 motion-reduce:transition-none"
       style={{
         fontFamily:
           "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
