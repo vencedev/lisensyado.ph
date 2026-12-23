@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Patch,
   Post,
   Req,
@@ -18,7 +19,9 @@ import {
   ProfileImageUploadRequestDto,
   ProfileImageUploadUrlDto,
   SetProfileImageDto,
+  UpdatePresenceDto,
   UpdateUserProfileDto,
+  UserPresenceDto,
   UserProfileDto,
 } from './users.dto.js';
 import { UsersService } from './users.service.js';
@@ -59,5 +62,20 @@ export class UsersController {
     @Body() dto: SetProfileImageDto,
   ): Promise<UserProfileDto> {
     return this.usersService.setProfileImage(req.user.id, dto.objectKey);
+  }
+
+  @Get('me/presence')
+  @ApiOkResponse({ type: UserPresenceDto })
+  getPresence(@Req() req: AuthenticatedRequest): Promise<UserPresenceDto> {
+    return this.usersService.getPresence(req.user.id);
+  }
+
+  @Post('me/presence')
+  @ApiOkResponse({ type: UserPresenceDto })
+  updatePresence(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: UpdatePresenceDto,
+  ): Promise<UserPresenceDto> {
+    return this.usersService.updatePresence(req.user.id, dto.mode);
   }
 }

@@ -109,20 +109,22 @@ export class StartPracticeAttemptDto {
   @IsUUID()
   sourceId!: string;
 
-  @ApiProperty({ minimum: 1, maximum: MAX_PRACTICE_QUESTIONS })
+  @ApiProperty({
+    minimum: 1,
+    description:
+      'Random practice can use all selected questions; topic and lesson practice is limited to 50.',
+  })
   @IsInt()
   @Min(1)
-  @Max(MAX_PRACTICE_QUESTIONS)
   questionCount!: number;
 
   @ApiPropertyOptional({
     type: [String],
     format: 'uuid',
-    maxItems: MAX_PRACTICE_QUESTIONS,
+    description: 'Selected question IDs for random practice.',
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MAX_PRACTICE_QUESTIONS)
   @ArrayUnique()
   @IsUUID('4', { each: true })
   questionIds?: string[];

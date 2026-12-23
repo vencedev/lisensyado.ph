@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsIn,
@@ -10,6 +10,10 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import {
+  PRESENCE_MODES,
+  type PresenceMode,
+} from '../../common/presence.js';
 import {
   MAX_PROFILE_IMAGE_BYTES,
   PROFILE_IMAGE_CONTENT_TYPES,
@@ -82,4 +86,22 @@ export class SetProfileImageDto {
   @MinLength(1)
   @MaxLength(512)
   objectKey!: string;
+}
+
+export class UpdatePresenceDto {
+  @ApiPropertyOptional({ enum: PRESENCE_MODES })
+  @IsOptional()
+  @IsIn(PRESENCE_MODES)
+  mode?: PresenceMode;
+}
+
+export class UserPresenceDto {
+  @ApiProperty({ enum: PRESENCE_MODES })
+  mode!: PresenceMode;
+
+  @ApiProperty({ enum: PRESENCE_MODES })
+  effectiveStatus!: PresenceMode;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastActiveAt!: string | null;
 }

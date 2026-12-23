@@ -310,6 +310,24 @@ export function FloatingPomodoroTimer({
     };
   }, [hasMounted, routeHidden, timerState.running, timerState.keepScreenAwake]);
 
+  // Sync Pomodoro running phase with user's active study presence mode.
+  useEffect(() => {
+    if (!hasMounted || routeHidden) return;
+    const nextMode = timerState.running
+      ? timerState.phase === "focus"
+        ? "focus"
+        : "break"
+      : "online";
+    void api
+      .POST("/users/me/presence", { body: { mode: nextMode } })
+      .then((res) => {
+        if (res.data) {
+          queryClient.setQueryData(["users", "presence"], res.data);
+        }
+      })
+      .catch(() => {});
+  }, [hasMounted, routeHidden, timerState.running, timerState.phase, queryClient]);
+
   // Track browser fullscreen state for the Fullscreen Focus toggle.
   useEffect(() => {
     if (!hasMounted) return;

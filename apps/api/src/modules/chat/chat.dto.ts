@@ -13,6 +13,10 @@ import {
   MinLength,
 } from 'class-validator';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../../common/image-upload.js';
+import {
+  PRESENCE_MODES,
+  type PresenceMode,
+} from '../../common/presence.js';
 
 export const CHAT_IMAGE_CONTENT_TYPES = [
   'image/png',
@@ -34,6 +38,9 @@ export class ChatUserSummaryDto {
 
   @ApiProperty({ type: String, nullable: true })
   avatarUrl!: string | null;
+
+  @ApiProperty({ enum: PRESENCE_MODES })
+  presenceStatus!: PresenceMode;
 }
 
 export class ChatRoomDto {
@@ -109,6 +116,9 @@ export class ChatMessageDto {
 
   @ApiProperty({ type: String, nullable: true })
   senderAvatarUrl!: string | null;
+
+  @ApiProperty({ enum: PRESENCE_MODES })
+  senderPresenceStatus!: PresenceMode;
 
   @ApiProperty()
   body!: string;

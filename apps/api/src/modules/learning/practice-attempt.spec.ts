@@ -1,10 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import { validate } from 'class-validator';
+import { StartPracticeAttemptDto } from './practice-attempt.dto.js';
 import {
   PracticeAttemptService,
   collectDescendantSubjectIds,
   selectQuestionsByIds,
   selectOneQuestionPerLesson,
 } from './practice-attempt.service.js';
+
+describe('StartPracticeAttemptDto', () => {
+  it('accepts random practice with more than 50 selected questions', async () => {
+    const questionIds = Array.from(
+      { length: 51 },
+      (_, index) =>
+        `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    );
+    const dto = Object.assign(new StartPracticeAttemptDto(), {
+      sourceType: 'random',
+      sourceId: '00000000-0000-4000-8000-000000000001',
+      questionCount: questionIds.length,
+      questionIds,
+    });
+
+    expect(await validate(dto)).toHaveLength(0);
+  });
+});
 
 describe('collectDescendantSubjectIds', () => {
   it('collects root topic and all nested descendant subtopics', () => {
@@ -64,34 +84,32 @@ describe('collectDescendantSubjectIds', () => {
 
   describe('PracticeAttemptService random attempts', () => {
     it('stores only selected, eligible questions and the server timer expiry', async () => {
-      const questionRows = [
-        {
-          questionId: 'q-free',
-          subjectId: 'subject-1',
-          subjectCode: 'CE',
-          type: 'mcq',
-          prompt: 'Free question',
-          diagramSvg: null,
-          choicesJson: '["A","B"]',
-          answerKey: 'A',
-          explanation: 'A',
-          detailedSolutionJson: null,
-          isFreePreview: true,
-        },
-        {
-          questionId: 'q-locked',
-          subjectId: 'subject-2',
-          subjectCode: 'CE',
-          type: 'mcq',
-          prompt: 'Locked question',
-          diagramSvg: null,
-          choicesJson: '["A","B"]',
-          answerKey: 'A',
-          explanation: 'A',
-          detailedSolutionJson: null,
-          isFreePreview: false,
-        },
-      ];
+      const questionRows = Array.from({ length: 51 }, (_, index) => ({
+        questionId: index === 0 ? 'q-free' : `q-free-${index}`,
+        subjectId: 'subject-1',
+        subjectCode: 'CE',
+        type: 'mcq',
+        prompt: `Free question ${index + 1}`,
+        diagramSvg: null,
+        choicesJson: '["A","B"]',
+        answerKey: 'A',
+        explanation: 'A',
+        detailedSolutionJson: null,
+        isFreePreview: true,
+      }));
+      questionRows.push({
+        questionId: 'q-locked',
+        subjectId: 'subject-2',
+        subjectCode: 'CE',
+        type: 'mcq',
+        prompt: 'Locked question',
+        diagramSvg: null,
+        choicesJson: '["A","B"]',
+        answerKey: 'A',
+        explanation: 'A',
+        detailedSolutionJson: null,
+        isFreePreview: false,
+      });
       let insertedValues: Record<string, unknown> | undefined;
       const db = {
         select: () => ({
@@ -153,6 +171,17 @@ describe('collectDescendantSubjectIds', () => {
           new Date(attempt.startedAt).getTime(),
       ).toBe(60_000);
 
+      const selectedQuestionIds = questionRows
+        .slice(0, 51)
+        .map((question) => question.questionId);
+      const expandedAttempt = await service.startAttempt('user-1', {
+        sourceType: 'random',
+        sourceId: 'program-1',
+        questionCount: selectedQuestionIds.length,
+        questionIds: selectedQuestionIds,
+      });
+      expect(expandedAttempt.questions).toHaveLength(51);
+
       await expect(
         service.startAttempt('user-1', {
           sourceType: 'random',
@@ -161,6 +190,24 @@ describe('collectDescendantSubjectIds', () => {
           questionIds: ['q-locked'],
         }),
       ).rejects.toThrow('One or more selected questions are unavailable.');
+    });
+
+    it('keeps topic and lesson attempts limited to 50 questions', async () => {
+      const service = new PracticeAttemptService(
+        null,
+        {} as never,
+        {} as never,
+      );
+
+      await expect(
+        service.startAttempt('user-1', {
+          sourceType: 'lesson',
+          sourceId: 'lesson-1',
+          questionCount: 51,
+        }),
+      ).rejects.toThrow(
+        'Topic and lesson practice is limited to 50 questions.',
+      );
     });
   });
 

@@ -22,8 +22,6 @@ type PracticeAttemptSummary =
   components["schemas"]["PracticeAttemptSummaryDto"];
 type SubjectTreeNode = components["schemas"]["SubjectTreeDto"];
 
-const MAX_RANDOM_PRACTICE_QUESTIONS = 50;
-
 type PracticeSession = {
   attemptId: string;
   title: string;
@@ -95,26 +93,8 @@ type PracticeQuestionGroup = {
   table?: { headers: unknown[]; rows: unknown[][] };
 };
 
-/**
- * Selects up to maxCount questions while keeping every grouped problem atomic
- * (never splitting sub-questions from the same group) and preserving sub-question order.
- */
-function pickRandomWithGroups(
-  items: PracticeQuestion[],
-  maxCount: number,
-): PracticeQuestion[] {
-  const units = shuffleProblemUnits(buildProblemUnits(items));
-
-  const picked: PracticeQuestion[] = [];
-  for (const unit of units) {
-    if (picked.length + unit.length <= maxCount) {
-      picked.push(...unit);
-    } else if (picked.length === 0) {
-      picked.push(...unit.slice(0, maxCount));
-      break;
-    }
-  }
-  return picked;
+function pickRandomWithGroups(items: PracticeQuestion[]): PracticeQuestion[] {
+  return shuffleProblemUnits(buildProblemUnits(items)).flatMap((unit) => unit);
 }
 
 function buildDisplayEntries(items: PracticeQuestion[]): Array<
@@ -629,18 +609,15 @@ function PracticeCenter() {
       const lessonId = question.sourceLessonId ?? "unlinked";
       countsByLesson.set(lessonId, (countsByLesson.get(lessonId) ?? 0) + 1);
     }
-    return Math.min(
-      MAX_RANDOM_PRACTICE_QUESTIONS,
-      Array.from(countsByLesson.entries()).reduce(
-        (total, [lessonId, count]) => {
-          const rawLimit = lessonQuestionLimits[lessonId]?.trim();
-          const limit = rawLimit
-            ? Math.min(count, Math.max(1, Number(rawLimit) || count))
-            : count;
-          return total + limit;
-        },
-        0,
-      ),
+    return Array.from(countsByLesson.entries()).reduce(
+      (total, [lessonId, count]) => {
+        const rawLimit = lessonQuestionLimits[lessonId]?.trim();
+        const limit = rawLimit
+          ? Math.min(count, Math.max(1, Number(rawLimit) || count))
+          : count;
+        return total + limit;
+      },
+      0,
     );
   }, [
     effectiveSelectedLessonIds.length,
@@ -920,7 +897,7 @@ function PracticeCenter() {
       candidatePool = generatorPool;
     }
 
-    const picked = pickRandomWithGroups(candidatePool, selectedQuestionCount);
+    const picked = pickRandomWithGroups(candidatePool);
     startSession({
       title: `Random Practice (${picked.length} question${picked.length === 1 ? "" : "s"})`,
       questions: picked,
@@ -1203,7 +1180,8 @@ function PracticeCenter() {
                   </h3>
                   <p className="text-xs text-ink-secondary">
                     Select lessons and choose a practice mode. Each session
-                    includes up to 50 questions.
+                    includes all available questions unless you set a lesson
+                    quantity.
                   </p>
                 </div>
                 <div className="flex gap-2">

@@ -462,6 +462,22 @@ export interface paths {
         patch: operations["UsersController_setAvatar"];
         trace?: never;
     };
+    "/users/me/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["UsersController_getPresence"];
+        put?: never;
+        post: operations["UsersController_updatePresence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/overview/report": {
         parameters: {
             query?: never;
@@ -2682,6 +2698,17 @@ export interface components {
         SetProfileImageDto: {
             objectKey: string;
         };
+        UserPresenceDto: {
+            /** @enum {string} */
+            mode: "online" | "focus" | "break" | "offline";
+            /** @enum {string} */
+            effectiveStatus: "online" | "focus" | "break" | "offline";
+            lastActiveAt: string | null;
+        };
+        UpdatePresenceDto: {
+            /** @enum {string} */
+            mode?: "online" | "focus" | "break" | "offline";
+        };
         AdminReportVisibleSectionsDto: {
             programs: boolean;
             exams: boolean;
@@ -3772,7 +3799,9 @@ export interface components {
             sourceType: "topic" | "lesson" | "random";
             /** Format: uuid */
             sourceId: string;
+            /** @description Random practice can use all selected questions; topic and lesson practice is limited to 50. */
             questionCount: number;
+            /** @description Selected question IDs for random practice. */
             questionIds?: string[];
             sourceTitle?: string;
             timed?: boolean;
@@ -4131,6 +4160,8 @@ export interface components {
             displayName: string;
             role: string;
             avatarUrl: string | null;
+            /** @enum {string} */
+            presenceStatus: "online" | "focus" | "break" | "offline";
         };
         ChatRoomDto: {
             id: string;
@@ -4174,6 +4205,8 @@ export interface components {
             senderName: string;
             senderRole: string;
             senderAvatarUrl: string | null;
+            /** @enum {string} */
+            senderPresenceStatus: "online" | "focus" | "break" | "offline";
             body: string;
             imageUrl: string | null;
             imageSizeBytes: number | null;
@@ -4883,6 +4916,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+        };
+    };
+    UsersController_getPresence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPresenceDto"];
+                };
+            };
+        };
+    };
+    UsersController_updatePresence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePresenceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPresenceDto"];
                 };
             };
         };

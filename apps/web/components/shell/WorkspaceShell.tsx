@@ -126,6 +126,48 @@ function WorkspaceShellInner({
   });
   const unreadChatCount = chatUnread?.unreadChatCount ?? 0;
 
+  const { data: presence } = useQuery({
+    queryKey: ["users", "presence"],
+    enabled: Boolean(user),
+    refetchInterval: 45_000,
+    queryFn: async () => {
+      const res = await api.GET("/users/me/presence");
+      if (res.error) return null;
+      return res.data ?? null;
+    },
+  });
+
+  const updatePresenceMutation = useMutation({
+    mutationFn: async (mode?: "online" | "focus" | "break" | "offline") => {
+      const res = await api.POST("/users/me/presence", {
+        body: mode ? { mode } : {},
+      });
+      if (res.error) return null;
+      return res.data ?? null;
+    },
+    onSuccess: (data) => {
+      if (data) {
+        queryClient.setQueryData(["users", "presence"], data);
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!user) return;
+    const ping = () => {
+      if (document.visibilityState === "visible") {
+        void api.POST("/users/me/presence", { body: {} }).then((res) => {
+          if (res.data) {
+            queryClient.setQueryData(["users", "presence"], res.data);
+          }
+        });
+      }
+    };
+    ping();
+    const id = window.setInterval(ping, 45_000);
+    return () => window.clearInterval(id);
+  }, [user, queryClient]);
+
   const resolveLoginRequest = useMutation({
     mutationFn: async ({
       challengeId,
@@ -796,6 +838,10 @@ function WorkspaceShellInner({
               {hasMounted && user && (
                 <ProfileMenu
                   user={user}
+                  presenceStatus={presence?.effectiveStatus ?? "online"}
+                  onChangePresenceMode={(mode) =>
+                    updatePresenceMutation.mutate(mode)
+                  }
                   isDark={isDark}
                   isSigningOut={logout.isPending}
                   signOutError={

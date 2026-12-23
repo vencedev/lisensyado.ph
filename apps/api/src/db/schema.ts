@@ -27,6 +27,8 @@ export const users = pgTable(
       .default(false),
     targetExamDate: text('target_exam_date'),
     avatarObjectKey: text('avatar_object_key'),
+    presenceMode: text('presence_mode').notNull().default('online'),
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     passwordHash: text('password_hash'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
@@ -34,6 +36,10 @@ export const users = pgTable(
   },
   (table) => [
     check('users_role_check', sql`${table.role} IN ('admin', 'reviewee')`),
+    check(
+      'users_presence_mode_check',
+      sql`${table.presenceMode} IN ('online', 'focus', 'break', 'offline')`,
+    ),
   ],
 );
 

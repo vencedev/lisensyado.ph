@@ -3,12 +3,25 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/api.types";
+import {
+  PresenceBadge,
+  type PresenceStatus,
+} from "@/components/profile/PresenceBadge";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 
 type UserProfile = components["schemas"]["AuthUserDto"];
 
+const MODE_OPTIONS: Array<{ value: PresenceStatus; label: string }> = [
+  { value: "online", label: "Online" },
+  { value: "focus", label: "Study Focus" },
+  { value: "break", label: "On Break" },
+  { value: "offline", label: "Appear Offline" },
+];
+
 export function ProfileMenu({
   user,
+  presenceStatus = "online",
+  onChangePresenceMode,
   isDark,
   isSigningOut,
   signOutError,
@@ -16,6 +29,8 @@ export function ProfileMenu({
   onSignOut,
 }: {
   user: UserProfile;
+  presenceStatus?: PresenceStatus;
+  onChangePresenceMode?: (mode: PresenceStatus) => void;
   isDark: boolean;
   isSigningOut: boolean;
   signOutError: string | null;
@@ -52,7 +67,10 @@ export function ProfileMenu({
   }, [isOpen]);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative flex items-center gap-1.5">
+      {presenceStatus === "focus" && (
+        <PresenceBadge status="focus" className="py-1" />
+      )}
       <button
         ref={triggerRef}
         type="button"
@@ -61,9 +79,15 @@ export function ProfileMenu({
         aria-expanded={isOpen}
         aria-controls="profile-menu"
         onClick={() => setIsOpen((open) => !open)}
-        className="flex size-11 items-center justify-center rounded-full border-2 border-[var(--border-subtle)] bg-surface shadow-sm transition hover:scale-105 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="relative flex size-11 items-center justify-center rounded-full border-2 border-[var(--border-subtle)] bg-surface shadow-sm transition hover:scale-105 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <ProfileAvatar name={displayName} imageUrl={user.avatarUrl} />
+        {presenceStatus !== "focus" && (
+          <PresenceBadge
+            status={presenceStatus}
+            className="absolute -bottom-0.5 -right-0.5"
+          />
+        )}
       </button>
 
       {isOpen && (
@@ -84,11 +108,39 @@ export function ProfileMenu({
                 {displayName}
               </p>
               <p className="truncate text-xs text-ink-secondary">{user.email}</p>
-              <p className="mt-0.5 text-[10px] font-semibold capitalize text-ink-muted">
-                {user.role}
-              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <p className="text-[10px] font-semibold capitalize text-ink-muted">
+                  {user.role}
+                </p>
+                <PresenceBadge status={presenceStatus} showLabel />
+              </div>
             </div>
           </div>
+
+          {onChangePresenceMode && (
+            <div className="border-b border-[var(--border-subtle)] px-3 py-2.5">
+              <p className="mb-1.5 px-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
+                Active Status
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChangePresenceMode(opt.value)}
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      presenceStatus === opt.value
+                        ? "border-accent bg-accent/10 text-accent"
+                        : "border-[var(--border-subtle)] text-ink-secondary hover:bg-surface-soft hover:text-ink"
+                    }`}
+                  >
+                    <PresenceBadge status={opt.value} />
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-1 p-2">
             <Link

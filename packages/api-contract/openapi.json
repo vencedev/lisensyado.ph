@@ -1032,6 +1032,66 @@
         ]
       }
     },
+    "/users/me/presence": {
+      "get": {
+        "operationId": "UsersController_getPresence",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPresenceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "operationId": "UsersController_updatePresence",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePresenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPresenceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/admin/overview/report": {
       "get": {
         "operationId": "AdminController_getOverviewReport",
@@ -7016,6 +7076,52 @@
           "objectKey"
         ]
       },
+      "UserPresenceDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "focus",
+              "break",
+              "offline"
+            ]
+          },
+          "effectiveStatus": {
+            "type": "string",
+            "enum": [
+              "online",
+              "focus",
+              "break",
+              "offline"
+            ]
+          },
+          "lastActiveAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "mode",
+          "effectiveStatus",
+          "lastActiveAt"
+        ]
+      },
+      "UpdatePresenceDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "online",
+              "focus",
+              "break",
+              "offline"
+            ]
+          }
+        }
+      },
       "AdminReportVisibleSectionsDto": {
         "type": "object",
         "properties": {
@@ -11156,10 +11262,10 @@
           "questionCount": {
             "type": "number",
             "minimum": 1,
-            "maximum": 50
+            "description": "Random practice can use all selected questions; topic and lesson practice is limited to 50."
           },
           "questionIds": {
-            "maxItems": 50,
+            "description": "Selected question IDs for random practice.",
             "type": "array",
             "items": {
               "type": "string",
@@ -12574,13 +12680,23 @@
           "avatarUrl": {
             "type": "string",
             "nullable": true
+          },
+          "presenceStatus": {
+            "type": "string",
+            "enum": [
+              "online",
+              "focus",
+              "break",
+              "offline"
+            ]
           }
         },
         "required": [
           "id",
           "displayName",
           "role",
-          "avatarUrl"
+          "avatarUrl",
+          "presenceStatus"
         ]
       },
       "ChatRoomDto": {
@@ -12755,6 +12871,15 @@
             "type": "string",
             "nullable": true
           },
+          "senderPresenceStatus": {
+            "type": "string",
+            "enum": [
+              "online",
+              "focus",
+              "break",
+              "offline"
+            ]
+          },
           "body": {
             "type": "string"
           },
@@ -12777,6 +12902,7 @@
           "senderName",
           "senderRole",
           "senderAvatarUrl",
+          "senderPresenceStatus",
           "body",
           "imageUrl",
           "imageSizeBytes",

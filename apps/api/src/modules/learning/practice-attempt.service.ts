@@ -631,6 +631,14 @@ export class PracticeAttemptService {
     userId: string,
     dto: StartPracticeAttemptDto,
   ): Promise<PracticeAttemptDto> {
+    if (
+      dto.sourceType !== 'random' &&
+      dto.questionCount > MAX_PRACTICE_QUESTIONS
+    ) {
+      throw new BadRequestException(
+        `Topic and lesson practice is limited to ${MAX_PRACTICE_QUESTIONS} questions.`,
+      );
+    }
     if (dto.timed && (!dto.durationSeconds || dto.durationSeconds < 1)) {
       throw new BadRequestException(
         'A timed practice attempt needs a positive duration.',

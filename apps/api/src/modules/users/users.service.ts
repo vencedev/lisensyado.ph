@@ -11,6 +11,10 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { StorageService } from '../../common/storage.service.js';
 import { matchesImageSignature } from '../../common/image-upload.js';
+import {
+  resolveEffectivePresenceStatus,
+  type PresenceMode,
+} from '../../common/presence.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
@@ -519,6 +523,82 @@ export class UsersService {
       totalReviewees: rows.length,
       newRevieweesLast30Days,
       newRevieweesByMonth,
+    };
+  }
+
+  async getPresence(userId: string): Promise<{
+    mode: PresenceMode;
+    effectiveStatus: PresenceMode;
+    lastActiveAt: string | null;
+  }> {
+    const [row] = await this.requireDb()
+      .select({
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!row) {
+      throw new NotFoundException('User not found');
+    }
+
+    const mode =
+      row.presenceMode === 'focus' ||
+      row.presenceMode === 'break' ||
+      row.presenceMode === 'offline'
+        ? row.presenceMode
+        : 'online';
+
+    return {
+      mode,
+      effectiveStatus: resolveEffectivePresenceStatus(mode, row.lastActiveAt),
+      lastActiveAt: row.lastActiveAt ? row.lastActiveAt.toISOString() : null,
+    };
+  }
+
+  async updatePresence(
+    userId: string,
+    mode?: PresenceMode,
+  ): Promise<{
+    mode: PresenceMode;
+    effectiveStatus: PresenceMode;
+    lastActiveAt: string | null;
+  }> {
+    const now = new Date();
+    const [updated] = await this.requireDb()
+      .update(users)
+      .set({
+        lastActiveAt: now,
+        ...(mode ? { presenceMode: mode } : {}),
+      })
+      .where(eq(users.id, userId))
+      .returning({
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
+      });
+
+    if (!updated) {
+      throw new NotFoundException('User not found');
+    }
+
+    const resolvedMode =
+      updated.presenceMode === 'focus' ||
+      updated.presenceMode === 'break' ||
+      updated.presenceMode === 'offline'
+        ? updated.presenceMode
+        : 'online';
+
+    return {
+      mode: resolvedMode,
+      effectiveStatus: resolveEffectivePresenceStatus(
+        resolvedMode,
+        updated.lastActiveAt,
+      ),
+      lastActiveAt: updated.lastActiveAt
+        ? updated.lastActiveAt.toISOString()
+        : null,
     };
   }
 }

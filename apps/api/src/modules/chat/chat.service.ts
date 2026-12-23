@@ -13,6 +13,7 @@ import {
   MAX_IMAGE_UPLOAD_BYTES,
   matchesImageSignature,
 } from '../../common/image-upload.js';
+import { resolveEffectivePresenceStatus } from '../../common/presence.js';
 import { StorageService } from '../../common/storage.service.js';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
@@ -250,6 +251,8 @@ export class ChatService {
               nickname: users.nickname,
               role: users.role,
               avatarObjectKey: users.avatarObjectKey,
+              presenceMode: users.presenceMode,
+              lastActiveAt: users.lastActiveAt,
             })
             .from(chatRoomMembers)
             .innerJoin(users, eq(chatRoomMembers.userId, users.id))
@@ -280,6 +283,10 @@ export class ChatService {
           displayName: toDisplayName(other),
           role: other.role,
           avatarUrl: await this.presignInlineOrNull(other.avatarObjectKey),
+          presenceStatus: resolveEffectivePresenceStatus(
+            other.presenceMode,
+            other.lastActiveAt,
+          ),
         });
       }
     }
@@ -436,6 +443,8 @@ export class ChatService {
         nickname: users.nickname,
         role: users.role,
         avatarObjectKey: users.avatarObjectKey,
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
       })
       .from(users)
       .where(
@@ -458,6 +467,10 @@ export class ChatService {
         displayName: toDisplayName(row),
         role: row.role,
         avatarUrl: await this.presignInlineOrNull(row.avatarObjectKey),
+        presenceStatus: resolveEffectivePresenceStatus(
+          row.presenceMode,
+          row.lastActiveAt,
+        ),
       })),
     );
   }
@@ -480,6 +493,8 @@ export class ChatService {
         nickname: users.nickname,
         role: users.role,
         avatarObjectKey: users.avatarObjectKey,
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
         isActive: users.isActive,
       })
       .from(users)
@@ -592,6 +607,10 @@ export class ChatService {
         displayName: partnerName,
         role: target.role,
         avatarUrl: await this.presignInlineOrNull(target.avatarObjectKey),
+        presenceStatus: resolveEffectivePresenceStatus(
+          target.presenceMode,
+          target.lastActiveAt,
+        ),
       },
       lastMessagePreview: null,
       lastMessageAt: null,
@@ -802,6 +821,8 @@ export class ChatService {
         nickname: users.nickname,
         senderRole: users.role,
         avatarObjectKey: users.avatarObjectKey,
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
       })
       .from(chatMessages)
       .innerJoin(users, eq(chatMessages.senderUserId, users.id))
@@ -825,6 +846,10 @@ export class ChatService {
         senderName: toDisplayName(row),
         senderRole: row.senderRole,
         senderAvatarUrl: await this.presignInlineOrNull(row.avatarObjectKey),
+        senderPresenceStatus: resolveEffectivePresenceStatus(
+          row.presenceMode,
+          row.lastActiveAt,
+        ),
         body: row.body,
         imageUrl: await this.presignInlineOrNull(row.imageObjectKey),
         imageSizeBytes: row.imageSizeBytes ?? null,
@@ -953,6 +978,8 @@ export class ChatService {
         nickname: users.nickname,
         role: users.role,
         avatarObjectKey: users.avatarObjectKey,
+        presenceMode: users.presenceMode,
+        lastActiveAt: users.lastActiveAt,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -965,6 +992,10 @@ export class ChatService {
       senderName: sender ? toDisplayName(sender) : 'Reviewee',
       senderRole: sender?.role ?? 'reviewee',
       senderAvatarUrl: await this.presignInlineOrNull(sender?.avatarObjectKey),
+      senderPresenceStatus: resolveEffectivePresenceStatus(
+        sender?.presenceMode,
+        sender?.lastActiveAt,
+      ),
       body: inserted.body,
       imageUrl: await this.presignInlineOrNull(inserted.imageObjectKey),
       imageSizeBytes: inserted.imageSizeBytes ?? null,

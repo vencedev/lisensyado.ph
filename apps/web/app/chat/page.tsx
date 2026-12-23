@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { MathText } from "@/components/content/MathText";
+import { PresenceBadge } from "@/components/profile/PresenceBadge";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
@@ -852,6 +853,7 @@ function ChatRoomContent() {
                         <span className="min-w-0 flex-1 truncate font-semibold text-ink">
                           {u.displayName}
                         </span>
+                        <PresenceBadge status={u.presenceStatus} />
                         {u.role === "admin" && (
                           <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-accent">
                             Admin
@@ -898,9 +900,14 @@ function ChatRoomContent() {
                       {initialsOf(room.name)}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold">
-                        {room.name}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs font-semibold">
+                          {room.name}
+                        </p>
+                        {room.partner && (
+                          <PresenceBadge status={room.partner.presenceStatus} />
+                        )}
+                      </div>
                       <p
                         className={`truncate text-[10px] ${
                           isSelected ? "text-white/75" : "text-ink-muted"
@@ -973,12 +980,22 @@ function ChatRoomContent() {
               Channels
             </button>
             <div className="min-w-0">
-              <h2 className="truncate text-sm font-extrabold text-ink">
-                {activeView.type === "billing"
-                  ? "# billing-support"
-                  : activeRoom?.kind === "dm"
-                    ? `@ ${activeRoom.name}`
-                    : `# ${activeRoom?.name ?? "global"}`}
+              <h2 className="flex items-center gap-2 truncate text-sm font-extrabold text-ink">
+                <span className="truncate">
+                  {activeView.type === "billing"
+                    ? "# billing-support"
+                    : activeRoom?.kind === "dm"
+                      ? `@ ${activeRoom.name}`
+                      : `# ${activeRoom?.name ?? "global"}`}
+                </span>
+                {activeView.type !== "billing" &&
+                  activeRoom?.kind === "dm" &&
+                  activeRoom.partner && (
+                    <PresenceBadge
+                      status={activeRoom.partner.presenceStatus}
+                      showLabel
+                    />
+                  )}
               </h2>
               <p className="truncate text-[11px] text-ink-muted">
                 {activeView.type === "billing"
@@ -1203,6 +1220,7 @@ function ChatRoomContent() {
                       <span className="text-xs font-bold text-ink">
                         {msg.senderName}
                       </span>
+                      <PresenceBadge status={msg.senderPresenceStatus} />
                       {msg.senderRole === "admin" && (
                         <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-accent">
                           Admin
