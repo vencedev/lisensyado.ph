@@ -204,13 +204,19 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
       pathname === "/planner/programs/program-1/setup" &&
       request.method() === "POST"
     ) {
-      const requestBody = request.postDataJSON() as { dailyMinutes: number };
-      setupRequest = requestBody;
+      const requestBody = request.postDataJSON() as {
+        dailyMinutes: number;
+        studyMethod: "chop_suey" | "adobo";
+        studyTechnique: "pomodoro" | "normal";
+      };
+      setupRequest = { dailyMinutes: requestBody.dailyMinutes };
       updatedPlanner = {
         ...planner,
         setupCompleted: true,
         setupCompletedAt: "2026-03-18T02:00:00.000Z",
         savedDailyMinutes: requestBody.dailyMinutes,
+        studyMethod: requestBody.studyMethod,
+        studyTechnique: requestBody.studyTechnique,
         schedule: [
           {
             id: "plan-item-1",
@@ -275,6 +281,15 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   });
 
   await page.goto("/planner");
+  await page.reload();
+  const studyPlanPrompt = page.getByRole("dialog", {
+    name: "Create your Study Plan",
+  });
+  await expect(studyPlanPrompt).toBeVisible();
+  await studyPlanPrompt
+    .getByRole("button", { name: "Remind me later" })
+    .click();
+  await expect(studyPlanPrompt).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Study Planner" }),
   ).toBeVisible();
@@ -359,7 +374,9 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await expect(
     page.getByRole("heading", { name: "Adaptive Schedule" }),
   ).toBeVisible();
-  await expect(page.getByText("Normal mode", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/"Adobo" Method · Normal mode/),
+  ).toBeVisible();
   await expect(
     page.getByText(/updates daily at 12:05 AM Manila time/),
   ).toBeVisible();

@@ -15,10 +15,9 @@ export default function OnboardingPage() {
   const queryClient = useQueryClient();
   const theme = THEMES.light;
 
-  const [step, setStep] = useState<"program" | "planner" | "readiness">("program");
+  const [step, setStep] = useState<"program" | "planner">("program");
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
   const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
-  const [dailyMinutes, setDailyMinutes] = useState("90");
   const [error, setError] = useState<string | null>(null);
 
   const { data: user, isLoading: userLoading } = useQuery({
@@ -65,40 +64,14 @@ export default function OnboardingPage() {
       if (res.error) throw new Error("Failed to save program registration");
     },
     onSuccess: async () => {
+      setStep("planner");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
         queryClient.invalidateQueries({ queryKey: ["programs", "registrations"] }),
       ]);
-      setStep("planner");
     },
     onError: (err) => {
       setError(err instanceof Error ? err.message : "Failed to save setup");
-    },
-  });
-
-  const plannerSetupMutation = useMutation({
-    mutationFn: async () => {
-      const pid = selectedProgramId ?? registrations[0]?.programId;
-      if (!pid) throw new Error("Program not found");
-      const res = await api.POST("/planner/programs/{programId}/setup", {
-        params: { path: { programId: pid } },
-        body: {
-          dailyMinutes: Number(dailyMinutes) || 90,
-          studyMethod: "chop_suey",
-          studyTechnique: "pomodoro",
-          pomodoroFocusMinutes: 25,
-          pomodoroShortBreakMinutes: 5,
-          pomodoroLongBreakMinutes: 15,
-          pomodoroCyclesBeforeLongBreak: 4,
-        },
-      });
-      if (res.error) throw new Error("Failed to save planner setup");
-    },
-    onSuccess: () => {
-      setStep("readiness");
-    },
-    onError: (err) => {
-      setError(err instanceof Error ? err.message : "Failed to save planner setup");
     },
   });
 
@@ -149,7 +122,9 @@ export default function OnboardingPage() {
               Complete Your Registration
             </h1>
             <p className="text-xs text-ink-secondary">
-              Choose your licensure program and target exam schedule.
+              {step === "program"
+                ? "Choose your licensure program and target exam schedule."
+                : "Your program is set. Choose what you would like to do next."}
             </p>
           </div>
         </div>
@@ -186,79 +161,43 @@ export default function OnboardingPage() {
           <div className="space-y-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                Optional · Step 1 of 2
+                Optional next step
               </p>
               <h2 className="mt-1 text-lg font-extrabold text-ink">
-                Set Up Your Study Planner
+                Your Study Planner
               </h2>
               <p className="mt-1 text-xs text-ink-secondary">
-                Choose a daily study target to generate an initial 7-day schedule. You can skip and resume anytime at /planner.
+                Your planner starts with these settings. You can change them
+                anytime in the Study Planner.
               </p>
             </div>
-            <label className="block space-y-1">
-              <span className="text-xs font-bold text-ink">Daily study target (minutes)</span>
-              <input
-                type="number"
-                min={30}
-                max={600}
-                value={dailyMinutes}
-                onChange={(e) => setDailyMinutes(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
-              />
-            </label>
-            <button
-              type="button"
-              disabled={plannerSetupMutation.isPending}
-              onClick={() => {
-                setError(null);
-                plannerSetupMutation.mutate();
-              }}
-              style={{ backgroundColor: theme.accent }}
-              className="w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white cursor-pointer disabled:opacity-60"
-            >
-              {plannerSetupMutation.isPending
-                ? "Generating schedule..."
-                : "Save & generate schedule"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setStep("readiness");
-              }}
-              className="w-full rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink-secondary cursor-pointer"
-            >
-              Skip for now
-            </button>
-          </div>
-        )}
-
-        {step === "readiness" && (
-          <div className="space-y-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                Optional · Step 2 of 2
-              </p>
-              <h2 className="mt-1 text-lg font-extrabold text-ink">
-                Take a Readiness Check
-              </h2>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Take a baseline diagnostic exam to identify subjects that need review first. Optional and resumable anytime at /readiness.
-              </p>
-            </div>
+            <dl className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-canvas p-4">
+              <div>
+                <dt className="text-xs font-bold text-ink-secondary">
+                  Study Method
+                </dt>
+                <dd className="mt-1 text-sm font-bold text-ink">Chop suey</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-bold text-ink-secondary">
+                  Study Technique
+                </dt>
+                <dd className="mt-1 text-sm font-bold text-ink">Pomodoro</dd>
+              </div>
+            </dl>
             <Link
-              href="/readiness?returnTo=/"
+              href="/planner"
               style={{ backgroundColor: theme.accent }}
               className="block w-full rounded-xl px-4 py-2.5 text-center text-sm font-bold text-white"
             >
-              Open Readiness Check
+              Go to Study Planner
             </Link>
             <button
               type="button"
               onClick={() => router.replace("/")}
               className="w-full rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink-secondary cursor-pointer"
             >
-              Skip & go to Dashboard
+              Skip for now
             </button>
           </div>
         )}

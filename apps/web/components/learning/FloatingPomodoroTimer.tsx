@@ -24,6 +24,7 @@ interface PersistedPomodoroState {
   autoStartNext: boolean;
   expanded: boolean;
   collapsedToDot: boolean;
+  layoutPreferenceSet: boolean;
   keepScreenAwake: boolean;
 }
 
@@ -44,8 +45,9 @@ const DEFAULT_TIMER_STATE: PersistedPomodoroState = {
   pausedSecondsLeft: null,
   completedFocusCycles: 0,
   autoStartNext: true,
-  expanded: false,
+  expanded: true,
   collapsedToDot: false,
+  layoutPreferenceSet: false,
   keepScreenAwake: true,
 };
 
@@ -94,6 +96,8 @@ function readPersistedState(): PersistedPomodoroState | null {
       parsed.phase === "short_break" || parsed.phase === "long_break"
         ? parsed.phase
         : "focus";
+    const collapsedToDot = Boolean(parsed.collapsedToDot);
+    const layoutPreferenceSet = parsed.layoutPreferenceSet === true;
     return {
       running: Boolean(parsed.running),
       phase,
@@ -109,8 +113,11 @@ function readPersistedState(): PersistedPomodoroState | null {
           : 0,
       autoStartNext:
         typeof parsed.autoStartNext === "boolean" ? parsed.autoStartNext : true,
-      expanded: Boolean(parsed.expanded),
-      collapsedToDot: Boolean(parsed.collapsedToDot),
+      expanded: layoutPreferenceSet
+        ? Boolean(parsed.expanded)
+        : !collapsedToDot,
+      collapsedToDot,
+      layoutPreferenceSet,
       keepScreenAwake:
         typeof parsed.keepScreenAwake === "boolean"
           ? parsed.keepScreenAwake
@@ -637,7 +644,11 @@ export function FloatingPomodoroTimer({
                 type="button"
                 aria-label="Minimize Pomodoro timer"
                 onClick={() =>
-                  updateTimerState((prev) => ({ ...prev, expanded: false }))
+                  updateTimerState((prev) => ({
+                    ...prev,
+                    expanded: false,
+                    layoutPreferenceSet: true,
+                  }))
                 }
                 className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] font-bold text-ink-secondary hover:text-ink cursor-pointer"
               >
@@ -846,7 +857,11 @@ export function FloatingPomodoroTimer({
         <button
           type="button"
           onClick={() =>
-            updateTimerState((prev) => ({ ...prev, collapsedToDot: false }))
+            updateTimerState((prev) => ({
+              ...prev,
+              collapsedToDot: false,
+              layoutPreferenceSet: true,
+            }))
           }
           aria-label={`Expand Pomodoro timer (${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""})`}
           title={`${phaseLabel(phase)} · ${formatClock(secondsLeft)} (click to expand)`}
@@ -874,6 +889,7 @@ export function FloatingPomodoroTimer({
                 ...prev,
                 expanded: !prev.expanded,
                 collapsedToDot: false,
+                layoutPreferenceSet: true,
               }))
             }
             aria-expanded={expanded}
@@ -904,6 +920,7 @@ export function FloatingPomodoroTimer({
                 ...prev,
                 expanded: false,
                 collapsedToDot: true,
+                layoutPreferenceSet: true,
               }))
             }
             aria-label="Collapse timer to dot"
