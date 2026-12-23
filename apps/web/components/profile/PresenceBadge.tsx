@@ -25,11 +25,15 @@ export function PresenceBadge({
       <span
         title={label}
         aria-label={label}
-        className={`inline-flex items-center gap-1 rounded-full bg-accent/15 px-1.5 py-0.5 text-accent ${className}`}
+        className={`inline-flex items-center gap-1 rounded-full ${
+          showLabel
+            ? "bg-accent/15 px-1.5 py-0.5 text-accent"
+            : "h-4 w-4 justify-center bg-accent text-white ring-2 ring-surface"
+        } ${className}`}
       >
         <svg
-          width="12"
-          height="12"
+          width={showLabel ? "12" : "10"}
+          height={showLabel ? "12" : "10"}
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"

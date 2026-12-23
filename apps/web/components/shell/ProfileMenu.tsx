@@ -67,10 +67,7 @@ export function ProfileMenu({
   }, [isOpen]);
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1.5">
-      {presenceStatus === "focus" && (
-        <PresenceBadge status="focus" className="py-1" />
-      )}
+    <div ref={containerRef} className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -82,12 +79,10 @@ export function ProfileMenu({
         className="relative flex size-11 items-center justify-center rounded-full border-2 border-[var(--border-subtle)] bg-surface shadow-sm transition hover:scale-105 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <ProfileAvatar name={displayName} imageUrl={user.avatarUrl} />
-        {presenceStatus !== "focus" && (
-          <PresenceBadge
-            status={presenceStatus}
-            className="absolute -bottom-0.5 -right-0.5"
-          />
-        )}
+        <PresenceBadge
+          status={presenceStatus}
+          className="absolute -bottom-0.5 -right-0.5"
+        />
       </button>
 
       {isOpen && (
