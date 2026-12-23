@@ -1535,7 +1535,7 @@ function PracticeCenter() {
                       </p>
                       {q.diagramSvg && (
                         <div
-                          className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                          className="question-diagram rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
                           dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
                         />
                       )}
@@ -1635,7 +1635,7 @@ function PracticeCenter() {
                         <MathText text={entry.group.stem} />
                       </p>
                       {entry.group.diagram?.svg && (
-                        <figure className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-surface p-3 text-center">
+                        <figure className="question-diagram mt-2 rounded-xl border border-[var(--border-subtle)] bg-surface p-3 text-center">
                           <div
                             role="img"
                             aria-label={entry.group.diagram.alt || entry.group.label}

@@ -92,6 +92,8 @@ same Program during the current board-exam season.
   rankings. No implicit weights combine the metrics.
 - The page automatically uses the Reviewee's primary registered Program and
   does not prompt them to select a Program.
+- The subject filter lists only root Topics; child Topics are not separate
+  filter choices.
 - Average Score is the arithmetic mean of earned-points percentages across the
   Reviewee's submitted eligible exam attempts in the current season.
 - Exam Activity counts each submitted eligible attempt once.

@@ -99,7 +99,7 @@ function GroupTableValue({ value }: { value: unknown }): ReactNode {
         <span
           role="img"
           aria-label={typeof diagram.alt === "string" ? diagram.alt : ""}
-          className="block [&>svg]:max-w-full"
+          className="question-diagram block rounded-xl dark:p-3 [&>svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: diagram.svg }}
         />
       )}
@@ -453,7 +453,7 @@ export function LessonPracticePanel({
                             <MathText text={problem.group.stem} />
                           </div>
                           {problem.group.diagram?.svg && (
-                            <figure className="rounded-xl border p-3 text-center">
+                            <figure className="question-diagram rounded-xl border p-3 text-center">
                               <div
                                 role="img"
                                 aria-label={

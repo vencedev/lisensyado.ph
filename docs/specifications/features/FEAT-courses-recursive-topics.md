@@ -67,6 +67,9 @@ open lessons within the selected Topic.
   Program.
 - The hierarchy has no product-level depth cap. A Topic may have both child
   Topics and lessons.
+- Learner-facing Program summaries and Topic filters or selectors show root
+  Topics only. Child Topics remain available through hierarchical browse and
+  authoring flows.
 - Admin hierarchy navigation shows only the selected Topic's immediate
   children and lessons, and offers child Topic and lesson creation actions.
 - An Add new card tile appears in the Admin root Topic list and within every

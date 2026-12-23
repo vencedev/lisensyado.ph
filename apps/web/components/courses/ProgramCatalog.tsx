@@ -90,6 +90,9 @@ export function ProgramCatalog({ isSignedIn }: { isSignedIn: boolean }) {
       <div className="grid gap-4 sm:grid-cols-2">
         {programs.map((program) => {
           const isRegistered = registeredIds.has(program.id);
+          const rootSubjects = program.subjects.filter(
+            (subject) => subject.parentId === null,
+          );
           return (
             <div
               key={program.id}
@@ -137,9 +140,9 @@ export function ProgramCatalog({ isSignedIn }: { isSignedIn: boolean }) {
               <p className="mt-2 text-xs text-ink-secondary">
                 <MathText text={program.description} />
               </p>
-              {program.subjects.length > 0 && (
+              {rootSubjects.length > 0 && (
                 <ul className="mt-3 space-y-1 border-t border-[var(--border-subtle)] pt-3">
-                  {program.subjects.map((subject) => (
+                  {rootSubjects.map((subject) => (
                     <li
                       key={subject.id}
                       className="text-xs text-ink-secondary flex gap-2"

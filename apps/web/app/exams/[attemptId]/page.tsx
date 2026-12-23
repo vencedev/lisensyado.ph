@@ -238,7 +238,7 @@ function ExamAttemptInner() {
 
                     {item.diagramSvg && (
                       <div
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                        className="question-diagram rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
                         dangerouslySetInnerHTML={{ __html: item.diagramSvg }}
                       />
                     )}

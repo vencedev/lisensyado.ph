@@ -21,6 +21,7 @@ import {
 } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import { MathText } from "@/components/content/MathText";
+import { PageContentTransition } from "./PageTransition";
 import {
   Admin3DIcon,
   Billing3DIcon,
@@ -78,6 +79,7 @@ function WorkspaceShellInner({
   });
 
   const railRef = useRef<HTMLElement>(null);
+  const railSpacerRef = useRef<HTMLDivElement>(null);
   const chevronRef = useRef<SVGSVGElement>(null);
   const greetingRef = useRef<HTMLDivElement>(null);
   const greetIdxRef = useRef(0);
@@ -317,16 +319,18 @@ function WorkspaceShellInner({
 
   useEffect(() => {
     const el = railRef.current;
-    if (!el) return;
+    const spacer = railSpacerRef.current;
+    if (!el || !spacer) return;
     const width = isCollapsed ? 86 : 272;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       el.style.width = `${width}px`;
+      spacer.style.width = `${width}px`;
       return;
     }
     const tl = gsap.timeline({
       defaults: { duration: 0.36, ease: "power2.inOut", overwrite: "auto" },
     });
-    tl.to(el, { width }, 0);
+    tl.to([el, spacer], { width }, 0);
     if (chevronRef.current) {
       tl.to(chevronRef.current, { rotation: isCollapsed ? 0 : 180 }, 0);
     }
@@ -597,6 +601,12 @@ function WorkspaceShellInner({
       )}
       <div className="flex w-full min-h-screen items-stretch p-3.5 pb-24 md:p-5 md:pb-5 gap-4 sm:gap-6">
         {/* Desktop Sidebar */}
+        <div
+          ref={railSpacerRef}
+          aria-hidden="true"
+          style={{ width: 86 }}
+          className="hidden md:block shrink-0"
+        />
         <aside
           ref={railRef}
           style={{
@@ -605,7 +615,7 @@ function WorkspaceShellInner({
             borderColor: theme.border,
             boxShadow: theme.shadow,
           }}
-          className="hidden md:flex relative shrink-0 min-h-[calc(100vh-40px)] rounded-[26px] border pt-[26px] px-[13px] pb-[22px] flex-col items-center select-none z-30"
+          className="hidden md:flex fixed left-5 top-1/2 -translate-y-1/2 shrink-0 h-fit rounded-[26px] border py-4 px-[13px] flex-col items-center select-none z-30"
         >
           <button
             type="button"
@@ -858,7 +868,7 @@ function WorkspaceShellInner({
             </div>
           </header>
 
-          <div className="flex-1">{children}</div>
+          <PageContentTransition>{children}</PageContentTransition>
         </main>
       </div>
 

@@ -105,7 +105,7 @@ export function DetailedSolutionCard({
 
       {diagramSvg && (
         <div
-          className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+          className="question-diagram rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: diagramSvg }}
         />
       )}

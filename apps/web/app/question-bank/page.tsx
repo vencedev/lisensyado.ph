@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 
 type QuestionSolution = components["schemas"]["QuestionSolutionDto"];
+type SubjectTree = components["schemas"]["SubjectTreeDto"];
 
 function DetailedSolutionSkeleton() {
   return (
@@ -60,12 +61,33 @@ export default function QuestionBankPage() {
   });
 
   const questions = overview?.practiceQuestions ?? [];
+  const rootTopicCodeById = new Map<string, string>();
+  for (const rootTopic of overview?.topics ?? []) {
+    const topicsToVisit: SubjectTree[] = [rootTopic];
+    while (topicsToVisit.length > 0) {
+      const topic = topicsToVisit.pop();
+      if (!topic) continue;
+      rootTopicCodeById.set(topic.id, rootTopic.code);
+      topicsToVisit.push(...topic.children);
+    }
+  }
+  const rootTopicCodesWithQuestions = new Set(
+    questions
+      .map((question) => rootTopicCodeById.get(question.subjectId))
+      .filter((code): code is string => code !== undefined),
+  );
   const subjects = [
     "ALL",
-    ...Array.from(new Set(questions.map((q) => q.subjectCode))),
+    ...(overview?.topics ?? [])
+      .filter((topic) => rootTopicCodesWithQuestions.has(topic.code))
+      .map((topic) => topic.code),
   ];
   const filtered = questions.filter((q) => {
-    if (subjectFilter !== "ALL" && q.subjectCode !== subjectFilter) return false;
+    if (
+      subjectFilter !== "ALL" &&
+      rootTopicCodeById.get(q.subjectId) !== subjectFilter
+    )
+      return false;
     if (search.trim() && !q.prompt.toLowerCase().includes(search.toLowerCase()))
       return false;
     return true;
@@ -129,6 +151,7 @@ export default function QuestionBankPage() {
               filtered.map((q, idx) => {
                 const isSolutionLoading =
                   loadSolution.isPending && loadSolution.variables === q.id;
+                const rootTopicCode = rootTopicCodeById.get(q.subjectId);
 
                 return (
                   <div
@@ -138,7 +161,8 @@ export default function QuestionBankPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-accent">
-                          #{idx + 1} · {q.subjectCode} · {q.type.toUpperCase()}
+                          #{idx + 1} · {rootTopicCode ?? "—"} ·{" "}
+                          {q.type.toUpperCase()}
                         </span>
                         {(q.tags ?? []).map((tag) => (
                           <span
@@ -161,7 +185,7 @@ export default function QuestionBankPage() {
                     </p>
                     {q.diagramSvg && (
                       <div
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
+                        className="question-diagram rounded-xl border border-[var(--border-subtle)] bg-surface p-3 [&>svg]:mx-auto [&>svg]:max-w-full"
                         dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
                       />
                     )}

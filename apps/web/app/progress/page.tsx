@@ -1,41 +1,12 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { MathText } from "@/components/content/MathText";
 import { StudyTimerWidget } from "@/components/learning/StudyTimerWidget";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
-
-function getRecommendationHref(rec: {
-  targetType: string;
-  targetId: string;
-  programId: string;
-}): string {
-  switch (rec.targetType) {
-    case "lesson":
-      return `/learn/${rec.programId}?lessonId=${encodeURIComponent(rec.targetId)}`;
-    case "flashcards":
-      return "/flash-cards";
-    case "exam":
-      return `/exams/${rec.targetId}`;
-    case "subject":
-      return `/learn/${rec.programId}`;
-    case "practice":
-      return "/practice";
-    default:
-      return "/mock-exams";
-  }
-}
-
-function formatReasonLabel(code: string): string {
-  return code
-    .toLowerCase()
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
 
 function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
@@ -45,7 +16,6 @@ function formatMinutes(minutes: number): string {
 }
 
 export default function ProgressPage() {
-  const queryClient = useQueryClient();
   const { primaryProgram, isLoading: loadingProgram } = usePrimaryProgram();
   const programId = primaryProgram?.programId;
 
@@ -82,58 +52,6 @@ export default function ProgressPage() {
       });
       if (res.error) throw new Error("Failed to load study time summary");
       return res.data;
-    },
-  });
-
-  const dismissMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.POST("/progress/recommendations/{id}/dismiss", {
-        params: { path: { id } },
-      });
-      if (res.error) throw new Error("Failed to dismiss recommendation");
-      return res.data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["analytics", "overview", programId],
-      });
-    },
-  });
-
-  const completeMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.POST("/progress/recommendations/{id}/complete", {
-        params: { path: { id } },
-      });
-      if (res.error) throw new Error("Failed to complete recommendation");
-      return res.data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["analytics", "overview", programId],
-      });
-    },
-  });
-
-  const feedbackMutation = useMutation({
-    mutationFn: async ({
-      id,
-      feedback,
-    }: {
-      id: string;
-      feedback: "useful" | "not_useful";
-    }) => {
-      const res = await api.POST("/progress/recommendations/{id}/feedback", {
-        params: { path: { id } },
-        body: { feedback },
-      });
-      if (res.error) throw new Error("Failed to submit feedback");
-      return res.data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["analytics", "overview", programId],
-      });
     },
   });
 
@@ -235,102 +153,6 @@ export default function ProgressPage() {
               <p className="px-1 text-[11px] text-[#5E7463] dark:text-[#9BB59E]">
                 {analytics.readiness.disclaimer} Study time reflects engagement and consistency, not mastery.
               </p>
-            )}
-
-            {/* Personalized Recommendations */}
-            {analytics && analytics.recommendations.length > 0 && (
-              <section className="rounded-[24px] border border-[#DCEAD5] bg-white p-6 shadow-sm dark:border-[#273B2B] dark:bg-[#142017]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold text-[#1E3524] dark:text-[#E8FFD7]">
-                    Recommended Next Actions
-                  </h2>
-                  <span className="text-[11px] font-semibold text-[#5E7463] dark:text-[#9BB59E]">
-                    Rules v{analytics.readiness.algorithmVersion}
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {analytics.recommendations.map((rec) => (
-                    <div
-                      key={rec.id}
-                      className="flex flex-col justify-between rounded-2xl border border-[#DCEAD5] bg-[#F7FCF4] p-4 dark:border-[#273B2B] dark:bg-[#19281D]"
-                    >
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="rounded-full bg-[#E8FFD7] px-2.5 py-0.5 text-[10px] font-bold text-[#264D2D] uppercase dark:bg-[#1E3B25] dark:text-[#93DA97]">
-                            {formatReasonLabel(rec.reasonCode)}
-                          </span>
-                          <span className="text-[10px] font-semibold text-[#5E7463] uppercase dark:text-[#9BB59E]">
-                            {rec.recommendationType.replace("_", " ")}
-                          </span>
-                        </div>
-                        <h3 className="mt-2 text-sm font-bold text-[#1E3524] dark:text-[#E8FFD7]">
-                          <MathText text={rec.title} />
-                        </h3>
-                        <p className="mt-1 text-xs text-[#5E7463] dark:text-[#9BB59E]">
-                          <MathText text={rec.description} />
-                        </p>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2">
-                        <Link
-                          href={getRecommendationHref(rec)}
-                          className="rounded-xl bg-[#3E5F44] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#2F4A34] dark:bg-[#93DA97] dark:text-[#142017]"
-                        >
-                          Open activity
-                        </Link>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              feedbackMutation.mutate({
-                                id: rec.id,
-                                feedback: "useful",
-                              })
-                            }
-                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                              rec.feedback === "useful"
-                                ? "bg-[#3E5F44] text-white dark:bg-[#93DA97] dark:text-[#142017]"
-                                : "border border-[#DCEAD5] text-[#5E7463] hover:bg-white dark:border-[#273B2B] dark:text-[#9BB59E]"
-                            }`}
-                          >
-                            Useful
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              feedbackMutation.mutate({
-                                id: rec.id,
-                                feedback: "not_useful",
-                              })
-                            }
-                            className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                              rec.feedback === "not_useful"
-                                ? "bg-amber-600 text-white"
-                                : "border border-[#DCEAD5] text-[#5E7463] hover:bg-white dark:border-[#273B2B] dark:text-[#9BB59E]"
-                            }`}
-                          >
-                            Not useful
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => completeMutation.mutate(rec.id)}
-                            className="rounded-lg border border-[#DCEAD5] px-2 py-1 text-[11px] font-semibold text-[#3E5F44] hover:bg-white dark:border-[#273B2B] dark:text-[#93DA97]"
-                          >
-                            Done
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => dismissMutation.mutate(rec.id)}
-                            className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[#5E7463] hover:text-red-600 dark:text-[#9BB59E]"
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
             )}
 
             {/* Study Time Breakdown */}

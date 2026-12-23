@@ -64,6 +64,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [isMobileNavExpanded, setIsMobileNavExpanded] = useState(false);
   const railRef = useRef<HTMLElement>(null);
+  const railSpacerRef = useRef<HTMLDivElement>(null);
   const chevronRef = useRef<SVGSVGElement>(null);
 
   const { data: user, isLoading } = useQuery({
@@ -120,17 +121,19 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const rail = railRef.current;
-    if (!rail) return;
+    const spacer = railSpacerRef.current;
+    if (!rail || !spacer) return;
     const width = isCollapsed ? 86 : 272;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       rail.style.width = `${width}px`;
+      spacer.style.width = `${width}px`;
       return;
     }
 
     const timeline = gsap.timeline({
       defaults: { duration: 0.36, ease: "power2.inOut", overwrite: "auto" },
     });
-    timeline.to(rail, { width });
+    timeline.to([rail, spacer], { width });
     if (chevronRef.current) {
       timeline.to(chevronRef.current, { rotation: isCollapsed ? 0 : 180 }, 0);
     }
@@ -368,6 +371,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       }}
       className="min-h-screen flex flex-col md:flex-row gap-4 sm:gap-6 p-3.5 pb-24 md:p-5"
     >
+      <div
+        ref={railSpacerRef}
+        aria-hidden="true"
+        style={{ width: 86 }}
+        className="hidden md:block shrink-0"
+      />
       <aside
         ref={railRef}
         style={{
@@ -376,7 +385,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           borderColor: theme.border,
           boxShadow: theme.shadow,
         }}
-        className="hidden md:flex relative shrink-0 min-h-[calc(100vh-40px)] rounded-[26px] border pt-[26px] px-[13px] pb-[22px] flex-col items-center justify-between gap-4 select-none z-30"
+        className="hidden md:flex fixed left-5 top-1/2 -translate-y-1/2 shrink-0 h-fit rounded-[26px] border py-4 px-[13px] flex-col items-center gap-4 select-none z-30"
       >
         <button
           type="button"

@@ -2,8 +2,28 @@ import { describe, expect, it } from 'vitest';
 import {
   computeProgramProgress,
   computeSeasonReadiness,
+  getRootTopicCodes,
   rankLeaderboard,
 } from './progress.service.js';
+
+describe('getRootTopicCodes', () => {
+  it('returns only parent Topic codes from a recursive tree', () => {
+    const topicTree = [
+      {
+        code: 'MSTE',
+        children: [
+          {
+            code: 'MSTE-ALG',
+            children: [{ code: 'MSTE-ALG-1', children: [] }],
+          },
+        ],
+      },
+      { code: 'HGE', children: [] },
+    ];
+
+    expect(getRootTopicCodes(topicTree)).toEqual(['MSTE', 'HGE']);
+  });
+});
 
 describe('computeSeasonReadiness', () => {
   it('uses the existing readiness weights with a season exam average', () => {

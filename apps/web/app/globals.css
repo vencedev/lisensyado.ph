@@ -83,6 +83,11 @@ html.dark {
   color-scheme: dark;
 }
 
+.dark .question-diagram {
+  background-color: #fff;
+  color: #111;
+}
+
 @keyframes pomodoro-heartbeat {
   0%,
   100% {

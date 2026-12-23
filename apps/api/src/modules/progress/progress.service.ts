@@ -30,6 +30,10 @@ import type {
 
 const LEADERBOARD_LIMIT = 50;
 
+export function getRootTopicCodes(topicTree: Array<{ code: string }>): string[] {
+  return Array.from(new Set(topicTree.map(({ code }) => code)));
+}
+
 type RankCandidate = {
   userId: string;
   displayName: string;
@@ -455,13 +459,7 @@ export class ProgressService {
       typeof this.coursesService.listProgramTopicTree === 'function'
         ? await this.coursesService.listProgramTopicTree(programId)
         : [];
-    const subjectsList = Array.from(
-      new Set(
-        topicTree
-          .flatMap((t) => [t, ...(t.children ?? [])])
-          .map((t) => t.code),
-      ),
-    );
+    const subjectsList = getRootTopicCodes(topicTree);
 
     const season = await this.findCurrentSeason(programId);
     if (!season && period === 'season') {

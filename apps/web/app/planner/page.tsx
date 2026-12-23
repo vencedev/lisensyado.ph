@@ -1118,7 +1118,7 @@ export default function StudyPlannerPage() {
                     </div>
                     {currentQuestion.diagramSvg && (
                       <div
-                        className="my-4 overflow-x-auto"
+                        className="question-diagram my-4 overflow-x-auto rounded-xl dark:p-3"
                         dangerouslySetInnerHTML={{
                           __html: currentQuestion.diagramSvg,
                         }}

@@ -1,4 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function expectCompactCenteredSidebar(page: Page) {
+  const sidebar = page.locator("aside").filter({
+    has: page.getByRole("button", { name: /^(Expand|Collapse) sidebar$/ }),
+  });
+  await expect(sidebar).toBeVisible();
+  const box = await sidebar.boundingBox();
+  const viewport = page.viewportSize();
+  if (!box || !viewport) {
+    throw new Error("Expected the desktop sidebar and viewport to be measurable.");
+  }
+  expect(box.height).toBeLessThan(viewport.height * 0.9);
+  expect(
+    Math.abs(box.y + box.height / 2 - viewport.height / 2),
+  ).toBeLessThan(24);
+}
 
 test.describe("Lisensyado E2E journeys", () => {
   test("registration does not display the sign-in device approval step", async ({
@@ -41,27 +57,48 @@ test.describe("Lisensyado E2E journeys", () => {
   }) => {
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
+      let body: unknown = [];
+      if (pathname === "/auth/me") {
+        body = null;
+      } else if (pathname === "/auth/portal-access") {
+        body = { capabilities: [], staffRoles: [] };
+      } else if (pathname === "/programs") {
+        body = [
+          {
+            id: "program-1",
+            code: "CE",
+            name: "Civil Engineering",
+            subjects: [
+              {
+                id: "subject-root",
+                parentId: null,
+                code: "MSTE",
+                name: "Mathematics",
+                description: "",
+                sortOrder: 0,
+              },
+              {
+                id: "subject-child",
+                parentId: "subject-root",
+                code: "ALG",
+                name: "Algebra",
+                description: "",
+                sortOrder: 1,
+              },
+            ],
+          },
+          {
+            id: "program-2",
+            code: "ME",
+            name: "Mechanical Engineering",
+            subjects: [],
+          },
+        ];
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          pathname === "/programs"
-            ? [
-                {
-                    id: "program-1",
-                    code: "CE",
-                    name: "Civil Engineering",
-                    subjects: [],
-                },
-                {
-                    id: "program-2",
-                    code: "ME",
-                    name: "Mechanical Engineering",
-                    subjects: [],
-                },
-              ]
-            : [],
-        ),
+        body: JSON.stringify(body),
       });
     });
 
@@ -86,6 +123,12 @@ test.describe("Lisensyado E2E journeys", () => {
     const mechanicalEngineering = page.getByRole("radio", {
       name: /ME — Mechanical Engineering/,
     });
+    const civilEngineeringOption = page
+      .getByRole("dialog", { name: "Select Program" })
+      .locator("label")
+      .filter({ has: civilEngineering });
+    await expect(civilEngineeringOption).toContainText("MSTE");
+    await expect(civilEngineeringOption).not.toContainText("ALG");
     await expect(civilEngineering).not.toBeChecked();
     await expect(mechanicalEngineering).not.toBeChecked();
     await civilEngineering.click();
@@ -1487,8 +1530,23 @@ test.describe("Lisensyado E2E journeys", () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     const sidebar = page.getByRole("complementary");
-    await expect(sidebar).toBeVisible();
     await expect(mobileNav).toBeHidden();
+    await expectCompactCenteredSidebar(page);
+
+    await page.locator("main").evaluate((main) => {
+      main.style.minHeight = "1600px";
+    });
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await expect
+      .poll(async () => {
+        const box = await sidebar.boundingBox();
+        const size = page.viewportSize();
+        return box && size
+          ? Math.abs(box.y + box.height / 2 - size.height / 2)
+          : Number.POSITIVE_INFINITY;
+      })
+      .toBeLessThan(24);
+
     const expandButton = page.getByRole("button", { name: "Expand sidebar" });
     await expandButton.click();
     await expect(
@@ -2889,6 +2947,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(
       page.getByRole("heading", { name: /Kunti nalang/i }),
     ).toBeVisible();
+    await expectCompactCenteredSidebar(page);
 
     await page
       .getByRole("button", { name: "Open profile menu for Theme Test" })

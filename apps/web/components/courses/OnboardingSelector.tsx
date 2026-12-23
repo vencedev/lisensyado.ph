@@ -108,6 +108,9 @@ export function OnboardingSelector({
                 <div className="grid gap-1">
                   {programs.map((program) => {
                     const checked = selectedProgramId === program.id;
+                    const rootSubjects = program.subjects.filter(
+                      (subject) => subject.parentId === null,
+                    );
                     return (
                       <label
                         key={program.id}
@@ -131,9 +134,9 @@ export function OnboardingSelector({
                           <span className="block text-xs font-bold text-ink">
                             {program.code} — {program.name}
                           </span>
-                          {program.subjects.length > 0 && (
+                          {rootSubjects.length > 0 && (
                             <span className="mt-1 block text-[11px] text-ink-muted">
-                              {program.subjects.map((subject) => subject.code).join(" · ")}
+                              {rootSubjects.map((subject) => subject.code).join(" · ")}
                             </span>
                           )}
                         </span>

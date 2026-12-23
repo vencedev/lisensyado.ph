@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense, useState, type ReactNode } from "react";
 import { FloatingPomodoroTimer } from "@/components/learning/FloatingPomodoroTimer";
+import { RouteTransitionBar } from "@/components/shell/PageTransition";
 import { StudyPlanPrompt } from "@/components/shell/StudyPlanPrompt";
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -22,6 +23,7 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       {children}
       <Suspense fallback={null}>
+        <RouteTransitionBar />
         <FloatingPomodoroTimer />
         <StudyPlanPrompt />
       </Suspense>
