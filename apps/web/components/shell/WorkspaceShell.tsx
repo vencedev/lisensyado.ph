@@ -114,6 +114,18 @@ function WorkspaceShellInner({
   });
   const pendingLoginRequest = loginRequestsQuery.data?.[0] ?? null;
 
+  const { data: chatUnread } = useQuery({
+    queryKey: ["chat", "unread-count"],
+    enabled: Boolean(user),
+    refetchInterval: 5000,
+    queryFn: async () => {
+      const res = await api.GET("/chat/unread-count");
+      if (res.error) return null;
+      return res.data ?? null;
+    },
+  });
+  const unreadChatCount = chatUnread?.unreadChatCount ?? 0;
+
   const resolveLoginRequest = useMutation({
     mutationFn: async ({
       challengeId,
@@ -406,7 +418,7 @@ function WorkspaceShellInner({
     },
     {
       href: "/billing",
-      label: "Billing & Chat",
+      label: "Billing",
       shortLabel: "Billing",
       Icon: BankCard2Icon,
       active: pathname.startsWith("/billing"),
@@ -709,7 +721,7 @@ function WorkspaceShellInner({
             className="rounded-2xl sm:rounded-full border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="min-w-0">
-              <div ref={greetingRef} className="text-base sm:text-lg font-extrabold tracking-tight truncate">
+              <div ref={greetingRef} className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
                 {greeting.prefix}{" "}
                 <span style={{ color: theme.accentSoft }}>{greeting.suffix}</span>
               </div>
@@ -734,6 +746,52 @@ function WorkspaceShellInner({
               </div>
 
               {headerRight}
+              {hasMounted && user && (
+                <Link
+                  href={pathname.startsWith("/chat") ? "/" : "/chat"}
+                  aria-label={
+                    pathname.startsWith("/chat")
+                      ? "Close Chat Room"
+                      : unreadChatCount > 0
+                      ? `Open Chat Room (${unreadChatCount} unread)`
+                      : "Open Chat Room"
+                  }
+                  title={
+                    pathname.startsWith("/chat")
+                      ? "Close Chat Room"
+                      : "Chat Room"
+                  }
+                  className="relative flex h-10 w-10 items-center justify-center rounded-2xl border transition-transform active:scale-95"
+                  style={{
+                    backgroundColor: pathname.startsWith("/chat")
+                      ? theme.accent
+                      : theme.surfaceSoft,
+                    borderColor: theme.border,
+                    color: pathname.startsWith("/chat")
+                      ? "#E8FFD7"
+                      : theme.textPrimary,
+                  }}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                  {unreadChatCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white shadow">
+                      {unreadChatCount > 9 ? "9+" : unreadChatCount}
+                    </span>
+                  )}
+                </Link>
+              )}
               {hasMounted && user && <NotificationsMenu theme={theme} />}
               {hasMounted && user && (
                 <ProfileMenu

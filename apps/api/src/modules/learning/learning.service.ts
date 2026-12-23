@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -24,9 +25,11 @@ import { ContentService } from '../content/content.service.js';
 import { gradeAnswer } from '../content/grading.js';
 import { CoursesService } from '../courses/courses.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { LESSON_MASTERY_PROBLEM_LIMIT } from './learning.dto.js';
 import type {
   CreateLessonAnnotationDto,
   FlashcardReviewResultDto,
+  LessonPracticeAnswerDto,
   LessonAnnotationDto,
   LessonDocumentSearchResultDto,
   LearningNotificationsDto,
@@ -86,6 +89,77 @@ export function computeStreak(
     cursor = prev.toISOString().slice(0, 10);
   }
   return { streakCount, checkedInToday };
+}
+
+type LessonPracticeQuestionSelection = {
+  id: string;
+  sourceLessonId: string | null;
+  groupKey: string | null;
+};
+
+export function selectLessonPracticeQuestions<
+  T extends LessonPracticeQuestionSelection,
+>(availableQuestions: T[], answers: LessonPracticeAnswerDto[]): T[] {
+  if (answers.length === 0) {
+    throw new BadRequestException('Select at least one practice question');
+  }
+
+  const answerMap = new Map<string, string>();
+  for (const answer of answers) {
+    if (
+      !answer ||
+      typeof answer.questionId !== 'string' ||
+      typeof answer.answer !== 'string' ||
+      !answer.answer.trim()
+    ) {
+      throw new BadRequestException('Answer every selected practice question');
+    }
+    if (answerMap.has(answer.questionId)) {
+      throw new BadRequestException('Duplicate practice question answers');
+    }
+    answerMap.set(answer.questionId, answer.answer);
+  }
+
+  const availableById = new Map(
+    availableQuestions.map((question) => [question.id, question]),
+  );
+  for (const questionId of answerMap.keys()) {
+    if (!availableById.has(questionId)) {
+      throw new BadRequestException(
+        'A selected question is not available for this lesson',
+      );
+    }
+  }
+
+  const selectedQuestions = availableQuestions.filter((question) =>
+    answerMap.has(question.id),
+  );
+  const problemKey = (question: LessonPracticeQuestionSelection) =>
+    question.groupKey
+      ? `group:${question.sourceLessonId ?? 'unlinked'}::${question.groupKey}`
+      : `question:${question.id}`;
+  const selectedProblemKeys = new Set(selectedQuestions.map(problemKey));
+
+  if (selectedProblemKeys.size > LESSON_MASTERY_PROBLEM_LIMIT) {
+    throw new BadRequestException(
+      `A mastery check can include at most ${LESSON_MASTERY_PROBLEM_LIMIT} problems`,
+    );
+  }
+
+  for (const question of selectedQuestions) {
+    if (!question.groupKey) continue;
+    const key = problemKey(question);
+    const groupQuestions = availableQuestions.filter(
+      (candidate) => problemKey(candidate) === key,
+    );
+    if (groupQuestions.some((candidate) => !answerMap.has(candidate.id))) {
+      throw new BadRequestException(
+        'All questions in a grouped problem must be submitted together',
+      );
+    }
+  }
+
+  return selectedQuestions;
 }
 
 @Injectable()
@@ -541,7 +615,10 @@ export class LearningService {
           title: lesson.title,
           subjectCode: lesson.subjectCode,
           blockId: typeof record.id === 'string' ? record.id : '',
-          excerpt: text.slice(Math.max(0, index - 50), index + trimmed.length + 80),
+          excerpt: text.slice(
+            Math.max(0, index - 50),
+            index + trimmed.length + 80,
+          ),
         });
       }
     }
@@ -746,7 +823,8 @@ export class LearningService {
     userId: string,
     lessonId: string,
   ): Promise<LessonPracticeSetDto> {
-    const practiceSet = await this.contentService.findLessonPracticeSet(lessonId);
+    const practiceSet =
+      await this.contentService.findLessonPracticeSet(lessonId);
     if (!practiceSet) {
       throw new NotFoundException('Lesson not found');
     }
@@ -780,13 +858,18 @@ export class LearningService {
       lessonId: practiceSet.lessonId,
       lessonTitle: practiceSet.lessonTitle,
       subjectCode: practiceSet.subjectCode,
+      maxProblemsPerAttempt: LESSON_MASTERY_PROBLEM_LIMIT,
       questions: practiceSet.questions.map((q) => ({
         id: q.id,
+        sourceLessonId: q.sourceLessonId,
         type: q.type,
         difficulty: q.difficulty,
         prompt: q.prompt,
         diagramSvg: q.diagramSvg,
         choices: q.choices,
+        groupId: q.groupKey,
+        groupOrder: q.groupOrder,
+        group: q.group,
       })),
       progress: existing ?? {
         attemptsCount: 0,
@@ -803,7 +886,8 @@ export class LearningService {
     lessonId: string,
     dto: SubmitLessonPracticeDto,
   ): Promise<LessonPracticeSubmitResultDto> {
-    const practiceSet = await this.contentService.findLessonPracticeSet(lessonId);
+    const practiceSet =
+      await this.contentService.findLessonPracticeSet(lessonId);
     if (!practiceSet) {
       throw new NotFoundException('Lesson not found');
     }
@@ -817,10 +901,12 @@ export class LearningService {
       }
     }
 
-    const answerMap = new Map(
-      dto.answers.map((a) => [a.questionId, a.answer]),
+    const selectedQuestions = selectLessonPracticeQuestions(
+      practiceSet.questions,
+      dto.answers,
     );
-    const results = practiceSet.questions.map((q) => {
+    const answerMap = new Map(dto.answers.map((a) => [a.questionId, a.answer]));
+    const results = selectedQuestions.map((q) => {
       const userAnswer = answerMap.get(q.id) ?? '';
       return {
         questionId: q.id,
@@ -834,7 +920,7 @@ export class LearningService {
       };
     });
 
-    const totalQuestions = practiceSet.questions.length;
+    const totalQuestions = selectedQuestions.length;
     const score = results.filter((r) => r.correct).length;
     const percentage =
       totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
@@ -845,6 +931,7 @@ export class LearningService {
       .select({
         attemptsCount: lessonPracticeProgress.attemptsCount,
         bestScore: lessonPracticeProgress.bestScore,
+        totalQuestions: lessonPracticeProgress.totalQuestions,
         bestPercentage: lessonPracticeProgress.bestPercentage,
         perfected: lessonPracticeProgress.perfected,
       })
@@ -857,10 +944,13 @@ export class LearningService {
       )
       .limit(1);
 
+    const isNewBest = !existing || percentage > existing.bestPercentage;
     const nextProgress = {
       attemptsCount: (existing?.attemptsCount ?? 0) + 1,
-      bestScore: Math.max(existing?.bestScore ?? 0, score),
-      totalQuestions,
+      bestScore: isNewBest ? score : (existing?.bestScore ?? 0),
+      totalQuestions: isNewBest
+        ? totalQuestions
+        : (existing?.totalQuestions ?? totalQuestions),
       bestPercentage: Math.max(existing?.bestPercentage ?? 0, percentage),
       perfected: Boolean(existing?.perfected || perfected),
     };
@@ -899,7 +989,9 @@ export class LearningService {
       subjectCode: practiceSet.subjectCode,
       lessonTitle: practiceSet.lessonTitle,
       eventType: perfected ? 'practice_perfected' : 'practice_submitted',
-      title: perfected ? 'Lesson practice perfected!' : 'Practice score updated',
+      title: perfected
+        ? 'Lesson practice perfected!'
+        : 'Practice score updated',
       message: perfected
         ? `Scored 100% on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`
         : `Scored ${percentage}% (${score}/${totalQuestions}) on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`,
@@ -1032,7 +1124,8 @@ export class LearningService {
       );
     }
 
-    const lessonCards = await this.contentService.listLessonFlashcards(lessonId);
+    const lessonCards =
+      await this.contentService.listLessonFlashcards(lessonId);
     if (lessonCards.length === 0) return [];
 
     const db = this.requireDb();
@@ -1078,7 +1171,8 @@ export class LearningService {
       );
     }
 
-    const lessonCards = await this.contentService.listLessonFlashcards(lessonId);
+    const lessonCards =
+      await this.contentService.listLessonFlashcards(lessonId);
     const lessonCardIds = lessonCards.map((c) => c.id);
     const validSet = new Set(lessonCardIds);
     const selectedIds = [...new Set(flashcardIds)].filter((id) =>

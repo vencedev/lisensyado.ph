@@ -2302,6 +2302,198 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_listRooms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_getUnreadSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_searchUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/dm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_openDm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/request-decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_respondToRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_markRoomRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ChatController_deleteRoom"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_blockRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_unblockRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChatController_listMessages"];
+        put?: never;
+        post: operations["ChatController_sendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/rooms/{roomId}/image-upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChatController_createImageUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3206,6 +3398,29 @@ export interface components {
             completed: boolean;
             materials: components["schemas"]["LessonMaterialDto"][];
         };
+        PracticeQuestionGroupDiagramDto: {
+            svg: string;
+            alt: string;
+            caption?: string;
+        };
+        PracticeQuestionGroupImageDto: {
+            url: string;
+            alt: string;
+            caption?: string;
+        };
+        PracticeQuestionGroupTableDto: {
+            headers: unknown[];
+            rows: unknown[][];
+        };
+        PracticeQuestionGroupDto: {
+            id: string;
+            label: string;
+            answerSource?: string;
+            stem: string;
+            diagram?: components["schemas"]["PracticeQuestionGroupDiagramDto"];
+            image?: components["schemas"]["PracticeQuestionGroupImageDto"];
+            table?: components["schemas"]["PracticeQuestionGroupTableDto"];
+        };
         PracticeQuestionDto: {
             id: string;
             /** Format: uuid */
@@ -3227,7 +3442,7 @@ export interface components {
             choices: string[];
             groupId?: string | null;
             groupOrder?: number | null;
-            group?: Record<string, never> | null;
+            group?: components["schemas"]["PracticeQuestionGroupDto"] | null;
         };
         FlashcardDto: {
             id: string;
@@ -3300,12 +3515,17 @@ export interface components {
         LessonPracticeQuestionDto: {
             /** Format: uuid */
             id: string;
+            /** Format: uuid */
+            sourceLessonId: string | null;
             type: string;
             /** @enum {string} */
             difficulty: "easy" | "medium" | "hard";
             prompt: string;
             diagramSvg: string | null;
             choices: string[];
+            groupId: string | null;
+            groupOrder: number | null;
+            group: components["schemas"]["PracticeQuestionGroupDto"] | null;
         };
         LessonPracticeProgressDto: {
             attemptsCount: number;
@@ -3319,6 +3539,8 @@ export interface components {
             lessonId: string;
             lessonTitle: string;
             subjectCode: string;
+            /** @example 3 */
+            maxProblemsPerAttempt: number;
             questions: components["schemas"]["LessonPracticeQuestionDto"][];
             progress: components["schemas"]["LessonPracticeProgressDto"];
         };
@@ -3517,7 +3739,7 @@ export interface components {
             detailedSolution?: components["schemas"]["DetailedSolutionDto"] | null;
             groupId?: string | null;
             groupOrder?: number | null;
-            group?: Record<string, never> | null;
+            group?: components["schemas"]["PracticeQuestionGroupDto"] | null;
         };
         PracticeAttemptDto: {
             /** Format: uuid */
@@ -3903,6 +4125,73 @@ export interface components {
             submittedAt: string | null;
             subjects: components["schemas"]["DiagnosticSubjectResultDto"][];
             previousAttempts: components["schemas"]["DiagnosticPreviousAttemptDto"][];
+        };
+        ChatUserSummaryDto: {
+            id: string;
+            displayName: string;
+            role: string;
+            avatarUrl: string | null;
+        };
+        ChatRoomDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "global" | "dm" | "group";
+            slug: string | null;
+            name: string;
+            /** @enum {string} */
+            membershipStatus: "pending" | "accepted" | "declined" | "blocked";
+            canSend: boolean;
+            isBlocked: boolean;
+            pendingApprovalCount: number;
+            unreadCount: number;
+            invitedByName: string | null;
+            partner: components["schemas"]["ChatUserSummaryDto"] | null;
+            lastMessagePreview: string | null;
+            lastMessageAt: string | null;
+            updatedAt: string;
+        };
+        ChatUnreadSummaryDto: {
+            unreadChatCount: number;
+            unreadRoomsCount: number;
+            pendingRequestCount: number;
+        };
+        CreateDmRoomDto: {
+            /** Format: uuid */
+            targetUserId: string;
+        };
+        CreateGroupRoomDto: {
+            name: string;
+            memberUserIds: string[];
+        };
+        RespondChatRequestDto: {
+            /** @enum {string} */
+            decision: "accept" | "decline";
+        };
+        ChatMessageDto: {
+            id: string;
+            roomId: string;
+            senderUserId: string;
+            senderName: string;
+            senderRole: string;
+            senderAvatarUrl: string | null;
+            body: string;
+            imageUrl: string | null;
+            imageSizeBytes: number | null;
+            createdAt: string;
+        };
+        ChatImageUploadRequestDto: {
+            /** @enum {string} */
+            contentType: "image/png" | "image/jpeg" | "image/webp";
+            contentLength: number;
+        };
+        ChatImageUploadUrlDto: {
+            uploadUrl: string;
+            objectKey: string;
+            maxSizeBytes: number;
+        };
+        SendChatMessageDto: {
+            body?: string;
+            imageObjectKey?: string;
         };
     };
     responses: never;
@@ -7360,6 +7649,281 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExamDiagnosticDto"];
+                };
+            };
+        };
+    };
+    ChatController_listRooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatRoomDto"][];
+                };
+            };
+        };
+    };
+    ChatController_getUnreadSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatUnreadSummaryDto"];
+                };
+            };
+        };
+    };
+    ChatController_searchUsers: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatUserSummaryDto"][];
+                };
+            };
+        };
+    };
+    ChatController_openDm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDmRoomDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatRoomDto"];
+                };
+            };
+        };
+    };
+    ChatController_createGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGroupRoomDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatRoomDto"];
+                };
+            };
+        };
+    };
+    ChatController_respondToRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RespondChatRequestDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_markRoomRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_deleteRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_blockRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_unblockRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChatController_listMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessageDto"][];
+                };
+            };
+        };
+    };
+    ChatController_sendMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendChatMessageDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessageDto"];
+                };
+            };
+        };
+    };
+    ChatController_createImageUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatImageUploadRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatImageUploadUrlDto"];
                 };
             };
         };

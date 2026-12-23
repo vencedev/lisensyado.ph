@@ -1,7 +1,15 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { gradeAnswer } from '../content/grading.js';
-import { computeStreak, LearningService } from './learning.service.js';
+import {
+  computeStreak,
+  LearningService,
+  selectLessonPracticeQuestions,
+} from './learning.service.js';
 
 describe('gradeAnswer', () => {
   it('grades MCQ and numerical answers with tolerance', () => {
@@ -14,6 +22,66 @@ describe('gradeAnswer', () => {
 });
 
 describe('LearningService', () => {
+  it('accepts up to three problem groups while keeping every grouped question together', () => {
+    const availableQuestions = [
+      { id: 'q1', sourceLessonId: 'lesson-1', groupKey: null },
+      { id: 'q2', sourceLessonId: 'lesson-1', groupKey: 'set-a' },
+      { id: 'q3', sourceLessonId: 'lesson-1', groupKey: 'set-a' },
+      { id: 'q4', sourceLessonId: 'lesson-1', groupKey: null },
+      { id: 'q5', sourceLessonId: 'lesson-1', groupKey: null },
+    ];
+
+    expect(
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'q1', answer: 'A' },
+        { questionId: 'q2', answer: 'B' },
+        { questionId: 'q3', answer: 'C' },
+        { questionId: 'q4', answer: 'D' },
+      ]).map((question) => question.id),
+    ).toEqual(['q1', 'q2', 'q3', 'q4']);
+  });
+
+  it('rejects more than three problems, partial groups, and unavailable question ids', () => {
+    const availableQuestions = [
+      { id: 'q1', sourceLessonId: 'lesson-1', groupKey: null },
+      { id: 'q2', sourceLessonId: 'lesson-1', groupKey: 'set-a' },
+      { id: 'q3', sourceLessonId: 'lesson-1', groupKey: 'set-a' },
+      { id: 'q4', sourceLessonId: 'lesson-1', groupKey: null },
+      { id: 'q5', sourceLessonId: 'lesson-1', groupKey: null },
+    ];
+
+    expect(() =>
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'q1', answer: 'A' },
+        { questionId: 'q2', answer: 'B' },
+        { questionId: 'q3', answer: 'C' },
+        { questionId: 'q4', answer: 'D' },
+        { questionId: 'q5', answer: 'E' },
+      ]),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'q2', answer: 'B' },
+      ]),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'unknown', answer: 'A' },
+      ]),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'q1', answer: ' ' },
+      ]),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      selectLessonPracticeQuestions(availableQuestions, [
+        { questionId: 'q1', answer: 'A' },
+        { questionId: 'q1', answer: 'B' },
+      ]),
+    ).toThrow(BadRequestException);
+  });
+
   it('stores a private lesson annotation for the authenticated Reviewee', async () => {
     const returning = vi.fn().mockResolvedValue([
       {
@@ -36,7 +104,9 @@ describe('LearningService', () => {
       insert: vi.fn(() => ({ values: vi.fn(() => ({ returning })) })),
     };
     const contentService = {
-      findAccessibleLesson: vi.fn().mockResolvedValue({ id: 'l1', unlocked: true }),
+      findAccessibleLesson: vi
+        .fn()
+        .mockResolvedValue({ id: 'l1', unlocked: true }),
     };
     const service = new LearningService(
       db as never,

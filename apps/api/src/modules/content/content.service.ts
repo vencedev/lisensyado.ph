@@ -15,6 +15,7 @@ import {
   IMAGE_UPLOAD_EXTENSIONS,
   matchesImageSignature,
 } from '../../common/image-upload.js';
+import { groupQuestionRowsByProblem } from './question-problem-groups.js';
 import {
   flashcards,
   lessonMaterials,
@@ -671,7 +672,11 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
       return [];
     }
     return source.questionGroups.flatMap((rawGroup, index) => {
-      if (!rawGroup || typeof rawGroup !== 'object' || Array.isArray(rawGroup)) {
+      if (
+        !rawGroup ||
+        typeof rawGroup !== 'object' ||
+        Array.isArray(rawGroup)
+      ) {
         warnings.push(
           `Question group ${index + 1} was skipped because it is not an object.`,
         );
@@ -687,13 +692,19 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         label: typeof g.label === 'string' ? g.label : id,
         stem: typeof g.stem === 'string' ? g.stem : '',
         questionIds: Array.isArray(g.questionIds)
-          ? g.questionIds.filter((qid): qid is string => typeof qid === 'string')
+          ? g.questionIds.filter(
+              (qid): qid is string => typeof qid === 'string',
+            )
           : [],
       };
       if (typeof g.answerSource === 'string') {
         normalizedGroup.answerSource = g.answerSource;
       }
-      if (g.diagram && typeof g.diagram === 'object' && !Array.isArray(g.diagram)) {
+      if (
+        g.diagram &&
+        typeof g.diagram === 'object' &&
+        !Array.isArray(g.diagram)
+      ) {
         const d = g.diagram as Record<string, unknown>;
         const svg = typeof d.svg === 'string' ? d.svg.trim() : '';
         if (svg && isSafeInlineSvg(svg)) {
@@ -714,7 +725,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
           normalizedGroup.image = {
             url: img.url.trim(),
             alt: typeof img.alt === 'string' ? img.alt : '',
-            ...(typeof img.caption === 'string' ? { caption: img.caption } : {}),
+            ...(typeof img.caption === 'string'
+              ? { caption: img.caption }
+              : {}),
           };
         }
       }
@@ -993,6 +1006,10 @@ export class ContentService {
     isFreePreview: boolean;
     questions: Array<{
       id: string;
+      sourceLessonId: string | null;
+      groupKey: string | null;
+      groupOrder: number | null;
+      group: QuestionGroupSnapshot | null;
       type: string;
       difficulty: 'easy' | 'medium' | 'hard';
       prompt: string;
@@ -1022,6 +1039,10 @@ export class ContentService {
     const lessonRows = await db
       .select({
         id: questions.id,
+        sourceLessonId: questions.sourceLessonId,
+        groupKey: questions.groupKey,
+        groupOrder: questions.groupOrder,
+        groupJson: questions.groupJson,
         type: questions.type,
         difficulty: questions.difficulty,
         prompt: questions.prompt,
@@ -1035,11 +1056,15 @@ export class ContentService {
       .where(eq(questions.sourceLessonId, lessonId));
 
     let candidateRows = [...lessonRows];
-    if (candidateRows.length < 3) {
+    if (groupQuestionRowsByProblem(candidateRows).length < 3) {
       const existingIds = new Set(candidateRows.map((r) => r.id));
       const subjectRows = await db
         .select({
           id: questions.id,
+          sourceLessonId: questions.sourceLessonId,
+          groupKey: questions.groupKey,
+          groupOrder: questions.groupOrder,
+          groupJson: questions.groupJson,
           type: questions.type,
           difficulty: questions.difficulty,
           prompt: questions.prompt,
@@ -1051,13 +1076,9 @@ export class ContentService {
         })
         .from(questions)
         .where(eq(questions.subjectId, lesson.subjectId));
-      for (const row of subjectRows) {
-        if (!existingIds.has(row.id)) {
-          candidateRows.push(row);
-          existingIds.add(row.id);
-        }
-        if (candidateRows.length >= 6) break;
-      }
+      candidateRows.push(
+        ...subjectRows.filter((row) => !existingIds.has(row.id)),
+      );
     }
 
     const tierOrder: Array<'easy' | 'medium' | 'hard'> = [
@@ -1065,30 +1086,36 @@ export class ContentService {
       'medium',
       'hard',
     ];
+    const candidateUnits = groupQuestionRowsByProblem(candidateRows).slice(
+      0,
+      6,
+    );
     // Assign balanced easy/medium/hard tiers when source questions lack explicit spread
-    const normalizedQuestions = candidateRows
-      .slice(0, Math.max(3, Math.min(6, candidateRows.length)))
-      .map((row, idx) => {
-        const rawDifficulty =
-          row.difficulty === 'easy' || row.difficulty === 'hard'
-            ? row.difficulty
-            : row.difficulty === 'medium'
-              ? 'medium'
-              : tierOrder[idx % 3];
-        return {
-          id: row.id,
-          type: row.type,
-          difficulty: rawDifficulty,
-          prompt: row.prompt,
-          diagramSvg: row.diagramSvg ?? null,
-          choices: row.choicesJson
-            ? (JSON.parse(row.choicesJson) as string[])
-            : [],
-          answerKey: row.answerKey,
-          explanation: row.explanation,
-          detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
-        };
-      });
+    const normalizedQuestions = candidateUnits.flat().map((row, idx) => {
+      const rawDifficulty =
+        row.difficulty === 'easy' || row.difficulty === 'hard'
+          ? row.difficulty
+          : row.difficulty === 'medium'
+            ? 'medium'
+            : tierOrder[idx % 3];
+      return {
+        id: row.id,
+        sourceLessonId: row.sourceLessonId,
+        groupKey: row.groupKey,
+        groupOrder: row.groupOrder,
+        group: row.groupJson,
+        type: row.type,
+        difficulty: rawDifficulty,
+        prompt: row.prompt,
+        diagramSvg: row.diagramSvg ?? null,
+        choices: row.choicesJson
+          ? (JSON.parse(row.choicesJson) as string[])
+          : [],
+        answerKey: row.answerKey,
+        explanation: row.explanation,
+        detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
+      };
+    });
 
     // Ensure at least one easy, medium, and hard label when 3+ questions exist
     if (normalizedQuestions.length >= 3) {

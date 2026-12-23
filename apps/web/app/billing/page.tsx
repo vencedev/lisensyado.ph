@@ -1,21 +1,13 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { api } from "@/lib/api";
 
-const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const MAX_PROOF_IMAGE_SIZE = 5 * 1024 * 1024;
-
 export default function BillingPage() {
-  const queryClient = useQueryClient();
   const [selectedPlanId, setSelectedPlanId] = useState("");
-  const [messageText, setMessageText] = useState("");
-  const [proofNote, setProofNote] = useState("");
-  const [proofFile, setProofFile] = useState<File | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const { data: user } = useQuery({
     queryKey: ["auth", "me"],
@@ -53,101 +45,24 @@ export default function BillingPage() {
     },
   });
 
-  const { data: thread } = useQuery({
-    queryKey: ["payments", "support-chat"],
-    enabled: Boolean(user),
-    refetchInterval: 5000,
-    queryFn: async () => {
-      const res = await api.GET("/payments/support-chat");
-      if (res.error) return null;
-      return res.data ?? null;
-    },
-  });
-
-  const sendMessage = useMutation({
-    mutationFn: async () => {
-      const res = await api.POST("/payments/support-chat/messages", {
-        body: { body: messageText },
-      });
-      if (res.error) throw new Error("Failed to send message");
-    },
-    onSuccess: () => {
-      setMessageText("");
-      void queryClient.invalidateQueries({
-        queryKey: ["payments", "support-chat"],
-      });
-    },
-  });
-
-  const submitProof = useMutation({
-    mutationFn: async () => {
-      if (!proofFile || !activePlanId) {
-        throw new Error("Select a plan and image file first");
-      }
-      if (!ALLOWED_TYPES.has(proofFile.type)) {
-        throw new Error("Only PNG, JPEG, or WebP images are supported");
-      }
-      if (proofFile.size < 1 || proofFile.size > MAX_PROOF_IMAGE_SIZE) {
-        throw new Error("Payment proofs must be 5 MB or smaller");
-      }
-      const urlRes = await api.POST("/payments/support-chat/proof-upload-url", {
-        body: {
-          contentType: proofFile.type as
-            "image/png" | "image/jpeg" | "image/webp",
-          contentLength: proofFile.size,
-        },
-      });
-      if (urlRes.error || !urlRes.data) {
-        throw new Error("Unable to request upload URL");
-      }
-      const putRes = await fetch(urlRes.data.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": proofFile.type },
-        body: proofFile,
-      });
-      if (!putRes.ok) {
-        throw new Error("Direct upload to storage failed");
-      }
-      const submitRes = await api.POST("/payments/support-chat/proofs", {
-        body: {
-          planId: activePlanId,
-          objectKey: urlRes.data.objectKey,
-          note: proofNote || undefined,
-        },
-      });
-      if (submitRes.error) {
-        throw new Error("Failed to submit payment proof");
-      }
-    },
-    onSuccess: () => {
-      setProofFile(null);
-      setProofNote("");
-      setUploadError(null);
-      void queryClient.invalidateQueries({
-        queryKey: ["payments", "support-chat"],
-      });
-    },
-    onError: (err) => {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
-    },
-  });
-
-  function onSendMessage(e: FormEvent) {
-    e.preventDefault();
-    if (!messageText.trim()) return;
-    sendMessage.mutate();
-  }
-
   return (
     <WorkspaceShell
-      title="Billing & Support Chat"
+      title="Billing & Subscriptions"
       headerRight={
-        <Link
-          href="/"
-          className="text-xs font-semibold text-accent hover:underline"
-        >
-          ← Programs
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/chat?channel=billing"
+            className="text-xs font-semibold text-accent hover:underline"
+          >
+            Billing Chat →
+          </Link>
+          <Link
+            href="/"
+            className="text-xs font-semibold text-ink-secondary hover:underline"
+          >
+            ← Programs
+          </Link>
+        </div>
       }
     >
       <div className="grid gap-6 lg:grid-cols-2">
@@ -268,8 +183,14 @@ export default function BillingPage() {
                     </p>
                   )}
                   <p>
-                    After paying, upload your receipt in your{" "}
-                    <strong>Support Chat</strong> for Admin review.
+                    After paying, upload your receipt in{" "}
+                    <Link
+                      href="/chat?channel=billing"
+                      className="font-semibold text-accent underline"
+                    >
+                      #billing-support in Chat Room
+                    </Link>{" "}
+                    for Admin review.
                   </p>
                 </div>
               </div>
@@ -283,125 +204,37 @@ export default function BillingPage() {
 
         <section
           id="support-chat"
-          className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm flex flex-col gap-4"
+          className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm flex flex-col justify-between gap-5"
         >
-          <h2 className="font-display text-lg font-bold text-ink">
-            Personal Support Chat
-          </h2>
-
-          {!user ? (
-            <p className="text-sm text-ink-secondary">
-              Please{" "}
-              <Link
-                href="/login"
-                className="text-accent font-semibold underline"
-              >
-                sign in
-              </Link>{" "}
-              to upload payment proofs and chat with an Admin.
+          <div className="space-y-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-accent">
+              Moved to Chat Room
             </p>
-          ) : (
-            <>
-              <div className="flex-1 min-h-56 max-h-80 overflow-y-auto space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-                {thread?.messages.length === 0 && (
-                  <p className="text-xs text-ink-muted">
-                    No messages yet. Upload your QR payment proof or ask a
-                    question below.
-                  </p>
-                )}
-                {thread?.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`rounded-2xl p-3 text-xs space-y-2 max-w-[85%] ${
-                      m.senderRole === "admin"
-                        ? "bg-surface-soft text-ink mr-auto"
-                        : "bg-surface border border-[var(--border-subtle)] text-ink ml-auto"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                      <span className="font-semibold uppercase">
-                        {m.senderRole}
-                      </span>
-                      {m.proofStatus && (
-                        <span className="rounded-full bg-canvas px-2 py-0.5 font-semibold text-accent uppercase">
-                          {m.proofStatus}
-                        </span>
-                      )}
-                    </div>
-                    <p>{m.body}</p>
-                    {m.proofImageUrl && (
-                      <a
-                        href={m.proofImageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block"
-                      >
-                        <img
-                          src={m.proofImageUrl}
-                          alt="Payment proof"
-                          className="max-h-36 rounded-xl border border-[var(--border-subtle)] object-contain"
-                        />
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
+            <h2 className="font-display text-lg font-bold text-ink">
+              Billing &amp; Support Chat
+            </h2>
+            <p className="text-sm text-ink-secondary">
+              Your private Admin billing thread, payment proof uploader, and
+              support messages now live in the{" "}
+              <span className="font-semibold text-ink">#billing-support</span>{" "}
+              channel inside the Chat Room alongside{" "}
+              <span className="font-semibold text-ink">#global</span> and
+              Direct Messages.
+            </p>
+          </div>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-2.5">
-                <p className="text-xs font-semibold text-ink">
-                  Submit Payment Proof
-                </p>
-                {uploadError && (
-                  <p role="alert" className="text-xs text-red-700">
-                    {uploadError}
-                  </p>
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
-                  className="block w-full text-xs text-ink-secondary"
-                />
-                <p className="text-[11px] text-ink-muted">
-                  PNG, JPEG, or WebP; maximum 5 MB.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Reference number or note (optional)"
-                    value={proofNote}
-                    onChange={(e) => setProofNote(e.target.value)}
-                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs text-ink"
-                  />
-                  <button
-                    type="button"
-                    disabled={!proofFile || submitProof.isPending}
-                    onClick={() => submitProof.mutate()}
-                    className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                  >
-                    {submitProof.isPending ? "Uploading..." : "Send proof"}
-                  </button>
-                </div>
-              </div>
-
-              <form onSubmit={onSendMessage} className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Write a message..."
-                  value={messageText}
-                  onChange={(e) => setMessageText(e.target.value)}
-                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
-                />
-                <button
-                  type="submit"
-                  disabled={!messageText.trim() || sendMessage.isPending}
-                  className="rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                >
-                  Send
-                </button>
-              </form>
-            </>
-          )}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 space-y-3">
+            <p className="text-xs text-ink-secondary">
+              Upload PNG, JPEG, or WebP payment proofs (max 5 MB) and chat
+              directly with Admins in one place.
+            </p>
+            <Link
+              href="/chat?channel=billing"
+              className="inline-flex items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover"
+            >
+              Open #billing-support in Chat Room →
+            </Link>
+          </div>
         </section>
       </div>
     </WorkspaceShell>

@@ -1279,3 +1279,93 @@ export const practiceAttempts = pgTable(
     ),
   ],
 );
+
+export const chatRooms = pgTable(
+  'chat_rooms',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    kind: text('kind').notNull(), // 'global' | 'dm' | 'group'
+    slug: text('slug').unique(),
+    dmKey: text('dm_key').unique(),
+    name: text('name').notNull(),
+    ownerUserId: uuid('owner_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'chat_rooms_kind_check',
+      sql`${table.kind} IN ('global', 'dm', 'group')`,
+    ),
+  ],
+);
+
+export const chatRoomMembers = pgTable(
+  'chat_room_members',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    roomId: uuid('room_id')
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('accepted'), // 'pending' | 'accepted' | 'declined' | 'blocked'
+    invitedByUserId: uuid('invited_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    lastReadAt: timestamp('last_read_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    joinedAt: timestamp('joined_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex('chat_room_members_room_user_uidx').on(
+      table.roomId,
+      table.userId,
+    ),
+    check(
+      'chat_room_members_status_check',
+      sql`${table.status} IN ('pending', 'accepted', 'declined', 'blocked')`,
+    ),
+  ],
+);
+
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    roomId: uuid('room_id')
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: 'cascade' }),
+    senderUserId: uuid('sender_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull().default(''),
+    imageObjectKey: text('image_object_key'),
+    imageSizeBytes: integer('image_size_bytes'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index('chat_messages_room_created_idx').on(table.roomId, table.createdAt),
+    check(
+      'chat_messages_content_check',
+      sql`length(trim(${table.body})) > 0 OR ${table.imageObjectKey} IS NOT NULL`,
+    ),
+    check(
+      'chat_messages_image_size_check',
+      sql`${table.imageSizeBytes} IS NULL OR (${table.imageSizeBytes} > 0 AND ${table.imageSizeBytes} <= 5242880)`,
+    ),
+  ],
+);

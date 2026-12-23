@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { DetailedSolutionDto } from '../content/content.dto.js';
+import { PracticeQuestionGroupDto } from './learning.dto.js';
 
 export const MAX_PRACTICE_QUESTIONS = 50;
 export const PRACTICE_SOURCE_TYPES = [
@@ -114,7 +115,11 @@ export class StartPracticeAttemptDto {
   @Max(MAX_PRACTICE_QUESTIONS)
   questionCount!: number;
 
-  @ApiPropertyOptional({ type: [String], format: 'uuid', maxItems: MAX_PRACTICE_QUESTIONS })
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: MAX_PRACTICE_QUESTIONS,
+  })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(MAX_PRACTICE_QUESTIONS)
@@ -192,16 +197,8 @@ export class PracticeAttemptQuestionDto {
   @ApiPropertyOptional({ type: Number, nullable: true })
   groupOrder?: number | null;
 
-  @ApiPropertyOptional({ type: Object, nullable: true })
-  group?: {
-    id: string;
-    label: string;
-    answerSource?: string;
-    stem: string;
-    diagram?: { svg: string; alt: string; caption?: string };
-    image?: { url: string; alt: string; caption?: string };
-    table?: { headers: unknown[]; rows: unknown[][] };
-  } | null;
+  @ApiPropertyOptional({ type: PracticeQuestionGroupDto, nullable: true })
+  group?: PracticeQuestionGroupDto | null;
 }
 
 export class PracticeAttemptDto {

@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayNotEmpty,
   ArrayUnique,
   IsArray,
   IsIn,
@@ -9,12 +11,15 @@ import {
   IsUUID,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import {
   DetailedSolutionDto,
   LessonMaterialDto,
 } from '../content/content.dto.js';
 import { SubjectTreeDto } from '../courses/courses.dto.js';
+
+export const LESSON_MASTERY_PROBLEM_LIMIT = 3;
 
 export class LessonDto {
   @ApiProperty()
@@ -137,6 +142,62 @@ export class LessonDocumentSearchResultDto {
   excerpt!: string;
 }
 
+export class PracticeQuestionGroupDiagramDto {
+  @ApiProperty()
+  svg!: string;
+
+  @ApiProperty()
+  alt!: string;
+
+  @ApiPropertyOptional()
+  caption?: string;
+}
+
+export class PracticeQuestionGroupImageDto {
+  @ApiProperty()
+  url!: string;
+
+  @ApiProperty()
+  alt!: string;
+
+  @ApiPropertyOptional()
+  caption?: string;
+}
+
+export class PracticeQuestionGroupTableDto {
+  @ApiProperty({ type: 'array', items: {} })
+  headers!: unknown[];
+
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'array', items: {} },
+  })
+  rows!: unknown[][];
+}
+
+export class PracticeQuestionGroupDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  label!: string;
+
+  @ApiPropertyOptional()
+  answerSource?: string;
+
+  @ApiProperty()
+  stem!: string;
+
+  @ApiPropertyOptional({ type: PracticeQuestionGroupDiagramDto })
+  diagram?: PracticeQuestionGroupDiagramDto;
+
+  @ApiPropertyOptional({ type: PracticeQuestionGroupImageDto })
+  image?: PracticeQuestionGroupImageDto;
+
+  @ApiPropertyOptional({ type: PracticeQuestionGroupTableDto })
+  table?: PracticeQuestionGroupTableDto;
+}
+
 export class PracticeQuestionDto {
   @ApiProperty()
   id!: string;
@@ -177,16 +238,8 @@ export class PracticeQuestionDto {
   @ApiPropertyOptional({ type: Number, nullable: true })
   groupOrder?: number | null;
 
-  @ApiPropertyOptional({ type: Object, nullable: true })
-  group?: {
-    id: string;
-    label: string;
-    answerSource?: string;
-    stem: string;
-    diagram?: { svg: string; alt: string; caption?: string };
-    image?: { url: string; alt: string; caption?: string };
-    table?: { headers: unknown[]; rows: unknown[][] };
-  } | null;
+  @ApiPropertyOptional({ type: PracticeQuestionGroupDto, nullable: true })
+  group?: PracticeQuestionGroupDto | null;
 }
 
 export class LessonFlashcardDto {
@@ -382,6 +435,9 @@ export class LessonPracticeQuestionDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  sourceLessonId!: string | null;
+
   @ApiProperty()
   type!: string;
 
@@ -396,6 +452,15 @@ export class LessonPracticeQuestionDto {
 
   @ApiProperty({ type: [String] })
   choices!: string[];
+
+  @ApiProperty({ type: String, nullable: true })
+  groupId!: string | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  groupOrder!: number | null;
+
+  @ApiProperty({ type: PracticeQuestionGroupDto, nullable: true })
+  group!: PracticeQuestionGroupDto | null;
 }
 
 export class LessonPracticeProgressDto {
@@ -425,6 +490,13 @@ export class LessonPracticeSetDto {
   @ApiProperty()
   subjectCode!: string;
 
+  @ApiProperty({
+    minimum: 1,
+    maximum: LESSON_MASTERY_PROBLEM_LIMIT,
+    example: LESSON_MASTERY_PROBLEM_LIMIT,
+  })
+  maxProblemsPerAttempt!: number;
+
   @ApiProperty({ type: [LessonPracticeQuestionDto] })
   questions!: LessonPracticeQuestionDto[];
 
@@ -444,8 +516,12 @@ export class LessonPracticeAnswerDto {
 }
 
 export class SubmitLessonPracticeDto {
-  @ApiProperty({ type: [LessonPracticeAnswerDto] })
+  @ApiProperty({ type: [LessonPracticeAnswerDto], minItems: 1 })
   @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique((answer: LessonPracticeAnswerDto | null) => answer?.questionId)
+  @ValidateNested({ each: true })
+  @Type(() => LessonPracticeAnswerDto)
   answers!: LessonPracticeAnswerDto[];
 }
 

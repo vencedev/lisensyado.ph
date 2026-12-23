@@ -10,6 +10,11 @@ import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
+import {
+  buildProblemUnits,
+  problemGroupKeyForQuestion,
+  shuffleProblemUnits,
+} from "@/lib/practice-question-groups";
 
 type PracticeQuestion = components["schemas"]["PracticeQuestionDto"];
 type PracticeAttempt = components["schemas"]["PracticeAttemptDto"];
@@ -90,11 +95,6 @@ type PracticeQuestionGroup = {
   table?: { headers: unknown[]; rows: unknown[][] };
 };
 
-function groupKeyForQuestion(q: PracticeQuestion): string | null {
-  if (!q.groupId) return null;
-  return `${q.sourceLessonId ?? "unlinked"}::${q.groupId}`;
-}
-
 /**
  * Selects up to maxCount questions while keeping every grouped problem atomic
  * (never splitting sub-questions from the same group) and preserving sub-question order.
@@ -103,38 +103,7 @@ function pickRandomWithGroups(
   items: PracticeQuestion[],
   maxCount: number,
 ): PracticeQuestion[] {
-  const units: PracticeQuestion[][] = [];
-  const byGroup = new Map<string, PracticeQuestion[]>();
-
-  for (const item of items) {
-    const key = groupKeyForQuestion(item);
-    if (!key) {
-      units.push([item]);
-      continue;
-    }
-    const existing = byGroup.get(key);
-    if (existing) {
-      existing.push(item);
-    } else {
-      const list = [item];
-      byGroup.set(key, list);
-      units.push(list);
-    }
-  }
-
-  for (const list of byGroup.values()) {
-    list.sort(
-      (a, b) =>
-        (a.groupOrder ?? Number.MAX_SAFE_INTEGER) -
-        (b.groupOrder ?? Number.MAX_SAFE_INTEGER),
-    );
-  }
-
-  // Shuffle units using Fisher-Yates
-  for (let i = units.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [units[i], units[j]] = [units[j], units[i]];
-  }
+  const units = shuffleProblemUnits(buildProblemUnits(items));
 
   const picked: PracticeQuestion[] = [];
   for (const unit of units) {
@@ -169,7 +138,7 @@ function buildDisplayEntries(items: PracticeQuestion[]): Array<
   const groupPos = new Map<string, number>();
 
   items.forEach((question, index) => {
-    const key = groupKeyForQuestion(question);
+    const key = problemGroupKeyForQuestion(question);
     const group = question.group as PracticeQuestionGroup | null | undefined;
     if (!key || !group) {
       out.push({ kind: "standalone", question, index });

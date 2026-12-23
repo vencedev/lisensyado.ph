@@ -1,18 +1,64 @@
 import { expect, test } from "@playwright/test";
 
-test("lesson mastery practice opens in a popup and can be closed", async ({
+test("lesson mastery selects three random problems and keeps groups together", async ({
   page,
 }) => {
   const practiceQuestions = [
     {
       id: "practice-question-1",
-      type: "mcq",
+      sourceLessonId: "lesson-1",
+      groupId: "scenario-1",
+      groupOrder: 1,
+      group: {
+        id: "scenario-1",
+        label: "Shared scenario",
+        stem: "Use the shared data below.",
+        table: {
+          headers: [{ text: "Length" }],
+          rows: [[{ text: "3 m" }]],
+        },
+      },
+      type: "numerical",
       difficulty: "easy",
-      prompt: "What is the area of a 2 by 3 rectangle?",
+      prompt: "What is the first measurement?",
       diagramSvg: null,
-      choices: ["A. 5", "B. 6", "C. 8", "D. 9"],
+      choices: [],
     },
+    {
+      id: "practice-question-2",
+      sourceLessonId: "lesson-1",
+      groupId: "scenario-1",
+      groupOrder: 2,
+      group: {
+        id: "scenario-1",
+        label: "Shared scenario",
+        stem: "Use the shared data below.",
+        table: {
+          headers: [{ text: "Length" }],
+          rows: [[{ text: "3 m" }]],
+        },
+      },
+      type: "numerical",
+      difficulty: "easy",
+      prompt: "What is the second measurement?",
+      diagramSvg: null,
+      choices: [],
+    },
+    ...["3", "4", "5"].map((value) => ({
+      id: `practice-question-${value}`,
+      sourceLessonId: "lesson-1",
+      groupId: null,
+      groupOrder: null,
+      group: null,
+      type: "numerical",
+      difficulty: "easy",
+      prompt: `What is measurement ${value}?`,
+      diagramSvg: null,
+      choices: [],
+    })),
   ];
+  const submittedQuestionIds: string[][] = [];
+  let attemptCount = 0;
 
   const overview = {
     topics: [
@@ -39,7 +85,7 @@ test("lesson mastery practice opens in a popup and can be closed", async ({
         practiceAttemptsCount: 0,
         practiceBestPercentage: 0,
         practicePerfected: false,
-        practiceQuestionCount: 1,
+        practiceQuestionCount: 5,
         locked: false,
         completed: false,
         materials: [],
@@ -53,6 +99,45 @@ test("lesson mastery practice opens in a popup and can be closed", async ({
 
   await page.route("http://localhost:4000/**", async (route) => {
     const { pathname } = new URL(route.request().url());
+    if (
+      pathname === "/learning/lessons/lesson-1/practice/submit" &&
+      route.request().method() === "POST"
+    ) {
+      const payload = route.request().postDataJSON() as {
+        answers: Array<{ questionId: string; answer: string }>;
+      };
+      submittedQuestionIds.push(
+        payload.answers.map((answer) => answer.questionId),
+      );
+      attemptCount += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          score: payload.answers.length,
+          totalQuestions: payload.answers.length,
+          percentage: 100,
+          perfected: true,
+          progress: {
+            attemptsCount: attemptCount,
+            bestScore: payload.answers.length,
+            totalQuestions: payload.answers.length,
+            bestPercentage: 100,
+            perfected: true,
+          },
+          results: payload.answers.map((answer) => ({
+            questionId: answer.questionId,
+            difficulty: "easy",
+            correct: true,
+            correctAnswer: answer.answer,
+            explanation: "Correct.",
+            detailedSolution: null,
+          })),
+        }),
+      });
+      return;
+    }
+
     const body =
       pathname === "/auth/me"
         ? {
@@ -80,11 +165,12 @@ test("lesson mastery practice opens in a popup and can be closed", async ({
                     lessonId: "lesson-1",
                     lessonTitle: "Lesson One",
                     subjectCode: "TOP",
+                    maxProblemsPerAttempt: 3,
                     questions: practiceQuestions,
                     progress: {
                       attemptsCount: 0,
                       bestScore: 0,
-                      totalQuestions: 1,
+                      totalQuestions: 5,
                       bestPercentage: 0,
                       perfected: false,
                     },
@@ -105,23 +191,53 @@ test("lesson mastery practice opens in a popup and can be closed", async ({
   const summary = page.getByRole("region", {
     name: "Lesson practice problems summary",
   });
-  await expect(summary).toContainText("Lesson Practice Problems (1)");
+  await expect(summary).toContainText("Lesson Practice Problems (4 available)");
   await expect(summary.getByText("Best: 0%")).toBeVisible();
   await expect(
-    page.getByText("What is the area of a 2 by 3 rectangle?", { exact: true }),
+    page.getByText("What is the first measurement?", { exact: true }),
   ).toHaveCount(0);
 
+  await page.evaluate(() => {
+    Math.random = () => 0.999;
+  });
   await summary.getByRole("button", { name: "Start mastery check" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Lesson Practice Problems (1)",
+    name: "Lesson Mastery Check (3 problems)",
   });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("group", { name: /^Problem / })).toHaveCount(3);
+  await expect(dialog.getByText("Use the shared data below.")).toBeVisible();
   await expect(
-    dialog.getByText("What is the area of a 2 by 3 rectangle?"),
+    dialog.getByText("What is the first measurement?", { exact: true }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("button", { name: "Submit Practice Check" }),
+    dialog.getByText("What is the second measurement?", { exact: true }),
   ).toBeVisible();
+  await expect(dialog.getByText("3 m", { exact: true })).toBeVisible();
+
+  const firstRunInputs = dialog.getByPlaceholder("Enter numerical answer");
+  await expect(firstRunInputs).toHaveCount(4);
+  for (let index = 0; index < 4; index += 1) {
+    await firstRunInputs.nth(index).fill("1");
+  }
+  await dialog.getByRole("button", { name: "Submit Practice Check" }).click();
+  await expect(dialog.getByText("Perfect score! 4/4")).toBeVisible();
+  expect(submittedQuestionIds[0]).toEqual([
+    "practice-question-1",
+    "practice-question-2",
+    "practice-question-3",
+    "practice-question-4",
+  ]);
+
+  await page.evaluate(() => {
+    Math.random = () => 0;
+  });
+  await dialog.getByRole("button", { name: "Retake Practice" }).click();
+  await expect(dialog.getByRole("group", { name: /^Problem / })).toHaveCount(3);
+  await expect(dialog.getByPlaceholder("Enter numerical answer")).toHaveCount(
+    3,
+  );
+  await expect(dialog.getByText("Use the shared data below.")).toHaveCount(0);
 
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();

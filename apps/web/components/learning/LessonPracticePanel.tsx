@@ -1,14 +1,31 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import Image from "next/image";
+import { useEffect, useState, type ReactNode } from "react";
 import { DetailedSolutionCard } from "@/components/content/DetailedSolutionCard";
 import { MathText } from "@/components/content/MathText";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
+import {
+  buildProblemUnits,
+  countProblemUnits,
+  problemGroupKeyForQuestion,
+  selectRandomProblemUnits,
+} from "@/lib/practice-question-groups";
 import { THEMES } from "@/lib/theme";
 
 type DetailedSolution = components["schemas"]["DetailedSolutionDto"];
+type LessonPracticeQuestion =
+  components["schemas"]["LessonPracticeQuestionDto"];
+type LessonPracticeGroup = NonNullable<LessonPracticeQuestion["group"]>;
+
+type LessonPracticeProblem = {
+  key: string;
+  groupId: string | null;
+  group: LessonPracticeGroup | null;
+  questions: LessonPracticeQuestion[];
+};
 
 const DIFFICULTY_STYLES: Record<
   "easy" | "medium" | "hard",
@@ -34,6 +51,60 @@ function stripChoicePrefix(choice: string, idx: number): string {
   const letter = LETTERS[idx];
   if (!letter) return choice;
   return choice.replace(new RegExp(`^${letter}[.)]\\s+`, "i"), "");
+}
+
+function buildLessonPracticeProblems(
+  questions: LessonPracticeQuestion[],
+): LessonPracticeProblem[] {
+  return buildProblemUnits(questions).flatMap((unit) => {
+    const first = unit[0];
+    if (!first) return [];
+    return [
+      {
+        key: problemGroupKeyForQuestion(first) ?? first.id,
+        groupId: first.groupId ?? null,
+        group: first.group ?? null,
+        questions: unit,
+      },
+    ];
+  });
+}
+
+function GroupTableValue({ value }: { value: unknown }): ReactNode {
+  if (typeof value === "string" || typeof value === "number") {
+    return <MathText text={String(value)} />;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const cell = value as Record<string, unknown>;
+  const diagram =
+    cell.diagram &&
+    typeof cell.diagram === "object" &&
+    !Array.isArray(cell.diagram)
+      ? (cell.diagram as Record<string, unknown>)
+      : null;
+
+  return (
+    <span className="space-y-1">
+      {typeof cell.text === "string" && <MathText text={cell.text} />}
+      {Array.isArray(cell.lines) &&
+        cell.lines.map((line, index) =>
+          typeof line === "string" ? (
+            <span key={index} className="block">
+              <MathText text={line} />
+            </span>
+          ) : null,
+        )}
+      {typeof diagram?.svg === "string" && (
+        <span
+          role="img"
+          aria-label={typeof diagram.alt === "string" ? diagram.alt : ""}
+          className="block [&>svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: diagram.svg }}
+        />
+      )}
+    </span>
+  );
 }
 
 type SubmitResult = {
@@ -69,6 +140,9 @@ export function LessonPracticePanel({
   const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+  const [activeQuestions, setActiveQuestions] = useState<
+    LessonPracticeQuestion[]
+  >([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -97,8 +171,7 @@ export function LessonPracticePanel({
 
   const submitMutation = useMutation({
     mutationFn: async () => {
-      const questions = practiceQuery.data?.questions ?? [];
-      const payload = questions.map((q) => ({
+      const payload = activeQuestions.map((q) => ({
         questionId: q.id,
         answer: answers[q.id] ?? "",
       }));
@@ -143,6 +216,8 @@ export function LessonPracticePanel({
   }
 
   const { questions, progress } = practiceQuery.data;
+  const maxProblems = practiceQuery.data.maxProblemsPerAttempt;
+  const availableProblemCount = countProblemUnits(questions);
 
   if (questions.length === 0) {
     return (
@@ -166,8 +241,18 @@ export function LessonPracticePanel({
   const resultMap = new Map(
     (submitResult?.results ?? []).map((r) => [r.questionId, r]),
   );
-  const allAnswered = questions.every((q) => (answers[q.id] ?? "").trim().length > 0);
+  const activeProblems = buildLessonPracticeProblems(activeQuestions);
+  const allAnswered =
+    activeQuestions.length > 0 &&
+    activeQuestions.every((q) => (answers[q.id] ?? "").trim().length > 0);
   const displayProgress = submitResult?.progress ?? progress;
+
+  function startMasteryCheck() {
+    setActiveQuestions(selectRandomProblemUnits(questions, maxProblems));
+    setAnswers({});
+    setSubmitResult(null);
+    setIsDialogOpen(true);
+  }
 
   return (
     <>
@@ -185,11 +270,12 @@ export function LessonPracticePanel({
               Topic Mastery Check · Easy, Medium &amp; Hard
             </p>
             <h4 className="mt-0.5 text-base font-bold text-ink">
-              Lesson Practice Problems ({questions.length})
+              Lesson Practice Problems ({availableProblemCount} available)
             </h4>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Retake this set until perfected. Your best score counts directly
-              toward Topic Mastery.
+              Each check randomly selects up to {maxProblems} problems. Grouped
+              problems stay together. Your best score counts directly toward
+              Topic Mastery.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
@@ -222,7 +308,13 @@ export function LessonPracticePanel({
           type="button"
           aria-haspopup="dialog"
           aria-expanded={isDialogOpen}
-          onClick={() => setIsDialogOpen(true)}
+          onClick={() => {
+            if (submitResult) {
+              setIsDialogOpen(true);
+            } else {
+              startMasteryCheck();
+            }
+          }}
           className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
         >
           {submitResult ? "Review mastery check" : "Start mastery check"}
@@ -255,246 +347,389 @@ export function LessonPracticePanel({
                 borderColor: theme.border,
               }}
             >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-            Topic Mastery Check · Easy, Medium &amp; Hard
-          </p>
-          <h2
-            id="lesson-mastery-check-title"
-            className="mt-0.5 text-base font-bold text-ink"
-          >
-            Lesson Practice Problems ({questions.length})
-          </h2>
-          <p className="mt-0.5 text-xs text-ink-secondary">
-            Retake this set until perfected. Your best score counts directly
-            toward Topic Mastery.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-          <span
-            className="rounded-full border px-2.5 py-1"
-            style={{
-              backgroundColor: theme.sidebar,
-              borderColor: theme.border,
-            }}
-          >
-            Best: {displayProgress.bestPercentage}%
-          </span>
-          <span
-            className="rounded-full border px-2.5 py-1"
-            style={{
-              backgroundColor: theme.sidebar,
-              borderColor: theme.border,
-            }}
-          >
-            Attempts: {displayProgress.attemptsCount}
-          </span>
-          {displayProgress.perfected && (
-            <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-white">
-              Perfected ✓
-            </span>
-          )}
-          <button
-            type="button"
-            autoFocus
-            onClick={() => setIsDialogOpen(false)}
-            className="rounded-lg border px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:bg-surface cursor-pointer"
-            style={{ borderColor: theme.border }}
-          >
-            Close
-          </button>
-        </div>
-      </div>
-
-      {submitResult && (
-        <div
-          className="rounded-xl border p-3 text-xs font-semibold flex flex-wrap items-center justify-between gap-2"
-          style={{
-            backgroundColor: submitResult.perfected
-              ? "rgba(22, 163, 74, 0.12)"
-              : "rgba(217, 119, 6, 0.12)",
-            borderColor: submitResult.perfected ? "#16A34A" : "#D97706",
-          }}
-        >
-          <span>
-            {submitResult.perfected
-              ? `Perfect score! ${submitResult.score}/${submitResult.totalQuestions} (100%) — lesson practice mastered.`
-              : `You scored ${submitResult.score}/${submitResult.totalQuestions} (${submitResult.percentage}%). Review the solutions and retake to reach 100%!`}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setSubmitResult(null);
-              setAnswers({});
-            }}
-            className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
-          >
-            Retake Practice
-          </button>
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {questions.map((question, qIndex) => {
-          const difficultyMeta =
-            DIFFICULTY_STYLES[question.difficulty] ?? DIFFICULTY_STYLES.medium;
-          const itemResult = resultMap.get(question.id);
-          const selected = answers[question.id] ?? "";
-
-          return (
-            <div
-              key={question.id}
-              className="rounded-2xl border p-4 space-y-3"
-              style={{
-                backgroundColor: theme.sidebar,
-                borderColor: itemResult
-                  ? itemResult.correct
-                    ? "#16A34A"
-                    : "#DC2626"
-                  : theme.border,
-              }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-ink-muted">
-                    Problem {qIndex + 1}
-                  </span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${difficultyMeta.className}`}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                    Topic Mastery Check · Easy, Medium &amp; Hard
+                  </p>
+                  <h2
+                    id="lesson-mastery-check-title"
+                    className="mt-0.5 text-base font-bold text-ink"
                   >
-                    {difficultyMeta.label}
-                  </span>
+                    Lesson Mastery Check ({activeProblems.length} problems)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
+                    Each check randomly selects up to {maxProblems} problems.
+                    Your best score counts directly toward Topic Mastery.
+                  </p>
                 </div>
-                {itemResult && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                   <span
-                    className={`text-xs font-bold ${itemResult.correct ? "text-emerald-700" : "text-rose-700"}`}
+                    className="rounded-full border px-2.5 py-1"
+                    style={{
+                      backgroundColor: theme.sidebar,
+                      borderColor: theme.border,
+                    }}
                   >
-                    {itemResult.correct ? "Correct" : "Needs review"}
+                    Best: {displayProgress.bestPercentage}%
                   </span>
-                )}
+                  <span
+                    className="rounded-full border px-2.5 py-1"
+                    style={{
+                      backgroundColor: theme.sidebar,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    Attempts: {displayProgress.attemptsCount}
+                  </span>
+                  {displayProgress.perfected && (
+                    <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-white">
+                      Perfected ✓
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setIsDialogOpen(false)}
+                    className="rounded-lg border px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:bg-surface cursor-pointer"
+                    style={{ borderColor: theme.border }}
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
 
-              <div className="text-sm font-semibold text-ink leading-relaxed">
-                <MathText text={question.prompt} />
-              </div>
+              {submitResult && (
+                <div
+                  className="rounded-xl border p-3 text-xs font-semibold flex flex-wrap items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: submitResult.perfected
+                      ? "rgba(22, 163, 74, 0.12)"
+                      : "rgba(217, 119, 6, 0.12)",
+                    borderColor: submitResult.perfected ? "#16A34A" : "#D97706",
+                  }}
+                >
+                  <span>
+                    {submitResult.perfected
+                      ? `Perfect score! ${submitResult.score}/${submitResult.totalQuestions} (100%) — lesson practice mastered.`
+                      : `You scored ${submitResult.score}/${submitResult.totalQuestions} (${submitResult.percentage}%). Review the solutions and retake to reach 100%!`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={startMasteryCheck}
+                    className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    Retake Practice
+                  </button>
+                </div>
+              )}
 
-              {question.type === "mcq" ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {question.choices.map((choice, cIdx) => {
-                    const isSelected = selected === choice;
-                    const isCorrectChoice =
-                      Boolean(itemResult) && choice === itemResult?.correctAnswer;
-                    const isWrongChoice =
-                      Boolean(itemResult) &&
-                      isSelected &&
-                      choice !== itemResult?.correctAnswer;
+              <div className="space-y-4">
+                {activeProblems.map((problem, problemIndex) => (
+                  <section
+                    key={problem.key}
+                    role="group"
+                    aria-label={`Problem ${problemIndex + 1}`}
+                    className="space-y-3"
+                  >
+                    {problem.groupId &&
+                      (problem.group ? (
+                        <div className="space-y-3 rounded-2xl border p-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-white">
+                              {problem.group.label}
+                            </span>
+                            {problem.group.answerSource && (
+                              <span className="rounded-full border px-2.5 py-1 text-[11px] font-semibold text-ink-secondary">
+                                {problem.group.answerSource}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-semibold text-ink-muted">
+                              {problem.questions.length} sub-question
+                              {problem.questions.length === 1 ? "" : "s"}
+                            </span>
+                          </div>
+                          <div className="text-sm leading-relaxed text-ink">
+                            <MathText text={problem.group.stem} />
+                          </div>
+                          {problem.group.diagram?.svg && (
+                            <figure className="rounded-xl border p-3 text-center">
+                              <div
+                                role="img"
+                                aria-label={
+                                  problem.group.diagram.alt ||
+                                  problem.group.label
+                                }
+                                className="[&>svg]:mx-auto [&>svg]:max-w-full"
+                                dangerouslySetInnerHTML={{
+                                  __html: problem.group.diagram.svg,
+                                }}
+                              />
+                              {problem.group.diagram.caption && (
+                                <figcaption className="mt-2 text-xs text-ink-muted">
+                                  <MathText
+                                    text={problem.group.diagram.caption}
+                                  />
+                                </figcaption>
+                              )}
+                            </figure>
+                          )}
+                          {problem.group.image && (
+                            <figure className="space-y-2">
+                              <div className="relative h-72 w-full overflow-hidden rounded-xl border bg-surface">
+                                <Image
+                                  src={problem.group.image.url}
+                                  alt={
+                                    problem.group.image.alt ||
+                                    problem.group.label
+                                  }
+                                  fill
+                                  unoptimized
+                                  sizes="(max-width: 768px) 100vw, 800px"
+                                  className="object-contain"
+                                />
+                              </div>
+                              {problem.group.image.caption && (
+                                <figcaption className="text-center text-xs text-ink-muted">
+                                  <MathText
+                                    text={problem.group.image.caption}
+                                  />
+                                </figcaption>
+                              )}
+                            </figure>
+                          )}
+                          {problem.group.table && (
+                            <div className="overflow-x-auto rounded-xl border">
+                              <table className="min-w-full border-collapse text-xs">
+                                <thead className="bg-surface-soft">
+                                  <tr>
+                                    {problem.group.table.headers.map(
+                                      (header, index) => (
+                                        <th
+                                          key={index}
+                                          scope="col"
+                                          className="border-b px-3 py-2 text-left font-bold"
+                                        >
+                                          <MathText
+                                            text={String(header ?? "")}
+                                          />
+                                        </th>
+                                      ),
+                                    )}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {problem.group.table.rows.map(
+                                    (row, rowIndex) => (
+                                      <tr key={rowIndex}>
+                                        {(Array.isArray(row) ? row : []).map(
+                                          (cell, cellIndex) => (
+                                            <td
+                                              key={cellIndex}
+                                              className="border-t px-3 py-2"
+                                            >
+                                              <GroupTableValue value={cell} />
+                                            </td>
+                                          ),
+                                        )}
+                                      </tr>
+                                    ),
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border p-4 text-sm font-semibold text-ink">
+                          Grouped problem
+                        </div>
+                      ))}
+                    {problem.questions.map((question, partIndex) => {
+                      const difficultyMeta =
+                        DIFFICULTY_STYLES[question.difficulty] ??
+                        DIFFICULTY_STYLES.medium;
+                      const itemResult = resultMap.get(question.id);
+                      const selected = answers[question.id] ?? "";
 
-                    return (
-                      <button
-                        key={choice}
-                        type="button"
-                        disabled={Boolean(submitResult)}
-                        onClick={() =>
-                          setAnswers((prev) => ({
-                            ...prev,
-                            [question.id]: choice,
-                          }))
-                        }
-                        className="flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold cursor-pointer disabled:cursor-default"
-                        style={{
-                          backgroundColor: isCorrectChoice
-                            ? "rgba(22, 163, 74, 0.14)"
-                            : isWrongChoice
-                              ? "rgba(220, 38, 38, 0.14)"
-                              : isSelected
-                                ? theme.surfaceSoft
-                                : theme.sidebar,
-                          borderColor: isCorrectChoice
-                            ? "#16A34A"
-                            : isWrongChoice
-                              ? "#DC2626"
-                              : isSelected
-                                ? theme.accent
-                                : theme.border,
-                        }}
-                      >
-                        <span
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] font-extrabold"
+                      return (
+                        <div
+                          key={question.id}
+                          className="space-y-3 rounded-2xl border p-4"
                           style={{
-                            borderColor: theme.border,
-                            backgroundColor: theme.surfaceSoft,
+                            backgroundColor: theme.sidebar,
+                            borderColor: itemResult
+                              ? itemResult.correct
+                                ? "#16A34A"
+                                : "#DC2626"
+                              : theme.border,
                           }}
                         >
-                          {LETTERS[cIdx] ?? cIdx + 1}
-                        </span>
-                        <span>
-                          <MathText text={stripChoicePrefix(choice, cIdx)} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <input
-                  type="text"
-                  disabled={Boolean(submitResult)}
-                  placeholder="Enter numerical answer"
-                  value={selected}
-                  onChange={(e) =>
-                    setAnswers((prev) => ({
-                      ...prev,
-                      [question.id]: e.target.value,
-                    }))
-                  }
-                  className="w-full max-w-xs rounded-xl border px-3 py-2 text-xs"
-                  style={{
-                    borderColor: theme.border,
-                    backgroundColor: theme.surfaceSoft,
-                  }}
-                />
-              )}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-ink-muted">
+                                {problem.groupId
+                                  ? `Part ${partIndex + 1}`
+                                  : `Problem ${problemIndex + 1}`}
+                              </span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${difficultyMeta.className}`}
+                              >
+                                {difficultyMeta.label}
+                              </span>
+                            </div>
+                            {itemResult && (
+                              <span
+                                className={`text-xs font-bold ${itemResult.correct ? "text-emerald-700" : "text-rose-700"}`}
+                              >
+                                {itemResult.correct
+                                  ? "Correct"
+                                  : "Needs review"}
+                              </span>
+                            )}
+                          </div>
 
-              {itemResult && (
-                <div className="space-y-2 border-t pt-3 text-xs" style={{ borderColor: theme.border }}>
-                  <p className="font-semibold text-ink">
-                    Answer: <MathText text={itemResult.correctAnswer} />
-                  </p>
-                  <p className="text-ink-secondary">
-                    <MathText text={itemResult.explanation} />
-                  </p>
-                  {itemResult.detailedSolution && (
-                    <DetailedSolutionCard
-                      correctAnswer={itemResult.correctAnswer}
-                      explanation={itemResult.explanation}
-                      detailedSolution={itemResult.detailedSolution}
-                    />
-                  )}
+                          <div className="text-sm font-semibold leading-relaxed text-ink">
+                            <MathText text={question.prompt} />
+                          </div>
+
+                          {question.type === "mcq" ? (
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {question.choices.map((choice, choiceIndex) => {
+                                const isSelected = selected === choice;
+                                const isCorrectChoice =
+                                  Boolean(itemResult) &&
+                                  choice === itemResult?.correctAnswer;
+                                const isWrongChoice =
+                                  Boolean(itemResult) &&
+                                  isSelected &&
+                                  choice !== itemResult?.correctAnswer;
+
+                                return (
+                                  <button
+                                    key={choice}
+                                    type="button"
+                                    disabled={Boolean(submitResult)}
+                                    onClick={() =>
+                                      setAnswers((previous) => ({
+                                        ...previous,
+                                        [question.id]: choice,
+                                      }))
+                                    }
+                                    className="flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold disabled:cursor-default"
+                                    style={{
+                                      backgroundColor: isCorrectChoice
+                                        ? "rgba(22, 163, 74, 0.14)"
+                                        : isWrongChoice
+                                          ? "rgba(220, 38, 38, 0.14)"
+                                          : isSelected
+                                            ? theme.surfaceSoft
+                                            : theme.sidebar,
+                                      borderColor: isCorrectChoice
+                                        ? "#16A34A"
+                                        : isWrongChoice
+                                          ? "#DC2626"
+                                          : isSelected
+                                            ? theme.accent
+                                            : theme.border,
+                                    }}
+                                  >
+                                    <span
+                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[10px] font-extrabold"
+                                      style={{
+                                        borderColor: theme.border,
+                                        backgroundColor: theme.surfaceSoft,
+                                      }}
+                                    >
+                                      {LETTERS[choiceIndex] ?? choiceIndex + 1}
+                                    </span>
+                                    <span>
+                                      <MathText
+                                        text={stripChoicePrefix(
+                                          choice,
+                                          choiceIndex,
+                                        )}
+                                      />
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <input
+                              type="text"
+                              disabled={Boolean(submitResult)}
+                              placeholder="Enter numerical answer"
+                              value={selected}
+                              onChange={(event) =>
+                                setAnswers((previous) => ({
+                                  ...previous,
+                                  [question.id]: event.target.value,
+                                }))
+                              }
+                              className="w-full max-w-xs rounded-xl border px-3 py-2 text-xs"
+                              style={{
+                                borderColor: theme.border,
+                                backgroundColor: theme.surfaceSoft,
+                              }}
+                            />
+                          )}
+
+                          {itemResult && (
+                            <div
+                              className="space-y-2 border-t pt-3 text-xs"
+                              style={{ borderColor: theme.border }}
+                            >
+                              <p className="font-semibold text-ink">
+                                Answer:{" "}
+                                <MathText text={itemResult.correctAnswer} />
+                              </p>
+                              <p className="text-ink-secondary">
+                                <MathText text={itemResult.explanation} />
+                              </p>
+                              {itemResult.detailedSolution && (
+                                <DetailedSolutionCard
+                                  correctAnswer={itemResult.correctAnswer}
+                                  explanation={itemResult.explanation}
+                                  detailedSolution={itemResult.detailedSolution}
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
+
+              {!submitResult && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-ink-secondary">
+                    Answered{" "}
+                    {Object.values(answers).filter((v) => v.trim()).length} of{" "}
+                    {activeQuestions.length} questions across{" "}
+                    {activeProblems.length} problems
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!allAnswered || submitMutation.isPending}
+                    onClick={() => submitMutation.mutate()}
+                    className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-55 cursor-pointer"
+                  >
+                    {submitMutation.isPending
+                      ? "Grading..."
+                      : "Submit Practice Check"}
+                  </button>
                 </div>
               )}
-            </div>
-          );
-        })}
-      </div>
-
-      {!submitResult && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-ink-secondary">
-            Answered {Object.values(answers).filter((v) => v.trim()).length} of{" "}
-            {questions.length} problems
-          </span>
-          <button
-            type="button"
-            disabled={!allAnswered || submitMutation.isPending}
-            onClick={() => submitMutation.mutate()}
-            className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:opacity-55 cursor-pointer"
-          >
-            {submitMutation.isPending
-              ? "Grading..."
-              : "Submit Practice Check"}
-          </button>
-        </div>
-      )}
+              {submitMutation.isError && (
+                <p role="alert" className="text-xs font-semibold text-rose-700">
+                  {submitMutation.error instanceof Error
+                    ? submitMutation.error.message
+                    : "Failed to grade lesson practice."}
+                </p>
+              )}
             </div>
           </section>
         </div>

@@ -5844,6 +5844,447 @@
           "exams"
         ]
       }
+    },
+    "/chat/rooms": {
+      "get": {
+        "operationId": "ChatController_listRooms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatRoomDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/unread-count": {
+      "get": {
+        "operationId": "ChatController_getUnreadSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatUnreadSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/users": {
+      "get": {
+        "operationId": "ChatController_searchUsers",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatUserSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/dm": {
+      "post": {
+        "operationId": "ChatController_openDm",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDmRoomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatRoomDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/groups": {
+      "post": {
+        "operationId": "ChatController_createGroup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroupRoomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatRoomDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/request-decision": {
+      "post": {
+        "operationId": "ChatController_respondToRequest",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RespondChatRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/read": {
+      "post": {
+        "operationId": "ChatController_markRoomRead",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}": {
+      "delete": {
+        "operationId": "ChatController_deleteRoom",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/block": {
+      "post": {
+        "operationId": "ChatController_blockRoom",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/unblock": {
+      "post": {
+        "operationId": "ChatController_unblockRoom",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/messages": {
+      "get": {
+        "operationId": "ChatController_listMessages",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      },
+      "post": {
+        "operationId": "ChatController_sendMessage",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChatMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/chat/rooms/{roomId}/image-upload-url": {
+      "post": {
+        "operationId": "ChatController_createImageUploadUrl",
+        "parameters": [
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatImageUploadRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatImageUploadUrlDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "chat"
+        ]
+      }
     }
   },
   "info": {
@@ -9245,6 +9686,93 @@
           "materials"
         ]
       },
+      "PracticeQuestionGroupDiagramDto": {
+        "type": "object",
+        "properties": {
+          "svg": {
+            "type": "string"
+          },
+          "alt": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "svg",
+          "alt"
+        ]
+      },
+      "PracticeQuestionGroupImageDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "alt": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "alt"
+        ]
+      },
+      "PracticeQuestionGroupTableDto": {
+        "type": "object",
+        "properties": {
+          "headers": {
+            "type": "array",
+            "items": {}
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {}
+            }
+          }
+        },
+        "required": [
+          "headers",
+          "rows"
+        ]
+      },
+      "PracticeQuestionGroupDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "answerSource": {
+            "type": "string"
+          },
+          "stem": {
+            "type": "string"
+          },
+          "diagram": {
+            "$ref": "#/components/schemas/PracticeQuestionGroupDiagramDto"
+          },
+          "image": {
+            "$ref": "#/components/schemas/PracticeQuestionGroupImageDto"
+          },
+          "table": {
+            "$ref": "#/components/schemas/PracticeQuestionGroupTableDto"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "stem"
+        ]
+      },
       "PracticeQuestionDto": {
         "type": "object",
         "properties": {
@@ -9311,8 +9839,13 @@
             "nullable": true
           },
           "group": {
+            "nullable": true,
             "type": "object",
-            "nullable": true
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PracticeQuestionGroupDto"
+              }
+            ]
           }
         },
         "required": [
@@ -9608,6 +10141,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "sourceLessonId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "type": {
             "type": "string"
           },
@@ -9631,15 +10169,36 @@
             "items": {
               "type": "string"
             }
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupOrder": {
+            "type": "number",
+            "nullable": true
+          },
+          "group": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PracticeQuestionGroupDto"
+              }
+            ]
           }
         },
         "required": [
           "id",
+          "sourceLessonId",
           "type",
           "difficulty",
           "prompt",
           "diagramSvg",
-          "choices"
+          "choices",
+          "groupId",
+          "groupOrder",
+          "group"
         ]
       },
       "LessonPracticeProgressDto": {
@@ -9682,6 +10241,12 @@
           "subjectCode": {
             "type": "string"
           },
+          "maxProblemsPerAttempt": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3,
+            "example": 3
+          },
           "questions": {
             "type": "array",
             "items": {
@@ -9696,6 +10261,7 @@
           "lessonId",
           "lessonTitle",
           "subjectCode",
+          "maxProblemsPerAttempt",
           "questions",
           "progress"
         ]
@@ -9720,6 +10286,7 @@
         "type": "object",
         "properties": {
           "answers": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LessonPracticeAnswerDto"
@@ -10457,8 +11024,13 @@
             "nullable": true
           },
           "group": {
+            "nullable": true,
             "type": "object",
-            "nullable": true
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PracticeQuestionGroupDto"
+              }
+            ]
           }
         },
         "required": [
@@ -11986,6 +12558,284 @@
           "subjects",
           "previousAttempts"
         ]
+      },
+      "ChatUserSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "role",
+          "avatarUrl"
+        ]
+      },
+      "ChatRoomDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "global",
+              "dm",
+              "group"
+            ]
+          },
+          "slug": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "membershipStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "declined",
+              "blocked"
+            ]
+          },
+          "canSend": {
+            "type": "boolean"
+          },
+          "isBlocked": {
+            "type": "boolean"
+          },
+          "pendingApprovalCount": {
+            "type": "number"
+          },
+          "unreadCount": {
+            "type": "number"
+          },
+          "invitedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "partner": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatUserSummaryDto"
+              }
+            ]
+          },
+          "lastMessagePreview": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "slug",
+          "name",
+          "membershipStatus",
+          "canSend",
+          "isBlocked",
+          "pendingApprovalCount",
+          "unreadCount",
+          "invitedByName",
+          "partner",
+          "lastMessagePreview",
+          "lastMessageAt",
+          "updatedAt"
+        ]
+      },
+      "ChatUnreadSummaryDto": {
+        "type": "object",
+        "properties": {
+          "unreadChatCount": {
+            "type": "number"
+          },
+          "unreadRoomsCount": {
+            "type": "number"
+          },
+          "pendingRequestCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unreadChatCount",
+          "unreadRoomsCount",
+          "pendingRequestCount"
+        ]
+      },
+      "CreateDmRoomDto": {
+        "type": "object",
+        "properties": {
+          "targetUserId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "targetUserId"
+        ]
+      },
+      "CreateGroupRoomDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 60
+          },
+          "memberUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "memberUserIds"
+        ]
+      },
+      "RespondChatRequestDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "decline"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "ChatMessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "senderUserId": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderRole": {
+            "type": "string"
+          },
+          "senderAvatarUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "body": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageSizeBytes": {
+            "type": "number",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "senderUserId",
+          "senderName",
+          "senderRole",
+          "senderAvatarUrl",
+          "body",
+          "imageUrl",
+          "imageSizeBytes",
+          "createdAt"
+        ]
+      },
+      "ChatImageUploadRequestDto": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp"
+            ]
+          },
+          "contentLength": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5242880
+          }
+        },
+        "required": [
+          "contentType",
+          "contentLength"
+        ]
+      },
+      "ChatImageUploadUrlDto": {
+        "type": "object",
+        "properties": {
+          "uploadUrl": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "maxSizeBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "uploadUrl",
+          "objectKey",
+          "maxSizeBytes"
+        ]
+      },
+      "SendChatMessageDto": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "imageObjectKey": {
+            "type": "string",
+            "maxLength": 512
+          }
+        }
       }
     }
   }
