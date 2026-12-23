@@ -48,22 +48,6 @@ export default function BillingPage() {
   return (
     <WorkspaceShell
       title="Billing & Subscriptions"
-      headerRight={
-        <div className="flex items-center gap-3">
-          <Link
-            href="/chat?channel=billing"
-            className="text-xs font-semibold text-accent hover:underline"
-          >
-            Billing Chat →
-          </Link>
-          <Link
-            href="/"
-            className="text-xs font-semibold text-ink-secondary hover:underline"
-          >
-            ← Programs
-          </Link>
-        </div>
-      }
     >
       <div className="grid gap-6 lg:grid-cols-2">
         <section

@@ -5,16 +5,6 @@ import gsap from "gsap";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  AlarmCheckIcon,
-  ApiBookIcon,
-  AwardIcon,
-  BadgeCheckIcon,
-  BankCard2Icon,
-  BookOpenIcon,
-  FileTextIcon,
-  LayersIcon,
-} from "pulsoicon-react";
-import {
   Suspense,
   useCallback,
   useEffect,
@@ -31,6 +21,20 @@ import {
 } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import { MathText } from "@/components/content/MathText";
+import {
+  Admin3DIcon,
+  Billing3DIcon,
+  FlashCards3DIcon,
+  Leaderboards3DIcon,
+  Lessons3DIcon,
+  MockExams3DIcon,
+  Overview3DIcon,
+  Planner3DIcon,
+  Practice3DIcon,
+  Progress3DIcon,
+  QuestionBank3DIcon,
+  Studio3DIcon,
+} from "./NavIcons3D";
 import { THEMES } from "@/lib/theme";
 import { NotificationsMenu } from "./NotificationsMenu";
 import { ProfileMenu } from "./ProfileMenu";
@@ -401,68 +405,68 @@ function WorkspaceShellInner({
   });
 
   const navItems = [
-    { href: "/", label: "Overview", shortLabel: "Home", Icon: ApiBookIcon, active: pathname === "/" },
+    { href: "/", label: "Overview", shortLabel: "Home", Icon: Overview3DIcon, active: pathname === "/" },
     {
       href: "/modules",
       label: "Subjects & Lessons",
       shortLabel: "Lessons",
-      Icon: BookOpenIcon,
+      Icon: Lessons3DIcon,
       active: pathname.startsWith("/modules") || pathname.startsWith("/learn"),
     },
     {
       href: "/flash-cards",
       label: "Flash Cards",
       shortLabel: "Cards",
-      Icon: LayersIcon,
+      Icon: FlashCards3DIcon,
       active: pathname.startsWith("/flash-cards"),
     },
     {
       href: "/practice",
       label: "Practice Center",
       shortLabel: "Practice",
-      Icon: BadgeCheckIcon,
+      Icon: Practice3DIcon,
       active: pathname.startsWith("/practice"),
     },
     {
       href: "/question-bank",
       label: "Question Bank",
       shortLabel: "Bank",
-      Icon: FileTextIcon,
+      Icon: QuestionBank3DIcon,
       active: pathname.startsWith("/question-bank"),
     },
     {
       href: "/mock-exams",
       label: "Mock Exams",
       shortLabel: "Exams",
-      Icon: AlarmCheckIcon,
+      Icon: MockExams3DIcon,
       active: pathname.startsWith("/mock-exams") || pathname.startsWith("/exams"),
     },
     {
       href: "/progress",
       label: "Progress",
       shortLabel: "Progress",
-      Icon: AwardIcon,
+      Icon: Progress3DIcon,
       active: pathname.startsWith("/progress"),
     },
     {
       href: "/planner",
       label: "Study Planner",
       shortLabel: "Planner",
-      Icon: AlarmCheckIcon,
+      Icon: Planner3DIcon,
       active: pathname.startsWith("/planner"),
     },
     {
       href: "/leaderboards",
       label: "Leaderboards",
       shortLabel: "Ranks",
-      Icon: AwardIcon,
+      Icon: Leaderboards3DIcon,
       active: pathname.startsWith("/leaderboards"),
     },
     {
       href: "/billing",
       label: "Billing",
       shortLabel: "Billing",
-      Icon: BankCard2Icon,
+      Icon: Billing3DIcon,
       active: pathname.startsWith("/billing"),
     },
     ...(hasMounted &&
@@ -473,7 +477,7 @@ function WorkspaceShellInner({
             href: "/instructor",
             label: "Instructor Studio",
             shortLabel: "Studio",
-            Icon: FileTextIcon,
+            Icon: Studio3DIcon,
             active: pathname.startsWith("/instructor"),
           },
         ]
@@ -484,7 +488,7 @@ function WorkspaceShellInner({
             href: "/admin/payments",
             label: "Admin",
             shortLabel: "Admin",
-            Icon: AwardIcon,
+            Icon: Admin3DIcon,
             active: pathname.startsWith("/admin"),
           },
         ]
@@ -679,7 +683,7 @@ function WorkspaceShellInner({
                     isCollapsed ? "w-[46px] justify-center" : "w-full px-3.5 gap-3"
                   }`}
                 >
-                  <Icon size={19} className="shrink-0" />
+                  <Icon size={24} className="shrink-0 drop-shadow-sm" />
                   <span
                     aria-hidden={isCollapsed}
                     className="truncate overflow-hidden transition-[max-width,opacity,transform] duration-300 ease-in-out motion-reduce:transition-none"
