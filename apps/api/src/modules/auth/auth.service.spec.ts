@@ -136,6 +136,7 @@ function createUsersService() {
       email: 'a@gmail.com',
       fullName: 'A',
       nickname: null,
+      schoolName: null,
       role: 'reviewee',
       targetExamDate: null,
       avatarUrl: null,
@@ -193,7 +194,8 @@ describe('AuthService', () => {
         id: 'u1',
         email: 'new@lisensyado.ph',
         fullName: 'New User',
-        nickname: null,
+        nickname: 'New',
+        schoolName: 'University of the Philippines - Diliman',
         role: 'reviewee',
         targetExamDate: null,
         avatarUrl: null,
@@ -204,10 +206,21 @@ describe('AuthService', () => {
     const result = await service.register({
       email: 'new@lisensyado.ph',
       fullName: 'New User',
+      nickname: 'New',
+      schoolName: 'University of the Philippines - Diliman',
       password: 'password123',
     });
 
     expect(result.user.email).toBe('new@lisensyado.ph');
+    expect(result.user.schoolName).toBe(
+      'University of the Philippines - Diliman',
+    );
+    expect(usersService.createUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nickname: 'New',
+        schoolName: 'University of the Philippines - Diliman',
+      }),
+    );
     expect(result.sessionToken.length).toBeGreaterThan(20);
     expect(state.sessions).toHaveLength(1);
   });

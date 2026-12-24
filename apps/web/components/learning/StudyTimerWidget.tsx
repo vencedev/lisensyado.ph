@@ -4,8 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 
-type ActivityType = "lesson" | "practice" | "flashcards" | "review" | "other";
-
 function formatElapsed(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(safe / 3600);
@@ -20,21 +18,45 @@ export function StudyTimerWidget({
   programId,
   subjectId,
   lessonId,
-  defaultActivityType = "review",
   compact = false,
 }: {
   programId?: string;
   subjectId?: string;
   lessonId?: string;
-  defaultActivityType?: ActivityType;
   compact?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [activityType, setActivityType] =
-    useState<ActivityType>(defaultActivityType);
+  const [optimisticStartedAt, setOptimisticStartedAt] = useState<number | null>(
+    null,
+  );
+  const [stoppingSeconds, setStoppingSeconds] = useState<number | null>(null);
   const [tickNow, setTickNow] = useState(() => Date.now());
   const [syncedAt, setSyncedAt] = useState(() => Date.now());
   const [lastError, setLastError] = useState<string | null>(null);
+
+  const pomodoroStartQuery = useQuery<number | null>({
+    queryKey: ["learning", "time-session", "pomodoro-starting"],
+    queryFn: async () => null,
+    enabled: false,
+  });
+  const trackingStartedAt =
+    optimisticStartedAt ?? pomodoroStartQuery.data ?? null;
+
+  const plannerQuery = useQuery({
+    queryKey: ["planner", programId],
+    enabled: Boolean(programId),
+    queryFn: async () => {
+      const res = await api.GET("/planner/programs/{programId}", {
+        params: { path: { programId: programId! } },
+      });
+      if (res.error || !res.data) return null;
+      return res.data;
+    },
+  });
+  const isPomodoroSynced = Boolean(
+    plannerQuery.data?.setupCompleted &&
+      plannerQuery.data?.studyTechnique === "pomodoro",
+  );
 
   const activeQuery = useQuery({
     queryKey: ["learning", "time-session", "active"],
@@ -45,6 +67,7 @@ export function StudyTimerWidget({
       return res.data ?? null;
     },
     refetchOnWindowFocus: true,
+    refetchInterval: trackingStartedAt === null ? false : 1000,
   });
 
   const session = activeQuery.data ?? null;
@@ -68,19 +91,29 @@ export function StudyTimerWidget({
           programId,
           subjectId,
           lessonId,
-          activityType,
+          activityType: "review",
           idempotencyKey,
         },
       });
-      if (res.error) throw new Error("Could not start study session.");
+      if (res.error) throw new Error("Could not start review timer.");
       setSyncedAt(Date.now());
       return res.data;
     },
+    onMutate: () => {
+      const startedAt = Date.now();
+      setOptimisticStartedAt(startedAt);
+      setTickNow(startedAt);
+      setSyncedAt(startedAt);
+    },
     onSuccess: (data) => {
+      setOptimisticStartedAt(null);
       queryClient.setQueryData(["learning", "time-session", "active"], data);
       invalidateTimerData();
     },
-    onError: (err) => setLastError((err as Error).message),
+    onError: (err) => {
+      setOptimisticStartedAt(null);
+      setLastError((err as Error).message);
+    },
   });
 
   const heartbeatMutation = useMutation({
@@ -158,18 +191,27 @@ export function StudyTimerWidget({
       return res.data;
     },
     onSuccess: () => {
+      setStoppingSeconds(null);
       queryClient.setQueryData(["learning", "time-session", "active"], null);
       invalidateTimerData();
     },
-    onError: (err) => setLastError((err as Error).message),
+    onError: (err) => {
+      setStoppingSeconds(null);
+      setLastError((err as Error).message);
+    },
   });
 
   // Local 1s display ticker between server synchronizations
   useEffect(() => {
-    if (!session || session.status !== "active") return;
+    if (
+      (!session || session.status !== "active") &&
+      trackingStartedAt === null
+    ) {
+      return;
+    }
     const id = window.setInterval(() => setTickNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [session]);
+  }, [session, trackingStartedAt]);
 
   // Periodic server heartbeat (every recommendedHeartbeatSeconds, default 30s)
   useEffect(() => {
@@ -186,24 +228,40 @@ export function StudyTimerWidget({
   }, [session?.id, session?.status, session?.recommendedHeartbeatSeconds]);
 
   const displayedSeconds = useMemo(() => {
-    if (!session) return 0;
+    if (stoppingSeconds !== null) return stoppingSeconds;
+    if (!session) {
+      return trackingStartedAt === null
+        ? 0
+        : Math.max(0, Math.floor((tickNow - trackingStartedAt) / 1000));
+    }
     if (session.status !== "active") return session.activeSeconds;
-    const extraSec = Math.max(0, Math.floor((tickNow - syncedAt) / 1000));
+    const serverTime = Date.parse(session.serverTime);
+    const syncTime = Number.isNaN(serverTime) ? syncedAt : serverTime;
+    const extraSec = Math.max(0, Math.floor((tickNow - syncTime) / 1000));
     return (
       session.activeSeconds +
       Math.min(extraSec, session.heartbeatTimeoutSeconds ?? 150)
     );
-  }, [session, tickNow, syncedAt]);
+  }, [session, stoppingSeconds, tickNow, syncedAt, trackingStartedAt]);
+
+  const stopSession = (sessionId: string) => {
+    setStoppingSeconds(displayedSeconds);
+    stopMutation.mutate(sessionId);
+  };
 
   const busy =
-    startMutation.isPending ||
+    ((startMutation.isPending || trackingStartedAt !== null) && !session) ||
     pauseMutation.isPending ||
     resumeMutation.isPending ||
     stopMutation.isPending;
 
-  const statusLabel = session ? session.status.toUpperCase() : "IDLE";
+  const statusLabel = session
+    ? session.status.toUpperCase()
+    : trackingStartedAt !== null
+      ? "SYNCING"
+      : "IDLE";
   const statusColor =
-    session?.status === "active"
+    session?.status === "active" || trackingStartedAt !== null
       ? "bg-[#E8FFD7] text-[#264D2D] dark:bg-[#1E3B25] dark:text-[#93DA97]"
       : session?.status === "paused"
         ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
@@ -221,10 +279,13 @@ export function StudyTimerWidget({
         <div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold tracking-[0.14em] text-[#5E7463] uppercase dark:text-[#9BB59E]">
-              Study Timer
+              Review Time
             </span>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusColor}`}>
               {statusLabel}
+            </span>
+            <span className="rounded-full bg-[#EEF5EA] px-2 py-0.5 text-[10px] font-bold text-[#3E5F44] dark:bg-[#1F2F23] dark:text-[#93DA97]">
+              {isPomodoroSynced ? "POMODORO SYNC" : "MANUAL"}
             </span>
           </div>
           <p
@@ -240,30 +301,33 @@ export function StudyTimerWidget({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!session ? (
+          {isPomodoroSynced ? (
             <>
-              <label className="sr-only" htmlFor="study-timer-activity">
-                Activity type
-              </label>
-              <select
-                id="study-timer-activity"
-                value={activityType}
-                onChange={(e) => setActivityType(e.target.value as ActivityType)}
-                className="rounded-xl border border-[#DCEAD5] bg-[#F7FCF4] px-3 py-2 text-xs font-semibold text-[#1E3524] outline-none focus:ring-2 focus:ring-[#3E5F44] dark:border-[#273B2B] dark:bg-[#19281D] dark:text-[#E8FFD7]"
-              >
-                <option value="review">Review</option>
-                <option value="lesson">Lesson</option>
-                <option value="practice">Practice</option>
-                <option value="flashcards">Flashcards</option>
-                <option value="other">Other</option>
-              </select>
+              <span className="rounded-xl border border-[#DCEAD5] bg-[#F7FCF4] px-3 py-2 text-xs font-semibold text-[#5E7463] dark:border-[#273B2B] dark:bg-[#19281D] dark:text-[#9BB59E]">
+                Controlled by Pomodoro (Start · Break · Pause)
+              </span>
+              {session && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => stopSession(session.id)}
+                  className="rounded-xl bg-[#1E3524] px-3.5 py-2 text-xs font-bold text-white transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:bg-[#E8FFD7] dark:text-[#142017]"
+                >
+                  {stopMutation.isPending ? "Saving..." : "Stop & save"}
+                </button>
+              )}
+            </>
+          ) : !session ? (
+            <>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => startMutation.mutate()}
                 className="rounded-xl bg-[#3E5F44] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#2F4A34] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:bg-[#93DA97] dark:text-[#142017] dark:hover:bg-[#7FCB84]"
               >
-                Start session
+                {trackingStartedAt !== null
+                  ? "Syncing..."
+                  : "Start review timer"}
               </button>
             </>
           ) : session.status === "active" ? (
@@ -274,15 +338,15 @@ export function StudyTimerWidget({
                 onClick={() => pauseMutation.mutate(session.id)}
                 className="rounded-xl border border-[#DCEAD5] bg-[#F7FCF4] px-3.5 py-2 text-xs font-bold text-[#1E3524] transition hover:bg-[#E8FFD7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:border-[#273B2B] dark:bg-[#19281D] dark:text-[#E8FFD7]"
               >
-                Pause
+                {pauseMutation.isPending ? "Pausing..." : "Pause"}
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => stopMutation.mutate(session.id)}
+                onClick={() => stopSession(session.id)}
                 className="rounded-xl bg-[#1E3524] px-3.5 py-2 text-xs font-bold text-white transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:bg-[#E8FFD7] dark:text-[#142017]"
               >
-                Stop & save
+                {stopMutation.isPending ? "Saving..." : "Stop & save"}
               </button>
             </>
           ) : (
@@ -293,15 +357,15 @@ export function StudyTimerWidget({
                 onClick={() => resumeMutation.mutate(session.id)}
                 className="rounded-xl bg-[#3E5F44] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#2F4A34] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:bg-[#93DA97] dark:text-[#142017]"
               >
-                Resume
+                {resumeMutation.isPending ? "Resuming..." : "Resume"}
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => stopMutation.mutate(session.id)}
+                onClick={() => stopSession(session.id)}
                 className="rounded-xl border border-[#DCEAD5] bg-[#F7FCF4] px-3.5 py-2 text-xs font-bold text-[#1E3524] transition hover:bg-[#E8FFD7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3E5F44] disabled:opacity-50 dark:border-[#273B2B] dark:bg-[#19281D] dark:text-[#E8FFD7]"
               >
-                Stop & save
+                {stopMutation.isPending ? "Saving..." : "Stop & save"}
               </button>
             </>
           )}
@@ -310,7 +374,9 @@ export function StudyTimerWidget({
 
       {!compact && (
         <p className="mt-3 text-[11px] text-[#5E7463] dark:text-[#9BB59E]">
-          Time is calculated server-side from periodic heartbeats while active and pauses automatically if inactive. Formal exam timers are tracked separately.
+          Review time is calculated server-side from periodic heartbeats while active.
+          Pomodoro breaks pause it; inactive sessions may expire.
+          Formal exam timers are tracked separately.
         </p>
       )}
       {lastError && (

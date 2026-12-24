@@ -62,7 +62,7 @@ export function NotificationsMenu({ theme }: { theme: ThemeTokens }) {
   const items = notificationsQuery.data?.items ?? [];
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef}>
       <button
         type="button"
         aria-label={`Notifications (${unreadCount} unread)`}
@@ -99,7 +99,7 @@ export function NotificationsMenu({ theme }: { theme: ThemeTokens }) {
         <div
           role="dialog"
           aria-label="Recent updates"
-          className="absolute right-0 top-12 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border p-3 shadow-xl space-y-2"
+          className="absolute right-0 top-12 z-50 w-64 sm:w-80 max-w-[calc(100vw-2rem)] rounded-2xl border p-3 shadow-xl space-y-2"
           style={{
             backgroundColor: theme.sidebar,
             borderColor: theme.border,

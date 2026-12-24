@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   HttpCode,
@@ -23,7 +24,9 @@ import {
 } from '../auth/session.guard.js';
 import {
   StartTimeSessionDto,
+  TIME_SESSION_ACTIVITY_TYPES,
   TimeSessionDto,
+  type TimeSessionActivityType,
   TimeSessionEventInputDto,
   TimeSessionHistoryDto,
   TimeSessionSummaryDto,
@@ -119,17 +122,35 @@ export class TimeSessionController {
   @ApiQuery({ name: 'programId', required: false, type: String })
   @ApiQuery({ name: 'from', required: false, type: String })
   @ApiQuery({ name: 'to', required: false, type: String })
+  @ApiQuery({
+    name: 'activityType',
+    required: false,
+    enum: TIME_SESSION_ACTIVITY_TYPES,
+  })
   @ApiOkResponse({ type: TimeSessionSummaryDto })
   getSummary(
     @Req() req: AuthenticatedRequest,
     @Query('programId') programId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('activityType') activityType?: string,
   ): Promise<TimeSessionSummaryDto> {
+    let resolvedActivityType: TimeSessionActivityType | undefined;
+    if (activityType !== undefined) {
+      const match = TIME_SESSION_ACTIVITY_TYPES.find(
+        (type) => type === activityType,
+      );
+      if (!match) {
+        throw new BadRequestException('activityType is invalid');
+      }
+      resolvedActivityType = match;
+    }
+
     return this.timeSessionService.getSummary(req.user.id, {
       programId,
       from,
       to,
+      activityType: resolvedActivityType,
     });
   }
 

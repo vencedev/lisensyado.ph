@@ -724,7 +724,7 @@ export default function StudyPlannerPage() {
                           type="button"
                           onClick={() => setSetupStep(item.step)}
                           aria-current={isActive ? "step" : undefined}
-                          className={`flex flex-1 items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                          className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl border px-2 py-2 text-center text-xs font-semibold transition-colors sm:flex-row sm:items-center sm:gap-2 sm:px-3 sm:text-left ${
                             isActive
                               ? "border-accent bg-accent/10 text-ink"
                               : isDone
@@ -741,14 +741,14 @@ export default function StudyPlannerPage() {
                           >
                             {isDone ? "✓" : item.step}
                           </span>
-                          <span className="truncate">{item.label}</span>
+                          <span className="min-w-0 break-words">{item.label}</span>
                         </button>
                       );
                     })}
                   </div>
 
                   {setupStep === 1 && (
-                    <fieldset>
+                    <fieldset className="min-w-0">
                       <legend className="mb-2 text-xs font-bold text-ink">
                         Choose your study method
                       </legend>
@@ -783,7 +783,7 @@ export default function StudyPlannerPage() {
                   )}
 
                   {setupStep === 2 && (
-                    <fieldset className="space-y-4">
+                    <fieldset className="min-w-0 space-y-4">
                       <legend className="mb-2 text-xs font-bold text-ink">
                         Choose your study technique
                       </legend>
@@ -891,7 +891,7 @@ export default function StudyPlannerPage() {
                   )}
 
                   {setupStep === 3 && (
-                    <fieldset>
+                    <fieldset className="min-w-0">
                       <legend className="mb-2 text-xs font-bold text-ink">
                         Select 3 Topics for your diagnostic
                       </legend>
@@ -909,7 +909,7 @@ export default function StudyPlannerPage() {
                             return (
                               <label
                                 key={topic.id}
-                                className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 ${
+                                className={`flex min-w-0 cursor-pointer items-start gap-2 rounded-xl border p-3 ${
                                   checked
                                     ? "border-accent bg-accent/10"
                                     : "border-[var(--border-subtle)] bg-canvas"
@@ -934,7 +934,7 @@ export default function StudyPlannerPage() {
                                   className="mt-0.5 h-4 w-4 accent-[#148f83]"
                                 />
                                 <span className="min-w-0">
-                                  <span className="block truncate text-xs font-bold text-ink">
+                                  <span className="block break-words text-xs font-bold text-ink">
                                     {topic.code} · {topic.name}
                                   </span>
                                   <span className="mt-1 block text-[10px] text-ink-secondary">

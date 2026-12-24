@@ -867,7 +867,12 @@ export class TimeSessionService implements OnModuleInit {
 
   async getSummary(
     userId: string,
-    options?: { programId?: string; from?: string; to?: string },
+    options?: {
+      programId?: string;
+      from?: string;
+      to?: string;
+      activityType?: TimeSessionActivityType;
+    },
     now = new Date(),
   ): Promise<TimeSessionSummaryDto> {
     const db = this.requireDb();
@@ -891,6 +896,11 @@ export class TimeSessionService implements OnModuleInit {
     ];
     if (options?.programId) {
       filters.push(eq(learningTimeSessions.programId, options.programId));
+    }
+    if (options?.activityType) {
+      filters.push(
+        eq(learningTimeSessions.activityType, options.activityType),
+      );
     }
 
     const rows = await db

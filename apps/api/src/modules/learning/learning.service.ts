@@ -300,6 +300,7 @@ export class LearningService {
         practiceBestPercentage: practice?.bestPercentage ?? 0,
         practicePerfected: practice?.perfected ?? false,
         practiceQuestionCount: Math.min(6, Math.max(directCount, subjectCount)),
+        practiceAnsweredQuestionCount: practice?.totalQuestions ?? 0,
       };
     });
     const materialsByLesson = await this.contentService.listLessonMaterials(

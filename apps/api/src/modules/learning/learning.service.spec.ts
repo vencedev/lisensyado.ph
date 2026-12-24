@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
+import { lessonPracticeProgress } from '../../db/schema.js';
 import { gradeAnswer } from '../content/grading.js';
 import {
   computeStreak,
@@ -170,11 +171,24 @@ describe('LearningService', () => {
     };
     const db = {
       select: () => ({
-        from: () => ({
+        from: (table: unknown) => ({
           where: () =>
-            Object.assign(Promise.resolve([]), {
-              orderBy: () => ({ limit: async () => [] }),
-            }),
+            Object.assign(
+              Promise.resolve(
+                table === lessonPracticeProgress
+                  ? [
+                      {
+                        lessonId: 'free-lesson',
+                        attemptsCount: 1,
+                        bestPercentage: 50,
+                        perfected: false,
+                        totalQuestions: 2,
+                      },
+                    ]
+                  : [],
+              ),
+              { orderBy: () => ({ limit: async () => [] }) },
+            ),
         }),
       }),
     };
@@ -209,6 +223,7 @@ describe('LearningService', () => {
     expect(overview.lessons[0]?.materials).toEqual([material]);
     expect(overview.lessons[0]?.subjectId).toBe('subject-1');
     expect(overview.lessons[0]?.estimatedMinutes).toBe(35);
+    expect(overview.lessons[0]?.practiceAnsweredQuestionCount).toBe(2);
     expect(overview.topics).toMatchObject([{ id: 'subject-1', children: [] }]);
     expect(overview.lessons[1]).toMatchObject({
       bodyMarkdown: null,

@@ -42,7 +42,7 @@ export function StudyBentoGrid({
   programCode,
   completedLessons,
   totalLessons,
-  perfectedPracticeCount = 0,
+  practiceAnsweredPct = null,
   masteryPct: masteryPctProp,
   recentTrail = [],
   subjectStats,
@@ -60,7 +60,7 @@ export function StudyBentoGrid({
   programCode: string;
   completedLessons: number;
   totalLessons: number;
-  perfectedPracticeCount?: number;
+  practiceAnsweredPct?: number | null;
   masteryPct?: number;
   remainingMinutes?: number;
   recentTrail?: Array<{
@@ -103,8 +103,8 @@ export function StudyBentoGrid({
         : 0;
   const currentGoal = computeProgressiveGoal(masteryPct);
   const allLessonsDone = totalLessons > 0 && completedLessons >= totalLessons;
-  const allPracticePerfected =
-    totalLessons > 0 && perfectedPracticeCount >= totalLessons;
+  const allPracticeQuestionsAnswered =
+    practiceAnsweredPct !== null && practiceAnsweredPct >= 100;
 
   useEffect(() => {
     const ring = ringRef.current;
@@ -209,7 +209,7 @@ export function StudyBentoGrid({
             <h3 className="text-base font-bold leading-snug">
               {masteryPct >= 100
                 ? "Topic Mastered"
-                : completedLessons > 0 || perfectedPracticeCount > 0
+                : completedLessons > 0 || (practiceAnsweredPct ?? 0) > 0
                   ? "Building Mastery"
                   : "Ready to Begin"}
             </h3>
@@ -220,10 +220,14 @@ export function StudyBentoGrid({
                     {completedLessons}/{totalLessons}
                   </strong>{" "}
                   lessons done ·{" "}
-                  <strong>
-                    {perfectedPracticeCount}/{totalLessons}
-                  </strong>{" "}
-                  practice sets perfected.
+                  {practiceAnsweredPct === null ? (
+                    <>No practice questions available.</>
+                  ) : (
+                    <>
+                      <strong>{practiceAnsweredPct}%</strong> of practice
+                      questions answered on average.
+                    </>
+                  )}
                   {masteryPct < currentGoal && (
                     <span className="block mt-0.5 text-[11px] opacity-80">
                       +{currentGoal - masteryPct}% to reach your next goal.
@@ -367,7 +371,9 @@ export function StudyBentoGrid({
             <div className="flex justify-between text-[11px] font-bold mb-1.5">
               <span className="opacity-75">
                 {completedLessons} of {totalLessons} lessons ·{" "}
-                {perfectedPracticeCount} perfected
+                {practiceAnsweredPct === null
+                  ? "No practice sets"
+                  : `${practiceAnsweredPct}% practice answered`}
               </span>
               <span>{masteryPct}%</span>
             </div>
@@ -404,7 +410,7 @@ export function StudyBentoGrid({
               ? completedLessons > 0
                 ? "Continue Learning →"
                 : "Start Learning →"
-              : !allPracticePerfected
+                : !allPracticeQuestionsAnswered
                 ? "Practice to Master →"
                 : "Review Lessons →"}
           </span>

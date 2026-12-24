@@ -5,6 +5,8 @@ test("onboarding explains planner defaults and lets the user skip", async ({
 }) => {
   let onboardingSaved = false;
   let plannerSetupRequests = 0;
+  let nickname: string | null = null;
+  let schoolName: string | null = null;
 
   await page.route("http://localhost:4000/**", async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -15,7 +17,8 @@ test("onboarding explains planner defaults and lets the user skip", async ({
         id: "onboarding-test-user",
         email: "onboarding-test@lisensyado.ph",
         fullName: "Onboarding Test",
-        nickname: null,
+        nickname,
+        schoolName,
         role: "reviewee",
         targetExamDate: onboardingSaved ? "2027-04-20" : null,
         avatarUrl: null,
@@ -42,6 +45,20 @@ test("onboarding explains planner defaults and lets the user skip", async ({
       ];
     } else if (pathname === "/programs/onboarding") {
       onboardingSaved = true;
+    } else if (pathname === "/users/me/onboarding-profile") {
+      const body = route.request().postDataJSON();
+      nickname = body.nickname;
+      schoolName = body.schoolName;
+      data = {
+        id: "onboarding-test-user",
+        email: "onboarding-test@lisensyado.ph",
+        fullName: "Onboarding Test",
+        nickname,
+        schoolName,
+        role: "reviewee",
+        targetExamDate: null,
+        avatarUrl: null,
+      };
     } else if (pathname.startsWith("/planner/programs/")) {
       plannerSetupRequests += 1;
     }
@@ -54,11 +71,34 @@ test("onboarding explains planner defaults and lets the user skip", async ({
   });
 
   await page.goto("/onboarding");
+  await expect(page.getByLabel("Nickname", { exact: true })).toHaveAttribute(
+    "required",
+    "",
+  );
+  await expect(
+    page.getByLabel("School name", { exact: true }),
+  ).toHaveAttribute("required", "");
+  await page.getByLabel("Nickname", { exact: true }).fill("Onboarding Test");
+  const schoolInput = page.getByLabel("School name", { exact: true });
+  await schoolInput.fill("University of the Philippines-Los Baños");
+  const suggestion = page.getByRole("option", {
+    name: "University of the Philippines-Los Baños",
+  });
+  await expect(suggestion).toBeVisible();
+  await suggestion.click();
   await page.getByRole("button", { name: "Select Program" }).click();
   await page
     .getByRole("radio", { name: /CE — Civil Engineering/ })
     .click();
+  const profileSaved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/users/me/onboarding-profile" &&
+      response.request().method() === "PATCH",
+  );
   await page.getByRole("button", { name: "Continue" }).click();
+  await profileSaved;
+  expect(nickname).toBe("Onboarding Test");
+  expect(schoolName).toBe("University of the Philippines-Los Baños");
 
   await expect(
     page.getByRole("heading", { name: "Your Study Planner" }),

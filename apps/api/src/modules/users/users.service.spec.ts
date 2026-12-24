@@ -14,6 +14,7 @@ function makeExamDateUpdateService(previousDate: string) {
     email: 'reviewee@example.test',
     fullName: 'Reviewee',
     nickname: null,
+    schoolName: null,
     role: 'reviewee',
     targetExamDate: previousDate,
     avatarObjectKey: null,
@@ -151,6 +152,74 @@ describe('UsersService profile images', () => {
     await expect(
       service.setProfileImage('user-1', 'profile-images/user-1/avatar.png'),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('UsersService registration data', () => {
+  it('persists nickname and school name when creating an account', async () => {
+    const returning = vi.fn().mockResolvedValue([
+      {
+        id: 'user-1',
+        email: 'reviewee@example.test',
+        fullName: 'Reviewee Example',
+        nickname: 'Reviewee',
+        role: 'reviewee',
+        targetExamDate: null,
+      },
+    ]);
+    const values = vi.fn().mockReturnValue({ returning });
+    const insert = vi.fn().mockReturnValue({ values });
+    const service = new UsersService(
+      { insert } as unknown as Database,
+      {} as StorageService,
+    );
+
+    await service.createUser({
+      email: 'reviewee@example.test',
+      fullName: 'Reviewee Example',
+      nickname: 'Reviewee',
+      schoolName: 'University of the Philippines - Diliman',
+      passwordHash: null,
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nickname: 'Reviewee',
+        schoolName: 'University of the Philippines - Diliman',
+      }),
+    );
+  });
+
+  it('saves required onboarding details and returns the updated profile', async () => {
+    const updatedProfile = {
+      id: 'user-1',
+      email: 'reviewee@example.test',
+      fullName: 'Reviewee Example',
+      nickname: 'Reviewee',
+      schoolName: 'University of the Philippines - Diliman',
+      role: 'reviewee',
+      targetExamDate: null,
+      avatarObjectKey: null,
+    };
+    const returning = vi.fn().mockResolvedValue([updatedProfile]);
+    const where = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where });
+    const update = vi.fn().mockReturnValue({ set });
+    const service = new UsersService(
+      { update } as unknown as Database,
+      {} as StorageService,
+    );
+
+    const user = await service.completeOnboardingProfile('user-1', {
+      nickname: 'Reviewee',
+      schoolName: 'University of the Philippines - Diliman',
+    });
+
+    expect(set).toHaveBeenCalledWith({
+      nickname: 'Reviewee',
+      schoolName: 'University of the Philippines - Diliman',
+    });
+    expect(user.schoolName).toBe('University of the Philippines - Diliman');
   });
 });
 

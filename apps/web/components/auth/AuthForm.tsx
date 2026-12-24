@@ -25,6 +25,7 @@ import {
   type MouseEvent,
 } from "react";
 import { OnboardingSelector } from "@/components/courses/OnboardingSelector";
+import { SchoolNameInput } from "@/components/auth/SchoolNameInput";
 import { api } from "@/lib/api";
 import type { components } from "@/lib/api.types";
 import { THEMES } from "@/lib/theme";
@@ -89,6 +90,8 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const theme = THEMES.light;
 
   const [fullName, setFullName] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [schoolName, setSchoolName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
@@ -236,7 +239,13 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           throw new Error("Please select a program");
         }
         const res = await api.POST("/auth/register", {
-          body: { email, fullName, password },
+          body: {
+            email,
+            fullName: fullName.trim(),
+            nickname: nickname.trim(),
+            schoolName: schoolName.trim(),
+            password,
+          },
         });
         if (res.error || !res.data) throw new Error("Registration failed");
         const onboard = await api.POST("/programs/onboarding", {
@@ -424,7 +433,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                   style={{
                     backgroundColor: active
                       ? theme.sidebar
-                      : "rgba(255,255,255,0.65)",
+                      : theme.surfaceSoft,
                     borderColor: active ? theme.accent : theme.border,
                     boxShadow: active ? theme.shadow : "none",
                   }}
@@ -609,8 +618,57 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                           minLength={2}
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
+                          placeholder="Your name as it appears on school records"
                           className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
                         />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="nickname"
+                          className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                        >
+                          Nickname
+                        </label>
+                        <input
+                          id="nickname"
+                          type="text"
+                          autoComplete="nickname"
+                          required
+                          minLength={1}
+                          value={nickname}
+                          onChange={(e) => setNickname(e.target.value)}
+                          placeholder="What should we call you?"
+                          className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+                        />
+                        <p className="mt-1 text-xs text-ink-muted">
+                          Choose the name you want shown in your profile.
+                        </p>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="schoolName"
+                          className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+                        >
+                          School name
+                        </label>
+                        <SchoolNameInput
+                          id="schoolName"
+                          describedBy="schoolName-hint"
+                          required
+                          minLength={2}
+                          maxLength={200}
+                          value={schoolName}
+                          onValueChange={setSchoolName}
+                          placeholder="Start typing your college or university"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+                        />
+                        <p
+                          id="schoolName-hint"
+                          className="mt-1 text-xs text-ink-muted"
+                        >
+                          Suggestions appear as you type; enter your school if
+                          it isn’t listed.
+                        </p>
                       </div>
                       <OnboardingSelector
                         selectedProgramId={selectedProgramId}

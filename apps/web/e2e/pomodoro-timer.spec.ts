@@ -1,16 +1,18 @@
 import { expect, test } from "@playwright/test";
+import type { components } from "../lib/api.types";
 
-test("Pomodoro timer starts expanded and remembers explicit collapse state", async ({
+test("Pomodoro bubble drags, docks, and restores its edge position", async ({
   page,
 }) => {
+  let session: components["schemas"]["TimeSessionDto"] | null = null;
   await page.addInitScript(() => {
     if (localStorage.getItem("lisensyado_pomodoro_state_v1")) return;
     localStorage.setItem(
       "lisensyado_pomodoro_state_v1",
       JSON.stringify({
-        running: false,
+        running: true,
         phase: "focus",
-        endAtMs: null,
+        endAtMs: Date.now() + 25 * 60_000,
         pausedSecondsLeft: null,
         completedFocusCycles: 0,
         autoStartNext: true,
@@ -25,7 +27,33 @@ test("Pomodoro timer starts expanded and remembers explicit collapse state", asy
     const { pathname } = new URL(route.request().url());
     let data: unknown = [];
 
-    if (pathname === "/auth/me") {
+    if (pathname === "/learning/time-sessions/active") {
+      data = session;
+    } else if (pathname === "/learning/time-sessions/start") {
+      expect(route.request().postDataJSON()).toMatchObject({
+        programId: "program-1",
+        activityType: "review",
+      });
+      const startedAt = new Date().toISOString();
+      session = {
+        id: "22222222-2222-4222-8222-222222222222",
+        programId: "program-1",
+        subjectId: null,
+        lessonId: null,
+        activityType: "review",
+        activityId: null,
+        status: "active",
+        startedAt,
+        lastHeartbeatAt: startedAt,
+        pausedAt: null,
+        endedAt: null,
+        activeSeconds: 0,
+        serverTime: startedAt,
+        heartbeatTimeoutSeconds: 150,
+        recommendedHeartbeatSeconds: 30,
+      };
+      data = session;
+    } else if (pathname === "/auth/me") {
       data = {
         id: "reviewee-1",
         email: "reviewee@example.test",
@@ -111,4 +139,81 @@ test("Pomodoro timer starts expanded and remembers explicit collapse state", asy
   await expect(minimizeButton).toBeVisible();
   await page.reload();
   await expect(minimizeButton).toBeVisible();
+
+  await page.getByRole("button", { name: "Collapse timer to dot" }).click();
+  const bubble = page.getByRole("button", { name: /Expand Pomodoro timer/ });
+  await expect(bubble).toBeVisible();
+  await expect(bubble).toHaveAttribute("aria-label", /running/);
+  const pageRightEdge = await page.evaluate(
+    () => document.documentElement.clientWidth,
+  );
+  await expect
+    .poll(() => bubble.evaluate((element) => element.getBoundingClientRect().right))
+    .toBeGreaterThan(pageRightEdge + 8);
+
+  const viewport = page.viewportSize();
+  const bubbleBounds = await bubble.boundingBox();
+  if (!viewport || !bubbleBounds) {
+    throw new Error("Pomodoro bubble should have a visible viewport position.");
+  }
+
+  await page.mouse.move(
+    bubbleBounds.x + bubbleBounds.width / 2,
+    bubbleBounds.y + bubbleBounds.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(1, viewport.height / 2, { steps: 8 });
+  await page.mouse.up();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stored = localStorage.getItem("lisensyado_pomodoro_state_v1");
+        return stored ? JSON.parse(stored).dockPosition?.edge : null;
+      }),
+    )
+    .toBe("left");
+
+  await page.reload();
+  await expect(bubble).toBeVisible();
+  const dockedBounds = await bubble.boundingBox();
+  expect(dockedBounds?.x).toBeLessThan(0);
+  expect(dockedBounds?.x).toBeGreaterThan(-20);
+
+  await bubble.focus();
+  await bubble.press("ArrowRight");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stored = localStorage.getItem("lisensyado_pomodoro_state_v1");
+        return stored ? JSON.parse(stored).dockPosition?.edge : null;
+      }),
+    )
+    .toBe("right");
+  await expect(bubble).toHaveAttribute("aria-label", /running/);
+
+  await bubble.click();
+  await expect(minimizeButton).toBeVisible();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Collapse timer to dot" }).click();
+
+  const inactiveBubble = page.getByRole("button", {
+    name: /Expand Pomodoro timer/,
+  });
+  await expect(inactiveBubble).toBeVisible();
+  await expect(inactiveBubble).not.toHaveAttribute("aria-label", /running/);
+  const inactiveAppearance = await inactiveBubble.evaluate((element) => {
+    const indicator = element.querySelector("span");
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      animationName: style.animationName,
+      indicatorColor: indicator ? getComputedStyle(indicator).backgroundColor : null,
+    };
+  });
+  expect(inactiveAppearance).toEqual({
+    backgroundColor: "rgb(113, 130, 118)",
+    animationName: "none",
+    indicatorColor: "rgb(220, 229, 221)",
+  });
 });

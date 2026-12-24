@@ -430,6 +430,22 @@ export interface paths {
         patch: operations["UsersController_updateProfile"];
         trace?: never;
     };
+    "/users/me/onboarding-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UsersController_completeOnboardingProfile"];
+        trace?: never;
+    };
     "/users/me/avatar-upload-url": {
         parameters: {
             query?: never;
@@ -2536,6 +2552,10 @@ export interface components {
             email: string;
             /** @example Juan Dela Cruz */
             fullName: string;
+            /** @example Juan */
+            nickname: string;
+            /** @example University of the Philippines - Diliman */
+            schoolName: string;
             password: string;
         };
         AuthUserDto: {
@@ -2543,6 +2563,7 @@ export interface components {
             email: string;
             fullName: string;
             nickname: string | null;
+            schoolName: string | null;
             /**
              * @example reviewee
              * @enum {string}
@@ -2682,9 +2703,16 @@ export interface components {
             email: string;
             fullName: string;
             nickname: string | null;
+            schoolName: string | null;
             role: string;
             targetExamDate: string | null;
             avatarUrl: string | null;
+        };
+        CompleteOnboardingProfileDto: {
+            /** @example Juan */
+            nickname: string;
+            /** @example University of the Philippines - Diliman */
+            schoolName: string;
         };
         ProfileImageUploadRequestDto: {
             /** @enum {string} */
@@ -3421,6 +3449,11 @@ export interface components {
             practicePerfected: boolean;
             /** @default 0 */
             practiceQuestionCount: number;
+            /**
+             * @description Questions answered in the best-scoring practice attempt.
+             * @default 0
+             */
+            practiceAnsweredQuestionCount: number;
             locked: boolean;
             completed: boolean;
             materials: components["schemas"]["LessonMaterialDto"][];
@@ -4861,6 +4894,29 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateUserProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfileDto"];
+                };
+            };
+        };
+    };
+    UsersController_completeOnboardingProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteOnboardingProfileDto"];
             };
         };
         responses: {
@@ -6773,6 +6829,7 @@ export interface operations {
                 programId?: string;
                 from?: string;
                 to?: string;
+                activityType?: "lesson" | "practice" | "flashcards" | "review" | "other";
             };
             header?: never;
             path?: never;

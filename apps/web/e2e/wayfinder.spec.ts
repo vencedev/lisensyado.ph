@@ -9,7 +9,10 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     id,
     parentId: null,
     code: `TOP-${index + 1}`,
-    name: `Topic ${index + 1}`,
+    name:
+      index === 0
+        ? "Mathematics, Surveying, and Transportation Engineering"
+        : `Topic ${index + 1}`,
     description: "",
     sortOrder: index,
     children: [],
@@ -319,6 +322,30 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   await expect(
     setupDialog.getByText(/one eligible question from each lesson/),
   ).toBeVisible();
+  await page.setViewportSize({ width: 370, height: 844 });
+  const dialogCard = setupDialog.locator("section");
+  const mobileWidths = await dialogCard.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(mobileWidths.scrollWidth).toBeLessThanOrEqual(
+    mobileWidths.clientWidth + 1,
+  );
+  const stepLabelWidths = await setupDialog
+    .locator('[aria-label="Setup steps"] button > span:last-child')
+    .evaluateAll((elements) =>
+      elements.map((element) => element.scrollWidth - element.clientWidth),
+    );
+  expect(stepLabelWidths.every((width) => width <= 1)).toBe(true);
+  const topicTitle = setupDialog.locator("fieldset label > span > span").first();
+  const topicTitleWidth = await topicTitle.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(topicTitleWidth.scrollWidth).toBeLessThanOrEqual(
+    topicTitleWidth.clientWidth + 1,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
   for (const code of ["TOP-1", "TOP-2", "TOP-3"]) {
     await page.getByLabel(new RegExp(code)).check();
   }

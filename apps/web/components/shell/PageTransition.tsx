@@ -158,7 +158,7 @@ export function PageContentTransition({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   return (
-    <div ref={containerRef} key={pathname} className="flex-1 will-change-transform">
+    <div ref={containerRef} key={pathname} className="flex-1">
       {children}
     </div>
   );

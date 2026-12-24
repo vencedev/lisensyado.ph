@@ -2,11 +2,31 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
 
 type PomodoroPhase = "focus" | "short_break" | "long_break";
+type DockEdge = "left" | "right" | "top" | "bottom";
+
+interface PomodoroDockPosition {
+  edge: DockEdge;
+  offset: number;
+}
+
+interface PomodoroBubbleDrag {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  didMove: boolean;
+}
 
 export interface PomodoroSettings {
   focusMinutes: number;
@@ -26,6 +46,8 @@ interface PersistedPomodoroState {
   collapsedToDot: boolean;
   layoutPreferenceSet: boolean;
   keepScreenAwake: boolean;
+  autoPausedStudySessionId: string | null;
+  dockPosition: PomodoroDockPosition;
 }
 
 const STORAGE_KEY = "lisensyado_pomodoro_state_v1";
@@ -49,11 +71,84 @@ const DEFAULT_TIMER_STATE: PersistedPomodoroState = {
   collapsedToDot: false,
   layoutPreferenceSet: false,
   keepScreenAwake: true,
+  autoPausedStudySessionId: null,
+  dockPosition: { edge: "right", offset: 0.5 },
 };
 
 const subscribeToNoChanges = () => () => {};
 const getClientMountedSnapshot = () => true;
 const getServerMountedSnapshot = () => false;
+
+function clampDockOffset(offset: number): number {
+  return Math.min(0.94, Math.max(0.06, offset));
+}
+
+function getBubbleDockStyle(
+  position: PomodoroDockPosition,
+  dragPoint: { x: number; y: number } | null,
+): CSSProperties {
+  const base: CSSProperties = {
+    position: "fixed",
+    zIndex: 50,
+    touchAction: "none",
+  };
+  if (dragPoint) {
+    return {
+      ...base,
+      left: dragPoint.x,
+      top: dragPoint.y,
+      translate: "-50% -50%",
+    };
+  }
+
+  const offset = `${position.offset * 100}%`;
+  switch (position.edge) {
+    case "left":
+      return {
+        ...base,
+        left: 0,
+        top: offset,
+        translate: "-36% -50%",
+      };
+    case "right":
+      return {
+        ...base,
+        right: 0,
+        top: offset,
+        translate: "36% -50%",
+      };
+    case "top":
+      return {
+        ...base,
+        left: offset,
+        top: 0,
+        translate: "-50% -36%",
+      };
+    case "bottom":
+      return {
+        ...base,
+        left: offset,
+        bottom: 0,
+        translate: "-50% 36%",
+      };
+  }
+}
+
+function getNearestDockPosition(x: number, y: number): PomodoroDockPosition {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const distances: Record<DockEdge, number> = {
+    left: x,
+    right: width - x,
+    top: y,
+    bottom: height - y,
+  };
+  const edge = (Object.keys(distances) as DockEdge[]).reduce((nearest, key) =>
+    distances[key] < distances[nearest] ? key : nearest,
+  );
+  const offset = edge === "left" || edge === "right" ? y / height : x / width;
+  return { edge, offset: clampDockOffset(offset) };
+}
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -98,6 +193,14 @@ function readPersistedState(): PersistedPomodoroState | null {
         : "focus";
     const collapsedToDot = Boolean(parsed.collapsedToDot);
     const layoutPreferenceSet = parsed.layoutPreferenceSet === true;
+    const savedDockPosition = parsed.dockPosition;
+    const dockEdge =
+      savedDockPosition?.edge === "left" ||
+      savedDockPosition?.edge === "right" ||
+      savedDockPosition?.edge === "top" ||
+      savedDockPosition?.edge === "bottom"
+        ? savedDockPosition.edge
+        : DEFAULT_TIMER_STATE.dockPosition.edge;
     return {
       running: Boolean(parsed.running),
       phase,
@@ -122,6 +225,18 @@ function readPersistedState(): PersistedPomodoroState | null {
         typeof parsed.keepScreenAwake === "boolean"
           ? parsed.keepScreenAwake
           : true,
+      autoPausedStudySessionId:
+        typeof parsed.autoPausedStudySessionId === "string"
+          ? parsed.autoPausedStudySessionId
+          : null,
+      dockPosition: {
+        edge: dockEdge,
+        offset:
+          typeof savedDockPosition?.offset === "number" &&
+          Number.isFinite(savedDockPosition.offset)
+            ? clampDockOffset(savedDockPosition.offset)
+            : DEFAULT_TIMER_STATE.dockPosition.offset,
+      },
     };
   } catch {
     return null;
@@ -252,16 +367,222 @@ export function FloatingPomodoroTimer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const autoExpandedForEndAtRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const bubbleDragRef = useRef<PomodoroBubbleDrag | null>(null);
+  const suppressBubbleClickRef = useRef(false);
+  const [bubbleDragPoint, setBubbleDragPoint] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
-  const updateTimerState = (
-    updater: (prev: PersistedPomodoroState) => PersistedPomodoroState,
-  ) => {
-    setTimerState((prev) => {
-      const next = updater(prev);
-      writePersistedState(next);
-      return next;
-    });
+  const updateTimerState = useCallback(
+    (updater: (prev: PersistedPomodoroState) => PersistedPomodoroState) => {
+      setTimerState((prev) => {
+        const next = updater(prev);
+        writePersistedState(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const finishBubbleDrag = (x: number, y: number, didMove: boolean) => {
+    bubbleDragRef.current = null;
+    setBubbleDragPoint(null);
+    if (didMove) {
+      suppressBubbleClickRef.current = true;
+      updateTimerState((prev) => ({
+        ...prev,
+        dockPosition: getNearestDockPosition(x, y),
+        layoutPreferenceSet: true,
+      }));
+    }
   };
+
+  useEffect(() => {
+    if (
+      !hasMounted ||
+      pathname.startsWith("/login") ||
+      pathname.startsWith("/register")
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let retryTimeout: number | undefined;
+    const fallbackState = {
+      ...DEFAULT_TIMER_STATE,
+      phase: timerState.phase,
+      running: timerState.running,
+      autoPausedStudySessionId: timerState.autoPausedStudySessionId,
+    };
+    const getCurrentState = () => readPersistedState() ?? fallbackState;
+
+    const syncStudySession = async () => {
+      if (!isPomodoroEnabled) {
+        return;
+      }
+
+      const currentState = getCurrentState();
+      const shouldTrackReview =
+        currentState.running && currentState.phase === "focus";
+
+      try {
+        const activeResponse = await api.GET("/learning/time-sessions/active");
+        if (activeResponse.error) {
+          throw new Error("Unable to check the active study session.");
+        }
+        if (cancelled) return;
+
+        const activeSession = activeResponse.data;
+        queryClient.setQueryData(
+          ["learning", "time-session", "active"],
+          activeSession,
+        );
+
+        if (!shouldTrackReview) {
+          if (!activeSession || activeSession.status !== "active") {
+            return;
+          }
+
+          const pauseResponse = await api.POST(
+            "/learning/time-sessions/{sessionId}/pause",
+            { params: { path: { sessionId: activeSession.id } }, body: {} },
+          );
+          if (pauseResponse.error) {
+            throw new Error(
+              currentState.phase === "focus"
+                ? "Unable to pause review time when Pomodoro paused."
+                : "Unable to pause review time for the break.",
+            );
+          }
+          if (cancelled) return;
+
+          queryClient.setQueryData(
+            ["learning", "time-session", "active"],
+            pauseResponse.data,
+          );
+          if (pauseResponse.data.status === "paused") {
+            updateTimerState((prev) => ({
+              ...prev,
+              autoPausedStudySessionId: pauseResponse.data.id,
+            }));
+          }
+          void queryClient.invalidateQueries({
+            queryKey: ["learning", "time-session"],
+          });
+          void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+          return;
+        }
+
+        // Pomodoro Focus is running: start a new session if none, or resume if paused.
+        if (!activeSession) {
+          if (!programId) return;
+          const idempotencyKey =
+            typeof crypto !== "undefined" && crypto.randomUUID
+              ? `pomodoro-${crypto.randomUUID()}`
+              : undefined;
+          const startingQueryKey = [
+            "learning",
+            "time-session",
+            "pomodoro-starting",
+          ] as const;
+          queryClient.setQueryData(startingQueryKey, Date.now());
+          const startResponse = await api
+            .POST("/learning/time-sessions/start", {
+              body: {
+                programId,
+                activityType: "review",
+                idempotencyKey,
+              },
+            })
+            .finally(() => {
+              queryClient.setQueryData(startingQueryKey, null);
+            });
+          if (startResponse.error) {
+            throw new Error("Unable to start review time for Pomodoro focus.");
+          }
+          if (cancelled) return;
+
+          queryClient.setQueryData(
+            ["learning", "time-session", "active"],
+            startResponse.data,
+          );
+          updateTimerState((prev) =>
+            prev.autoPausedStudySessionId
+              ? { ...prev, autoPausedStudySessionId: null }
+              : prev,
+          );
+          void queryClient.invalidateQueries({
+            queryKey: ["learning", "time-session"],
+          });
+          void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+          return;
+        }
+
+        if (activeSession.status === "paused") {
+          const resumeResponse = await api.POST(
+            "/learning/time-sessions/{sessionId}/resume",
+            { params: { path: { sessionId: activeSession.id } }, body: {} },
+          );
+          if (resumeResponse.error) {
+            throw new Error("Unable to resume review time for Pomodoro focus.");
+          }
+          if (cancelled) return;
+
+          queryClient.setQueryData(
+            ["learning", "time-session", "active"],
+            resumeResponse.data,
+          );
+          updateTimerState((prev) =>
+            prev.autoPausedStudySessionId
+              ? { ...prev, autoPausedStudySessionId: null }
+              : prev,
+          );
+          void queryClient.invalidateQueries({
+            queryKey: ["learning", "time-session"],
+          });
+          void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+          return;
+        }
+
+        if (currentState.autoPausedStudySessionId) {
+          updateTimerState((prev) => ({
+            ...prev,
+            autoPausedStudySessionId: null,
+          }));
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setNotice(
+          error instanceof Error
+            ? error.message
+            : "Unable to sync review time with Pomodoro.",
+        );
+        retryTimeout = window.setTimeout(() => {
+          void syncStudySession();
+        }, 15_000);
+      }
+    };
+
+    if (isPomodoroEnabled) {
+      void syncStudySession();
+    }
+
+    return () => {
+      cancelled = true;
+      if (retryTimeout !== undefined) window.clearTimeout(retryTimeout);
+    };
+  }, [
+    hasMounted,
+    pathname,
+    queryClient,
+    isPomodoroEnabled,
+    programId,
+    timerState.autoPausedStudySessionId,
+    timerState.phase,
+    timerState.running,
+    updateTimerState,
+  ]);
 
   // Keep screen awake via Wake Lock API while the timer is running.
   useEffect(() => {
@@ -459,6 +780,16 @@ export function FloatingPomodoroTimer({
   } = timerState;
 
   const cycleProgress = completedFocusCycles % settings.cyclesBeforeLongBreak;
+  const floatingSurfaceClass = running ? "bg-accent" : "bg-[#718276]";
+  const floatingHoverClass = running
+    ? "hover:bg-accent-hover"
+    : "hover:bg-[#65756A]";
+  const phaseIndicatorClass =
+    phase === "focus"
+      ? running
+        ? "bg-[#E8FFD7]"
+        : "bg-[#DCE5DD]"
+      : "bg-amber-200";
   const totalPhaseSeconds = Math.max(1, phaseDurationSeconds(phase, settings));
   const progressPct = Math.round(
     ((totalPhaseSeconds - secondsLeft) / totalPhaseSeconds) * 100,
@@ -602,6 +933,15 @@ export function FloatingPomodoroTimer({
               next focus session.
             </p>
 
+            {notice && (
+              <p
+                role="status"
+                className="mt-4 rounded-lg bg-white/10 px-3 py-2 text-sm text-amber-100"
+              >
+                {notice}
+              </p>
+            )}
+
             <p
               aria-live="polite"
               className="mt-6 font-mono text-5xl font-extrabold tabular-nums text-[#E8FFD7]"
@@ -705,6 +1045,15 @@ export function FloatingPomodoroTimer({
             </div>
           </div>
 
+          {notice && !showBreakOverlay && (
+            <p
+              role="status"
+              className="rounded-lg border border-[var(--border-subtle)] bg-surface-soft px-2.5 py-1.5 text-[11px] font-semibold text-accent"
+            >
+              {notice}
+            </p>
+          )}
+
           {!showCustomize ? (
             <>
               <div className="flex items-center gap-2">
@@ -756,14 +1105,6 @@ export function FloatingPomodoroTimer({
                   {isFullscreen ? "Exit Fullscreen" : "Fullscreen Focus"}
                 </button>
               </div>
-              {notice && (
-                <p
-                  role="status"
-                  className="rounded-lg bg-surface-soft px-2.5 py-1.5 text-[11px] font-semibold text-accent"
-                >
-                  {notice}
-                </p>
-              )}
             </>
           ) : (
             <form
@@ -869,34 +1210,123 @@ export function FloatingPomodoroTimer({
           )}
         </section>
       )}
+      {!expanded && !showBreakOverlay && notice && (
+        <p
+          role="status"
+          className="max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border-subtle)] bg-surface px-2.5 py-1.5 text-[11px] font-semibold text-accent shadow-lg"
+        >
+          {notice}
+        </p>
+      )}
 
       {/* Floating heartbeat dot or pill */}
       {collapsedToDot && !expanded ? (
         <button
           type="button"
-          onClick={() =>
+          onClick={() => {
+            if (suppressBubbleClickRef.current) {
+              suppressBubbleClickRef.current = false;
+              return;
+            }
             updateTimerState((prev) => ({
               ...prev,
+              expanded: true,
               collapsedToDot: false,
               layoutPreferenceSet: true,
-            }))
-          }
+            }));
+          }}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            bubbleDragRef.current = {
+              pointerId: event.pointerId,
+              startX: event.clientX,
+              startY: event.clientY,
+              didMove: false,
+            };
+          }}
+          onPointerMove={(event) => {
+            const drag = bubbleDragRef.current;
+            if (!drag || drag.pointerId !== event.pointerId) return;
+            if (
+              !drag.didMove &&
+              Math.hypot(
+                event.clientX - drag.startX,
+                event.clientY - drag.startY,
+              ) < 5
+            ) {
+              return;
+            }
+            drag.didMove = true;
+            setBubbleDragPoint({ x: event.clientX, y: event.clientY });
+          }}
+          onPointerUp={(event) => {
+            const drag = bubbleDragRef.current;
+            if (!drag || drag.pointerId !== event.pointerId) return;
+            finishBubbleDrag(event.clientX, event.clientY, drag.didMove);
+          }}
+          onPointerCancel={() => {
+            bubbleDragRef.current = null;
+            suppressBubbleClickRef.current = false;
+            setBubbleDragPoint(null);
+          }}
+          onKeyDown={(event) => {
+            if (!event.key.startsWith("Arrow")) return;
+            event.preventDefault();
+            updateTimerState((prev) => {
+              const { edge, offset } = prev.dockPosition;
+              const verticalEdge = edge === "left" || edge === "right";
+              if (event.key === "ArrowUp") {
+                return {
+                  ...prev,
+                  dockPosition: verticalEdge
+                    ? { edge, offset: clampDockOffset(offset - 0.05) }
+                    : { edge: "top", offset },
+                };
+              }
+              if (event.key === "ArrowDown") {
+                return {
+                  ...prev,
+                  dockPosition: verticalEdge
+                    ? { edge, offset: clampDockOffset(offset + 0.05) }
+                    : { edge: "bottom", offset },
+                };
+              }
+              if (event.key === "ArrowLeft") {
+                return {
+                  ...prev,
+                  dockPosition: verticalEdge
+                    ? { edge: "left", offset }
+                    : { edge, offset: clampDockOffset(offset - 0.05) },
+                };
+              }
+              return {
+                ...prev,
+                dockPosition: verticalEdge
+                  ? { edge: "right", offset }
+                  : { edge, offset: clampDockOffset(offset + 0.05) },
+              };
+            });
+          }}
           aria-label={`Expand Pomodoro timer (${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""})`}
-          title={`${phaseLabel(phase)} · ${formatClock(secondsLeft)} (click to expand)`}
-          className={`flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-accent text-white shadow-xl transition hover:bg-accent-hover cursor-pointer ${
+          aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+          title={`${phaseLabel(phase)} · ${formatClock(secondsLeft)} (drag to move, click to expand)`}
+          className={`flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] ${floatingSurfaceClass} text-white shadow-xl transition ${floatingHoverClass} cursor-pointer ${
             running ? "animate-pomodoro-heartbeat" : ""
           }`}
+          style={{
+            ...getBubbleDockStyle(timerState.dockPosition, bubbleDragPoint),
+            cursor: bubbleDragPoint ? "grabbing" : "grab",
+          }}
         >
           <span
             aria-hidden="true"
-            className={`h-3 w-3 rounded-full ${
-              phase === "focus" ? "bg-[#E8FFD7]" : "bg-amber-200"
-            }`}
+            className={`h-3 w-3 rounded-full ${phaseIndicatorClass}`}
           />
         </button>
       ) : (
         <div
-          className={`flex items-center rounded-full border border-[var(--border-subtle)] bg-accent text-white shadow-xl transition ${
+          className={`flex items-center rounded-full border border-[var(--border-subtle)] ${floatingSurfaceClass} text-white shadow-xl transition ${
             running ? "animate-pomodoro-heartbeat" : ""
           }`}
         >
@@ -912,13 +1342,11 @@ export function FloatingPomodoroTimer({
             }
             aria-expanded={expanded}
             aria-label={`Pomodoro timer ${phaseLabel(phase)} ${formatClock(secondsLeft)}${running ? " running" : ""}`}
-            className="flex items-center gap-2.5 rounded-l-full py-2.5 pl-4 pr-2.5 transition hover:bg-accent-hover cursor-pointer"
+            className={`flex items-center gap-2.5 rounded-l-full py-2.5 pl-4 pr-2.5 transition ${floatingHoverClass} cursor-pointer`}
           >
             <span
               aria-hidden="true"
-              className={`h-2.5 w-2.5 rounded-full ${
-                phase === "focus" ? "bg-[#E8FFD7]" : "bg-amber-200"
-              }`}
+              className={`h-2.5 w-2.5 rounded-full ${phaseIndicatorClass}`}
             />
             <span className="text-[11px] font-bold uppercase tracking-wide opacity-90">
               {phase === "focus"
@@ -943,7 +1371,7 @@ export function FloatingPomodoroTimer({
             }
             aria-label="Collapse timer to dot"
             title="Collapse to dot"
-            className="flex h-full items-center justify-center rounded-r-full border-l border-white/15 py-2.5 pl-2 pr-3 text-white/80 transition hover:bg-accent-hover hover:text-white cursor-pointer"
+            className={`flex h-full items-center justify-center rounded-r-full border-l border-white/15 py-2.5 pl-2 pr-3 text-white/80 transition ${floatingHoverClass} hover:text-white cursor-pointer`}
           >
             <svg
               width="12"

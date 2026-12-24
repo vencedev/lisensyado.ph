@@ -58,6 +58,12 @@ export class LessonDto {
   @ApiProperty({ default: 0 })
   practiceQuestionCount!: number;
 
+  @ApiProperty({
+    default: 0,
+    description: 'Questions answered in the best-scoring practice attempt.',
+  })
+  practiceAnsweredQuestionCount!: number;
+
   @ApiProperty()
   locked!: boolean;
 

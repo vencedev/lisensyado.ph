@@ -296,7 +296,22 @@ export default function Home() {
   const lessons = overview?.lessons ?? [];
   const completedLessons = lessons.filter((l) => l.completed).length;
   const totalLessons = lessons.length;
-  const perfectedPracticeCount = lessons.filter((l) => l.practicePerfected).length;
+  const practiceSets = lessons.filter((lesson) => lesson.practiceQuestionCount > 0);
+  const practiceAnsweredPct =
+    practiceSets.length > 0
+      ? Math.round(
+          practiceSets.reduce((sum, lesson) => {
+            const answered = Math.min(
+              lesson.practiceAnsweredQuestionCount,
+              lesson.practiceQuestionCount,
+            );
+            return (
+              sum +
+              (Math.max(0, answered) / lesson.practiceQuestionCount) * 100
+            );
+          }, 0) / practiceSets.length,
+        )
+      : null;
   const remainingMinutes = lessons
     .filter((l) => !l.completed)
     .reduce((sum, l) => sum + (l.estimatedMinutes ?? 20), 0);
@@ -384,7 +399,7 @@ export default function Home() {
                 </span>
               </span>
 
-              <h2 className="mt-3.5 mb-2.5 text-[22px] sm:text-[28px] font-extrabold tracking-tight leading-snug">
+              <h2 className="mt-3.5 mb-2.5 text-[clamp(18px,5.6vw,22px)] sm:text-[28px] font-extrabold tracking-tight leading-snug">
                 Kunti nalang{" "}
                 <span
                   className="inline-block px-3.5 pt-0.5 pb-1 mx-0.5 rounded-[14px]"
@@ -473,7 +488,7 @@ export default function Home() {
           programCode={primaryProgram.code}
           completedLessons={completedLessons}
           totalLessons={totalLessons}
-          perfectedPracticeCount={perfectedPracticeCount}
+          practiceAnsweredPct={practiceAnsweredPct}
           masteryPct={masteryPct}
           remainingMinutes={remainingMinutes}
           recentTrail={projectedTrail}

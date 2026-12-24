@@ -16,6 +16,7 @@ import {
 import type { AuthenticatedRequest } from '../auth/session.guard.js';
 import { SessionGuard } from '../auth/session.guard.js';
 import {
+  CompleteOnboardingProfileDto,
   ProfileImageUploadRequestDto,
   ProfileImageUploadUrlDto,
   SetProfileImageDto,
@@ -40,6 +41,15 @@ export class UsersController {
     @Body() dto: UpdateUserProfileDto,
   ): Promise<UserProfileDto> {
     return this.usersService.updateProfile(req.user.id, dto);
+  }
+
+  @Patch('me/onboarding-profile')
+  @ApiOkResponse({ type: UserProfileDto })
+  completeOnboardingProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CompleteOnboardingProfileDto,
+  ): Promise<UserProfileDto> {
+    return this.usersService.completeOnboardingProfile(req.user.id, dto);
   }
 
   @Post('me/avatar-upload-url')

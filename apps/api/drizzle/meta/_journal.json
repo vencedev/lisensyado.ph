@@ -330,6 +330,13 @@
       "when": 1797999060499,
       "tag": "0046_user_presence_status",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798086898086,
+      "tag": "0047_yummy_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

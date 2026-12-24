@@ -3,10 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { AwardIcon } from "pulsoicon-react";
-import { useState, type FormEvent } from "react";
-import { useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { OnboardingSelector } from "@/components/courses/OnboardingSelector";
+import { SchoolNameInput } from "@/components/auth/SchoolNameInput";
 import { api } from "@/lib/api";
 import { THEMES } from "@/lib/theme";
 
@@ -54,10 +54,23 @@ export default function OnboardingPage() {
   }, [userLoading, regsLoading, user, registrations.length, step, router]);
 
   const submitMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({
+      nickname,
+      schoolName,
+    }: {
+      nickname: string;
+      schoolName: string;
+    }) => {
       if (!selectedProgramId) {
         throw new Error("Please select a program");
       }
+      const profile = await api.PATCH("/users/me/onboarding-profile", {
+        body: { nickname, schoolName },
+      });
+      if (profile.error || !profile.data) {
+        throw new Error("Failed to save profile details");
+      }
+      queryClient.setQueryData(["auth", "me"], profile.data);
       const res = await api.POST("/programs/onboarding", {
         body: { programIds: [selectedProgramId], targetExamDate },
       });
@@ -75,10 +88,17 @@ export default function OnboardingPage() {
     },
   });
 
-  function onSubmit(e: FormEvent) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    submitMutation.mutate();
+    const formData = new FormData(e.currentTarget);
+    const nickname = String(formData.get("nickname") ?? "").trim();
+    const schoolName = String(formData.get("schoolName") ?? "").trim();
+    if (!nickname || !schoolName) {
+      setError("Enter both a nickname and school name to continue.");
+      return;
+    }
+    submitMutation.mutate({ nickname, schoolName });
   }
 
   if (userLoading || !user || user.role === "admin") {
@@ -123,7 +143,7 @@ export default function OnboardingPage() {
             </h1>
             <p className="text-xs text-ink-secondary">
               {step === "program"
-                ? "Choose your licensure program and target exam schedule."
+                ? "Add your profile details, then choose your licensure program and target exam schedule."
                 : "Your program is set. Choose what you would like to do next."}
             </p>
           </div>
@@ -140,6 +160,55 @@ export default function OnboardingPage() {
 
         {step === "program" && (
           <form onSubmit={onSubmit} className="space-y-5">
+            <div>
+              <label
+                htmlFor="onboardingNickname"
+                className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+              >
+                Nickname
+              </label>
+              <input
+                id="onboardingNickname"
+                name="nickname"
+                type="text"
+                autoComplete="nickname"
+                required
+                minLength={1}
+                maxLength={40}
+                defaultValue={user.nickname ?? ""}
+                placeholder="What should we call you?"
+                className="mt-1.5 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+              />
+              <p className="mt-1 text-xs text-ink-muted">
+                Choose the name you want shown in your profile.
+              </p>
+            </div>
+            <div>
+              <label
+                htmlFor="onboardingSchoolName"
+                className="block text-xs font-bold uppercase tracking-wide text-ink-secondary"
+              >
+                School name
+              </label>
+              <SchoolNameInput
+                id="onboardingSchoolName"
+                name="schoolName"
+                describedBy="onboardingSchoolName-hint"
+                required
+                minLength={2}
+                maxLength={200}
+                defaultValue={user.schoolName ?? ""}
+                placeholder="Start typing your college or university"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3.5 py-2.5 text-sm text-ink outline-none focus:border-accent"
+              />
+              <p
+                id="onboardingSchoolName-hint"
+                className="mt-1 text-xs text-ink-muted"
+              >
+                Suggestions appear as you type; enter your school if it isn’t
+                listed.
+              </p>
+            </div>
             <OnboardingSelector
               selectedProgramId={selectedProgramId}
               onSelectProgram={setSelectedProgramId}

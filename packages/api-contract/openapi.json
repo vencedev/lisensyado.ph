@@ -960,6 +960,42 @@
         ]
       }
     },
+    "/users/me/onboarding-profile": {
+      "patch": {
+        "operationId": "UsersController_completeOnboardingProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteOnboardingProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/users/me/avatar-upload-url": {
       "post": {
         "operationId": "UsersController_createAvatarUploadUrl",
@@ -4217,6 +4253,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "activityType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "lesson",
+                "practice",
+                "flashcards",
+                "review",
+                "other"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6468,6 +6519,14 @@
             "type": "string",
             "example": "Juan Dela Cruz"
           },
+          "nickname": {
+            "type": "string",
+            "example": "Juan"
+          },
+          "schoolName": {
+            "type": "string",
+            "example": "University of the Philippines - Diliman"
+          },
           "password": {
             "type": "string",
             "minLength": 8
@@ -6476,6 +6535,8 @@
         "required": [
           "email",
           "fullName",
+          "nickname",
+          "schoolName",
           "password"
         ]
       },
@@ -6492,6 +6553,10 @@
             "type": "string"
           },
           "nickname": {
+            "type": "string",
+            "nullable": true
+          },
+          "schoolName": {
             "type": "string",
             "nullable": true
           },
@@ -6517,6 +6582,7 @@
           "email",
           "fullName",
           "nickname",
+          "schoolName",
           "role",
           "targetExamDate",
           "avatarUrl"
@@ -7005,6 +7071,10 @@
             "type": "string",
             "nullable": true
           },
+          "schoolName": {
+            "type": "string",
+            "nullable": true
+          },
           "role": {
             "type": "string"
           },
@@ -7022,9 +7092,31 @@
           "email",
           "fullName",
           "nickname",
+          "schoolName",
           "role",
           "targetExamDate",
           "avatarUrl"
+        ]
+      },
+      "CompleteOnboardingProfileDto": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "example": "Juan",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "schoolName": {
+            "type": "string",
+            "example": "University of the Philippines - Diliman",
+            "minLength": 2,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "nickname",
+          "schoolName"
         ]
       },
       "ProfileImageUploadRequestDto": {
@@ -9761,6 +9853,11 @@
             "type": "number",
             "default": 0
           },
+          "practiceAnsweredQuestionCount": {
+            "type": "number",
+            "default": 0,
+            "description": "Questions answered in the best-scoring practice attempt."
+          },
           "locked": {
             "type": "boolean"
           },
@@ -9787,6 +9884,7 @@
           "practiceBestPercentage",
           "practicePerfected",
           "practiceQuestionCount",
+          "practiceAnsweredQuestionCount",
           "locked",
           "completed",
           "materials"

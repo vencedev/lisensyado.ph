@@ -39,6 +39,7 @@ export type AdminUserSummary = UserSummary & {
 };
 
 export type PublicUser = UserSummary & {
+  schoolName: string | null;
   avatarUrl: string | null;
 };
 
@@ -53,7 +54,10 @@ export type LeaderboardProfile = {
   avatarUrl: string | null;
 };
 
-type ProfileRow = UserSummary & { avatarObjectKey: string | null };
+type ProfileRow = UserSummary & {
+  schoolName: string | null;
+  avatarObjectKey: string | null;
+};
 
 const PROFILE_IMAGE_PREFIX = 'profile-images/';
 
@@ -129,6 +133,7 @@ export class UsersService {
         email: users.email,
         fullName: users.fullName,
         nickname: users.nickname,
+        schoolName: users.schoolName,
         role: users.role,
         targetExamDate: users.targetExamDate,
         avatarObjectKey: users.avatarObjectKey,
@@ -142,6 +147,8 @@ export class UsersService {
   async createUser(input: {
     email: string;
     fullName: string;
+    nickname?: string | null;
+    schoolName?: string | null;
     passwordHash: string | null;
     role?: 'reviewee' | 'admin';
   }): Promise<UserSummary> {
@@ -150,6 +157,8 @@ export class UsersService {
       .values({
         email: input.email.toLowerCase(),
         fullName: input.fullName,
+        nickname: input.nickname,
+        schoolName: input.schoolName,
         passwordHash: input.passwordHash,
         role: input.role ?? 'reviewee',
       })
@@ -285,6 +294,7 @@ export class UsersService {
         email: users.email,
         fullName: users.fullName,
         nickname: users.nickname,
+        schoolName: users.schoolName,
         role: users.role,
         targetExamDate: users.targetExamDate,
         avatarObjectKey: users.avatarObjectKey,
@@ -293,6 +303,36 @@ export class UsersService {
     if (examDateChanged) {
       await this.queuesService?.scheduleStudyPlanRefresh(userId);
     }
+    return this.toPublicUser(updated);
+  }
+
+  async completeOnboardingProfile(
+    userId: string,
+    input: { nickname: string; schoolName: string },
+  ): Promise<PublicUser> {
+    const nickname = input.nickname.trim();
+    const schoolName = input.schoolName.trim();
+    if (!nickname || schoolName.length < 2) {
+      throw new BadRequestException(
+        'Nickname and school name are required to complete onboarding',
+      );
+    }
+
+    const [updated] = await this.requireDb()
+      .update(users)
+      .set({ nickname, schoolName })
+      .where(eq(users.id, userId))
+      .returning({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        nickname: users.nickname,
+        schoolName: users.schoolName,
+        role: users.role,
+        targetExamDate: users.targetExamDate,
+        avatarObjectKey: users.avatarObjectKey,
+      });
+    if (!updated) throw new NotFoundException('User profile was not found');
     return this.toPublicUser(updated);
   }
 
@@ -356,6 +396,7 @@ export class UsersService {
         email: users.email,
         fullName: users.fullName,
         nickname: users.nickname,
+        schoolName: users.schoolName,
         role: users.role,
         targetExamDate: users.targetExamDate,
         avatarObjectKey: users.avatarObjectKey,
@@ -370,6 +411,7 @@ export class UsersService {
       email: row.email,
       fullName: row.fullName,
       nickname: row.nickname,
+      schoolName: row.schoolName,
       role: row.role,
       targetExamDate: row.targetExamDate,
       avatarUrl: row.avatarObjectKey

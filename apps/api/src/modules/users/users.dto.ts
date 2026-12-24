@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -32,6 +33,9 @@ export class UserProfileDto {
   @ApiProperty({ type: String, nullable: true })
   nickname!: string | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  schoolName!: string | null;
+
   @ApiProperty()
   role!: string;
 
@@ -58,6 +62,26 @@ export class UpdateUserProfileDto {
   @ApiProperty({ example: '2027-04-20', format: 'date' })
   @IsDateString()
   targetExamDate!: string;
+}
+
+export class CompleteOnboardingProfileDto {
+  @ApiProperty({ example: 'Juan', minLength: 1, maxLength: 40 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(40)
+  @Matches(/\S/)
+  nickname!: string;
+
+  @ApiProperty({
+    example: 'University of the Philippines - Diliman',
+    minLength: 2,
+    maxLength: 200,
+  })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  @Matches(/\S/)
+  schoolName!: string;
 }
 
 export class ProfileImageUploadRequestDto {

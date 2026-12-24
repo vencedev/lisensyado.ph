@@ -2,9 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEmail,
   IsIn,
-  Matches,
+  MaxLength,
   IsString,
   IsUUID,
+  Matches,
   MinLength,
 } from 'class-validator';
 
@@ -17,6 +18,20 @@ export class RegisterDto {
   @IsString()
   @MinLength(2)
   fullName!: string;
+
+  @ApiProperty({ example: 'Juan' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(40)
+  @Matches(/\S/)
+  nickname!: string;
+
+  @ApiProperty({ example: 'University of the Philippines - Diliman' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  @Matches(/\S/)
+  schoolName!: string;
 
   @ApiProperty({ minLength: 8 })
   @IsString()
@@ -104,6 +119,9 @@ export class AuthUserDto {
 
   @ApiProperty({ type: String, nullable: true })
   nickname!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  schoolName!: string | null;
 
   @ApiProperty({ enum: ['reviewee', 'admin'], example: 'reviewee' })
   role!: string;

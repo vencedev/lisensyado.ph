@@ -20,6 +20,7 @@ export const users = pgTable(
     email: text('email').notNull().unique(),
     fullName: text('full_name').notNull(),
     nickname: text('nickname'),
+    schoolName: text('school_name'),
     role: text('role').notNull().default('reviewee'),
     isActive: boolean('is_active').notNull().default(true),
     allowMultipleSessions: boolean('allow_multiple_sessions')

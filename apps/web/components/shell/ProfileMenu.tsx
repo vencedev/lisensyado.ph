@@ -38,6 +38,7 @@ export function ProfileMenu({
   onSignOut: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [hasOpenedProfileMenu, setHasOpenedProfileMenu] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const displayName = user.nickname?.trim() || user.fullName;
@@ -75,9 +76,22 @@ export function ProfileMenu({
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls="profile-menu"
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => {
+          setHasOpenedProfileMenu(true);
+          setIsOpen((open) => !open);
+        }}
         className="relative flex size-11 items-center justify-center rounded-full border-2 border-[var(--border-subtle)] bg-surface shadow-sm transition hover:scale-105 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
+        {!hasOpenedProfileMenu && (
+          <>
+            <span aria-hidden="true" className="profile-menu-wave" />
+            <span
+              aria-hidden="true"
+              className="profile-menu-wave"
+              style={{ animationDelay: "1.2s" }}
+            />
+          </>
+        )}
         <ProfileAvatar name={displayName} imageUrl={user.avatarUrl} />
         <PresenceBadge
           status={presenceStatus}

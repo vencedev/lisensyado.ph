@@ -102,6 +102,8 @@ export class AuthService {
     const created = await this.usersService.createUser({
       email: dto.email,
       fullName: dto.fullName,
+      nickname: dto.nickname.trim(),
+      schoolName: dto.schoolName.trim(),
       passwordHash: hashPassword(dto.password),
     });
     const user = await this.usersService.getProfileById(created.id);

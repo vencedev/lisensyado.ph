@@ -22,21 +22,25 @@ test.describe("Lisensyado E2E journeys", () => {
   }) => {
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
+      let data: unknown = [];
+      if (pathname === "/programs") {
+        data = [
+          {
+            id: "program-1",
+            code: "CE",
+            name: "Civil Engineering",
+            subjects: [],
+          },
+        ];
+      } else if (pathname === "/auth/me") {
+        data = null;
+      } else if (pathname === "/auth/portal-access") {
+        data = { capabilities: [], staffRoles: [] };
+      }
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(
-          pathname === "/programs"
-            ? [
-                {
-                  id: "program-1",
-                  code: "CE",
-                  name: "Civil Engineering",
-                  subjects: [],
-                },
-              ]
-            : [],
-        ),
+        body: JSON.stringify(data),
       });
     });
 
@@ -46,6 +50,34 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("heading", { name: "Create your account" }),
     ).toBeVisible();
     await expect(page.getByLabel("Full name")).toBeVisible();
+    await expect(page.getByLabel("Nickname", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("School name", { exact: true })).toBeVisible();
+    await expect(
+      page.getByLabel("Nickname", { exact: true }),
+    ).toHaveAttribute("required", "");
+    await expect(
+      page.getByLabel("School name", { exact: true }),
+    ).toHaveAttribute("required", "");
+    const schoolInput = page.getByLabel("School name", { exact: true });
+    await schoolInput.fill("University of the Philippines-Los Baños");
+    const suggestion = page.getByRole("option", {
+      name: "University of the Philippines-Los Baños",
+    });
+    await expect(suggestion).toBeVisible();
+    const inputBounds = await schoolInput.boundingBox();
+    const suggestionBounds = await suggestion.boundingBox();
+    if (!inputBounds || !suggestionBounds) {
+      throw new Error("School input or suggestion is not visible");
+    }
+    expect(suggestionBounds.y).toBeGreaterThan(
+      inputBounds.y + inputBounds.height,
+    );
+    await schoolInput.press("ArrowDown");
+    await expect(suggestion).toHaveAttribute("aria-selected", "true");
+    await schoolInput.press("Enter");
+    await expect(schoolInput).toHaveValue(
+      "University of the Philippines-Los Baños",
+    );
     await expect(page.getByText("Waiting for approval...")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Create account" }),
@@ -2989,6 +3021,9 @@ test.describe("Lisensyado E2E journeys", () => {
       "background-color",
       "rgb(29, 45, 35)",
     );
+    await expect(
+      page.getByRole("button", { name: /02 · Solve/ }),
+    ).toHaveCSS("background-color", "rgb(40, 62, 48)");
 
     await page.goto("/instructor");
     await expect(page).toHaveURL(/\/admin\/content$/);
@@ -3147,6 +3182,10 @@ test.describe("Lisensyado E2E journeys", () => {
     await page.goto("/register");
     await programsLoaded;
     await page.getByLabel("Full name").fill("E2E Reviewee");
+    await page.getByLabel("Nickname", { exact: true }).fill("E2E");
+    await page
+      .getByLabel("School name", { exact: true })
+      .fill("University of the Philippines - Diliman");
     await page.getByText("Select Program", { exact: true }).click();
     await page
       .getByRole("checkbox", { name: /CE — Civil Engineering/i })
@@ -4118,6 +4157,7 @@ test.describe("Lisensyado E2E journeys", () => {
       dialog.getByRole("link", { name: /Continue to materials/i }),
     ).toHaveAttribute("href", "/modules");
 
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/practice");
     await expect(
       page.getByRole("navigation", { name: "Practice topic breadcrumb" }),
@@ -4148,6 +4188,11 @@ test.describe("Lisensyado E2E journeys", () => {
       }),
     ).toBeVisible();
 
+    await page.locator("main").evaluate((main) => {
+      main.style.minHeight = "1800px";
+    });
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await page
       .getByRole("button", { name: /Generate Random Practice/i })
       .click();
@@ -4155,6 +4200,14 @@ test.describe("Lisensyado E2E journeys", () => {
       name: "Choose practice mode",
     });
     await expect(modeDialog).toBeVisible();
+    const dialogBox = await modeDialog.boundingBox();
+    const viewport = page.viewportSize();
+    if (!dialogBox || !viewport) {
+      throw new Error("Expected the practice dialog and viewport to be measurable.");
+    }
+    expect(
+      Math.abs(dialogBox.y + dialogBox.height / 2 - viewport.height / 2),
+    ).toBeLessThan(24);
     await modeDialog
       .getByRole("radio", { name: /Timed practice \(Board Exam mode\)/i })
       .check();

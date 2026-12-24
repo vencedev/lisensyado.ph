@@ -789,7 +789,7 @@ function WorkspaceShellInner({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="relative ml-auto flex items-center gap-2.5 sm:gap-3">
               <div
                 className="hidden lg:flex flex-col items-end px-3.5 py-1 rounded-2xl text-[11px]"
                 style={{
