@@ -23,8 +23,6 @@ import {
 } from "@/lib/root-projection";
 import { THEMES } from "@/lib/theme";
 
-const DEFAULT_EXAM_DATE = "2027-04-20";
-
 export default function Home() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -87,9 +85,10 @@ export default function Home() {
     },
   });
 
-  const examDate = user?.targetExamDate ?? DEFAULT_EXAM_DATE;
+  const examDate = user?.targetExamDate ?? null;
 
   useEffect(() => {
+    if (!examDate) return;
     const tick = () => {
       const target = new Date(`${examDate}T08:00:00`).getTime();
       const diff = Math.max(0, target - Date.now());
@@ -312,9 +311,6 @@ export default function Home() {
           }, 0) / practiceSets.length,
         )
       : null;
-  const remainingMinutes = lessons
-    .filter((l) => !l.completed)
-    .reduce((sum, l) => sum + (l.estimatedMinutes ?? 20), 0);
 
   const lessonMastery = (l: (typeof lessons)[number]) =>
     Math.round(((l.completed ? 100 : 0) + (l.practiceBestPercentage ?? 0)) / 2);
@@ -437,36 +433,44 @@ export default function Home() {
                   <div className="text-xs font-bold uppercase tracking-wider opacity-60">
                     PRC Board Exam Schedule
                   </div>
-                  <div className="text-sm font-bold mt-0.5">{examDate}</div>
+                  <div className="text-sm font-bold mt-0.5">
+                    {examDate ?? "Not set"}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 sm:gap-3">
-                <CalendarLeaf
-                  unit="days"
-                  label="Days"
-                  value={countdown.days}
-                  theme={theme}
-                />
-                <CalendarLeaf
-                  unit="hours"
-                  label="Hours"
-                  value={countdown.hours}
-                  theme={theme}
-                />
-                <CalendarLeaf
-                  unit="minutes"
-                  label="Min"
-                  value={countdown.minutes}
-                  theme={theme}
-                />
-                <CalendarLeaf
-                  unit="seconds"
-                  label="Sec"
-                  value={countdown.seconds}
-                  theme={theme}
-                />
-              </div>
+              {examDate ? (
+                <div className="grid grid-cols-4 gap-2 sm:gap-3">
+                  <CalendarLeaf
+                    unit="days"
+                    label="Days"
+                    value={countdown.days}
+                    theme={theme}
+                  />
+                  <CalendarLeaf
+                    unit="hours"
+                    label="Hours"
+                    value={countdown.hours}
+                    theme={theme}
+                  />
+                  <CalendarLeaf
+                    unit="minutes"
+                    label="Min"
+                    value={countdown.minutes}
+                    theme={theme}
+                  />
+                  <CalendarLeaf
+                    unit="seconds"
+                    label="Sec"
+                    value={countdown.seconds}
+                    theme={theme}
+                  />
+                </div>
+              ) : (
+                <p className="text-sm text-ink-secondary">
+                  No target exam date set.
+                </p>
+              )}
             </div>
           </div>
 
@@ -490,7 +494,6 @@ export default function Home() {
           totalLessons={totalLessons}
           practiceAnsweredPct={practiceAnsweredPct}
           masteryPct={masteryPct}
-          remainingMinutes={remainingMinutes}
           recentTrail={projectedTrail}
           subjectStats={subjectStats}
           practiceCount={overview?.practiceQuestions.length ?? 0}

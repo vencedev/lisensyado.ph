@@ -7,45 +7,56 @@ import { api } from "@/lib/api";
 export function usePrimaryProgram() {
   const previewProgramId = usePreviewProgramId();
 
-  const { data: user, isLoading: userLoading } = useQuery({
+  const userQuery = useQuery({
     queryKey: ["auth", "me"],
     queryFn: async () => {
       const res = await api.GET("/auth/me");
-      if (res.error) return null;
+      if (res.error) {
+        if (res.response.status === 401) return null;
+        throw new Error("Unable to load your account.");
+      }
       return res.data ?? null;
     },
   });
+  const user = userQuery.data;
 
-  const { data: portalAccess } = useQuery({
+  const portalAccessQuery = useQuery({
     queryKey: ["auth", "portal-access"],
     enabled: Boolean(user),
     queryFn: async () => {
       const res = await api.GET("/auth/portal-access");
-      if (res.error) return null;
+      if (res.error) throw new Error("Unable to load your role assignments.");
       return res.data ?? null;
     },
   });
+  const portalAccess = portalAccessQuery.data;
 
   const isStaffOrAdmin =
     user?.role === "admin" || (portalAccess?.staffRoles.length ?? 0) > 0;
 
-  const { data: registrations = [], isLoading: regsLoading } = useQuery({
+  const registrationsQuery = useQuery({
     queryKey: ["programs", "registrations"],
     enabled: Boolean(user),
     queryFn: async () => {
       const res = await api.GET("/programs/registrations");
+      if (res.error) {
+        throw new Error("Unable to load your program registrations.");
+      }
       return res.data ?? [];
     },
   });
+  const registrations = registrationsQuery.data ?? [];
 
-  const { data: allPrograms = [], isLoading: programsLoading } = useQuery({
+  const programsQuery = useQuery({
     queryKey: ["programs", "catalog"],
     enabled: Boolean(user && isStaffOrAdmin && registrations.length === 0),
     queryFn: async () => {
       const res = await api.GET("/programs");
+      if (res.error) throw new Error("Unable to load available programs.");
       return res.data ?? [];
     },
   });
+  const allPrograms = programsQuery.data ?? [];
 
   const registeredProgram = registrations[0] ?? null;
   const activePrograms = allPrograms;
@@ -95,10 +106,16 @@ export function usePrimaryProgram() {
     availablePrograms: activePrograms,
     isPreviewMode: Boolean(isStaffOrAdmin && !registeredProgram),
     isLoading:
-      userLoading ||
-      regsLoading ||
-      (isStaffOrAdmin && registrations.length === 0 && programsLoading) ||
+      userQuery.isLoading ||
+      portalAccessQuery.isLoading ||
+      registrationsQuery.isLoading ||
+      (isStaffOrAdmin && registrations.length === 0 && programsQuery.isLoading) ||
       overviewQuery.isLoading,
+    isProgramError:
+      userQuery.isError ||
+      portalAccessQuery.isError ||
+      registrationsQuery.isError ||
+      programsQuery.isError,
     isError: overviewQuery.isError,
     overview: overviewQuery.data ?? null,
   };

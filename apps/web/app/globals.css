@@ -91,6 +91,86 @@ body {
   font-family: var(--font-sans);
 }
 
+.lisensyado-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 119;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--accent);
+}
+
+.lisensyado-loading--overlay {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg-canvas) 88%, transparent);
+  backdrop-filter: blur(3px);
+  animation: lisensyado-loading-enter 160ms ease-out both;
+}
+
+.lisensyado-loading__signature {
+  width: min(78vw, 22rem);
+  overflow: visible;
+}
+
+.lisensyado-loading__word,
+.lisensyado-loading__underline {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1800;
+  stroke-dashoffset: 1800;
+  animation: lisensyado-signature-write 1.05s ease-in-out infinite;
+}
+
+.lisensyado-loading__word {
+  font-family: var(--font-jakarta), cursive;
+  font-size: 58px;
+  font-style: italic;
+  font-weight: 700;
+  stroke-width: 1.8;
+}
+
+.lisensyado-loading__underline {
+  stroke-dasharray: 360;
+  stroke-dashoffset: 360;
+  stroke-width: 2.2;
+  animation-delay: 180ms;
+}
+
+@keyframes lisensyado-signature-write {
+  0%,
+  8% {
+    opacity: 0;
+    stroke-dashoffset: 1800;
+  }
+  18% {
+    opacity: 1;
+  }
+  60%,
+  84% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1800;
+  }
+}
+
+@keyframes lisensyado-loading-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 html {
   color-scheme: light;
 }
@@ -221,8 +301,18 @@ html.dark {
   .animate-break-breathe,
   .animate-break-ring,
   .animate-break-steam,
-  .profile-menu-wave {
+  .profile-menu-wave,
+  .lisensyado-loading__word,
+  .lisensyado-loading__underline,
+  .lisensyado-loading--overlay {
     animation: none;
+  }
+
+  .lisensyado-loading__word,
+  .lisensyado-loading__underline {
+    fill: currentColor;
+    opacity: 1;
+    stroke-dashoffset: 0;
   }
 
   .profile-menu-wave {

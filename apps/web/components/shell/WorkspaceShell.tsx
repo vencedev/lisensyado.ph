@@ -74,8 +74,8 @@ function WorkspaceShellInner({
   );
   const [clock, setClock] = useState({ time: "--:--:--", date: "" });
   const [greeting, setGreeting] = useState({
-    prefix: "Welcome back,",
-    suffix: "Reviewee !",
+    prefix: "Welcome",
+    suffix: "",
   });
 
   const railRef = useRef<HTMLElement>(null);
@@ -83,18 +83,22 @@ function WorkspaceShellInner({
   const chevronRef = useRef<SVGSVGElement>(null);
   const greetingRef = useRef<HTMLDivElement>(null);
   const greetIdxRef = useRef(0);
-  const userNameRef = useRef("Reviewee");
+  const userNameRef = useRef("");
 
   const theme = THEMES[isDark ? "dark" : "light"];
 
-  const { data: user } = useQuery({
+  const userQuery = useQuery({
     queryKey: ["auth", "me"],
     queryFn: async () => {
       const res = await api.GET("/auth/me");
-      if (res.error) return null;
+      if (res.error) {
+        if (res.response.status === 401) return null;
+        throw new Error("Unable to load your account.");
+      }
       return res.data ?? null;
     },
   });
+  const user = userQuery.data;
 
   const { data: portalAccess } = useQuery({
     queryKey: ["auth", "portal-access"],
@@ -248,13 +252,16 @@ function WorkspaceShellInner({
   }, []);
 
   useEffect(() => {
-    const cleanName =
-      user?.nickname?.trim() || user?.fullName?.trim() || "Reviewee";
+    if (user === undefined) return;
+    const cleanName = user?.nickname?.trim() || user?.fullName?.trim() || "";
     userNameRef.current = cleanName;
     queueMicrotask(() =>
-      setGreeting({ prefix: getTimeGreeting(), suffix: `${cleanName} !` }),
+      setGreeting({
+        prefix: cleanName ? getTimeGreeting() : "Welcome",
+        suffix: cleanName ? `${cleanName} !` : "",
+      }),
     );
-  }, [user?.fullName, user?.nickname]);
+  }, [user]);
 
   useEffect(() => {
     const updateClock = () => {
@@ -280,6 +287,7 @@ function WorkspaceShellInner({
 
   const cycleGreeting = useCallback(() => {
     const name = userNameRef.current;
+    if (!name) return;
     const phrases = [
       { prefix: getTimeGreeting(), suffix: `${name} !` },
       { prefix: "Ready to review,", suffix: `${name}?` },
@@ -778,8 +786,18 @@ function WorkspaceShellInner({
           >
             <div className="min-w-0">
               <div ref={greetingRef} className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
-                {greeting.prefix}{" "}
-                <span style={{ color: theme.accentSoft }}>{greeting.suffix}</span>
+                {userQuery.isError ? (
+                  <span role="alert">Unable to load your profile.</span>
+                ) : (
+                  <>
+                    {greeting.prefix}{" "}
+                    {greeting.suffix && (
+                      <span style={{ color: theme.accentSoft }}>
+                        {greeting.suffix}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
               <div className="text-[11px] font-semibold" style={{ color: theme.textMuted }}>
                 <MathText text={title} />

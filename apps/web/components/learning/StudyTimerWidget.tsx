@@ -375,7 +375,8 @@ export function StudyTimerWidget({
       {!compact && (
         <p className="mt-3 text-[11px] text-[#5E7463] dark:text-[#9BB59E]">
           Review time is calculated server-side from periodic heartbeats while active.
-          Pomodoro breaks pause it; inactive sessions may expire.
+          Pomodoro breaks save the current session; Pause stops tracking temporarily.
+          Inactive sessions may expire.
           Formal exam timers are tracked separately.
         </p>
       )}

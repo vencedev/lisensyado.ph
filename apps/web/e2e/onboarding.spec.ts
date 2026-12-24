@@ -1,5 +1,31 @@
 import { expect, test } from "@playwright/test";
 
+test("registration starts without a preselected exam date", async ({ page }) => {
+  await page.route("http://localhost:4000/**", async (route) => {
+    const data =
+      new URL(route.request().url()).pathname === "/programs"
+        ? [
+            {
+              id: "program-1",
+              code: "CE",
+              name: "Civil Engineering",
+              subjects: [],
+            },
+          ]
+        : [];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(data),
+    });
+  });
+
+  await page.goto("/register");
+  const targetExamDate = page.getByLabel("Target Exam Schedule");
+  await expect(targetExamDate).toHaveValue("");
+  await expect(targetExamDate).toHaveAttribute("required", "");
+});
+
 test("onboarding explains planner defaults and lets the user skip", async ({
   page,
 }) => {
@@ -7,6 +33,7 @@ test("onboarding explains planner defaults and lets the user skip", async ({
   let plannerSetupRequests = 0;
   let nickname: string | null = null;
   let schoolName: string | null = null;
+  let submittedExamDate: string | undefined;
 
   await page.route("http://localhost:4000/**", async (route) => {
     const { pathname } = new URL(route.request().url());
@@ -20,7 +47,7 @@ test("onboarding explains planner defaults and lets the user skip", async ({
         nickname,
         schoolName,
         role: "reviewee",
-        targetExamDate: onboardingSaved ? "2027-04-20" : null,
+        targetExamDate: onboardingSaved ? (submittedExamDate ?? null) : null,
         avatarUrl: null,
       };
     } else if (pathname === "/auth/portal-access") {
@@ -44,6 +71,9 @@ test("onboarding explains planner defaults and lets the user skip", async ({
         },
       ];
     } else if (pathname === "/programs/onboarding") {
+      submittedExamDate = JSON.parse(
+        route.request().postData() ?? "{}",
+      ).targetExamDate;
       onboardingSaved = true;
     } else if (pathname === "/users/me/onboarding-profile") {
       const body = route.request().postDataJSON();
@@ -78,6 +108,8 @@ test("onboarding explains planner defaults and lets the user skip", async ({
   await expect(
     page.getByLabel("School name", { exact: true }),
   ).toHaveAttribute("required", "");
+  const targetExamDate = page.getByLabel("Target Exam Schedule");
+  await expect(targetExamDate).toHaveValue("");
   await page.getByLabel("Nickname", { exact: true }).fill("Onboarding Test");
   const schoolInput = page.getByLabel("School name", { exact: true });
   await schoolInput.fill("University of the Philippines-Los Baños");
@@ -90,15 +122,22 @@ test("onboarding explains planner defaults and lets the user skip", async ({
   await page
     .getByRole("radio", { name: /CE — Civil Engineering/ })
     .click();
+  await targetExamDate.fill("2028-05-01");
   const profileSaved = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/users/me/onboarding-profile" &&
       response.request().method() === "PATCH",
   );
+  const programSaved = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/programs/onboarding" &&
+      response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Continue" }).click();
-  await profileSaved;
+  await Promise.all([profileSaved, programSaved]);
   expect(nickname).toBe("Onboarding Test");
   expect(schoolName).toBe("University of the Philippines-Los Baños");
+  expect(submittedExamDate).toBe("2028-05-01");
 
   await expect(
     page.getByRole("heading", { name: "Your Study Planner" }),

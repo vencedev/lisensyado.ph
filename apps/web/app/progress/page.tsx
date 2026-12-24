@@ -42,7 +42,12 @@ function getRecommendationAction(type: RecommendationType) {
 }
 
 export default function ProgressPage() {
-  const { primaryProgram, isLoading: loadingProgram } = usePrimaryProgram();
+  const {
+    user,
+    primaryProgram,
+    isLoading: loadingProgram,
+    isProgramError,
+  } = usePrimaryProgram();
   const programId = primaryProgram?.programId;
 
   const progressQuery = useQuery({
@@ -168,7 +173,7 @@ export default function ProgressPage() {
             aria-label="Loading progress"
             className="h-56 animate-pulse rounded-[28px] bg-[#E8FFD7]/60 dark:bg-[#19281D]"
           />
-        ) : progressQuery.isError ? (
+        ) : isProgramError || progressQuery.isError ? (
           <div
             role="alert"
             className="rounded-3xl border border-red-200 bg-white p-6 text-sm text-red-700 dark:border-red-900 dark:bg-[#142017] dark:text-red-300"
@@ -176,15 +181,32 @@ export default function ProgressPage() {
             <p className="font-bold">We couldn’t load your progress.</p>
             <button
               type="button"
-              onClick={() => void progressQuery.refetch()}
+              onClick={() => window.location.reload()}
               className="mt-3 rounded-xl border border-current px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              Try again
+              Reload page
             </button>
           </div>
-        ) : !progress ? (
+        ) : !user || !primaryProgram ? (
           <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 text-sm text-ink-secondary">
-            Complete onboarding to start tracking your learning progress.
+            <p>
+              {user
+                ? "Complete onboarding to start tracking your learning progress."
+                : "Sign in to view your learning progress."}
+            </p>
+            <Link
+              href={user ? "/onboarding" : "/login"}
+              className="mt-3 inline-block font-bold text-accent underline underline-offset-2"
+            >
+              {user ? "Complete onboarding" : "Sign in"}
+            </Link>
+          </div>
+        ) : !progress ? (
+          <div
+            role="alert"
+            className="rounded-3xl border border-red-200 bg-white p-6 text-sm text-red-700 dark:border-red-900 dark:bg-[#142017] dark:text-red-300"
+          >
+            Progress data is unavailable. Reload the page to try again.
           </div>
         ) : (
           <>
@@ -204,7 +226,13 @@ export default function ProgressPage() {
               </div>
             )}
 
-            <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+            <section
+              className={
+                recommendation && recommendationAction
+                  ? "grid gap-4 xl:grid-cols-[1.2fr_0.8fr]"
+                  : "grid gap-4"
+              }
+            >
               <article className="overflow-hidden rounded-[28px] bg-[#1B2E20] p-6 text-[#E8FFD7] shadow-sm sm:p-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#B8D7B5]">
@@ -236,39 +264,28 @@ export default function ProgressPage() {
                 </p>
               </article>
 
-              <article className="flex flex-col justify-between rounded-[28px] border border-[var(--border-subtle)] bg-surface p-6 shadow-sm sm:p-7">
-                <div>
-                  <h2 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-ink-muted">
-                    Your next best step
-                  </h2>
-                  {recommendation ? (
-                    <>
-                      <h3 className="mt-4 text-xl font-extrabold leading-snug text-ink">
-                        <MathText text={recommendation.title} />
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-                        <MathText text={recommendation.description} />
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <h3 className="mt-4 text-xl font-extrabold leading-snug text-ink">
-                        Make your next study session count
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-                        Your activity and results will help shape a useful next step.
-                      </p>
-                    </>
-                  )}
-                </div>
-                <Link
-                  href={recommendationAction?.href ?? "/planner"}
-                  className="mt-6 inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-[#0D1410]"
-                >
-                  {recommendationAction?.label ?? "Open your Study Planner"}
-                  <span aria-hidden="true">→</span>
-                </Link>
-              </article>
+              {recommendation && recommendationAction && (
+                <article className="flex flex-col justify-between rounded-[28px] border border-[var(--border-subtle)] bg-surface p-6 shadow-sm sm:p-7">
+                  <div>
+                    <h2 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-ink-muted">
+                      Your next best step
+                    </h2>
+                    <h3 className="mt-4 text-xl font-extrabold leading-snug text-ink">
+                      <MathText text={recommendation.title} />
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
+                      <MathText text={recommendation.description} />
+                    </p>
+                  </div>
+                  <Link
+                    href={recommendationAction.href}
+                    className="mt-6 inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-[#0D1410]"
+                  >
+                    {recommendationAction.label}
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </article>
+              )}
             </section>
 
             <section
@@ -477,7 +494,7 @@ export default function ProgressPage() {
                     </h2>
                     <p className="mt-1 text-sm text-ink-secondary">
                       {pomodoroSelected
-                        ? "Automatically synced with your Pomodoro timer (starts on Focus, pauses on Break or Pause)."
+                        ? "Automatically synced with your Pomodoro timer (starts on Focus, saves at Break, pauses on Pause)."
                         : "Manual mode: start, pause, or save your review timer below."}
                     </p>
                   </div>
@@ -493,7 +510,7 @@ export default function ProgressPage() {
                     className="mt-3 text-xs text-amber-800 dark:text-amber-200"
                   >
                     Study technique couldn’t be checked. If you use Pomodoro,
-                    start this review timer once; its breaks pause tracked time.
+                    start this review timer once; its breaks save tracked time.
                     <button
                       type="button"
                       onClick={() => void plannerQuery.refetch()}

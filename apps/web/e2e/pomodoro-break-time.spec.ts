@@ -56,6 +56,7 @@ async function setupPomodoroBreak(
   let resumeRequests = 0;
   let startRequests = 0;
   let stopRequests = 0;
+  let stoppedActiveSeconds: number | null = null;
   let startResponseFinished = false;
   let stopResponseFinished = false;
   let releaseStartResponse: () => void = () => {};
@@ -178,6 +179,7 @@ async function setupPomodoroBreak(
           Math.floor((stoppedAt.getTime() - Date.parse(session.lastHeartbeatAt)) / 1000),
         serverTime: stoppedAt.toISOString(),
       };
+      stoppedActiveSeconds = stoppedSession.activeSeconds;
       data = stoppedSession;
       if (stopResponseDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, stopResponseDelayMs));
@@ -261,23 +263,32 @@ async function setupPomodoroBreak(
     getResumeRequests: () => resumeRequests,
     getStartRequests: () => startRequests,
     getStopRequests: () => stopRequests,
+    getStoppedActiveSeconds: () => stoppedActiveSeconds,
     isStartResponseFinished: () => startResponseFinished,
     isStopResponseFinished: () => stopResponseFinished,
     releaseStartResponse: () => releaseStartResponse(),
   };
 }
 
-test("Pomodoro breaks pause active study time and resume it when focus returns", async ({
+test("Pomodoro breaks save review time and start a new session when focus returns", async ({
   page,
 }) => {
-  const requests = await setupPomodoroBreak(page, "active");
-  await page.goto("/planner");
+  const requests = await setupPomodoroBreak(page, "active", 0, 2000);
+  await page.goto("/progress");
 
   const breakDialog = page.getByRole("dialog", {
     name: "Short break — Take a break",
   });
   await expect(breakDialog).toBeVisible();
-  await expect.poll(requests.getPauseRequests).toBe(1);
+  await expect.poll(requests.getStopRequests).toBe(1);
+  expect(requests.getPauseRequests()).toBe(0);
+  await expect.poll(requests.getStoppedActiveSeconds).toBeGreaterThanOrEqual(120);
+  const timer = page.locator('p[aria-live="polite"]').first();
+  const timeAtBreak = await timer.textContent();
+  await page.waitForTimeout(1200);
+  expect(await timer.textContent()).toBe(timeAtBreak);
+  await expect.poll(requests.isStopResponseFinished).toBe(true);
+
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -285,7 +296,7 @@ test("Pomodoro breaks pause active study time and resume it when focus returns",
         return stored ? JSON.parse(stored).autoPausedStudySessionId : null;
       }),
     )
-    .toBe("22222222-2222-4222-8222-222222222222");
+    .toBeNull();
 
   await page.reload();
   await expect(breakDialog).toBeVisible();
@@ -296,11 +307,12 @@ test("Pomodoro breaks pause active study time and resume it when focus returns",
         return stored ? JSON.parse(stored).autoPausedStudySessionId : null;
       }),
     )
-    .toBe("22222222-2222-4222-8222-222222222222");
+    .toBeNull();
   await breakDialog
     .getByRole("button", { name: "Skip break" })
     .dispatchEvent("click");
-  await expect.poll(requests.getResumeRequests).toBe(1);
+  await expect.poll(requests.getStartRequests).toBe(1);
+  expect(requests.getResumeRequests()).toBe(0);
 });
 
 test("Pomodoro focus automatically starts review time without an active session", async ({

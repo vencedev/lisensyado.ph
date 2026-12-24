@@ -3,6 +3,7 @@
 import gsap from "gsap";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LisensyadoLoading } from "./LisensyadoLoading";
 
 /**
  * Sleek top progress bar that starts immediately on internal link clicks
@@ -16,6 +17,7 @@ export function RouteTransitionBar() {
   const [progress, setProgress] = useState(0);
   const [visible, setVisible] = useState(false);
   const prevRouteRef = useRef(routeKey);
+  const transitionStartedAtRef = useRef(0);
   const trickleTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
 
@@ -37,6 +39,7 @@ export function RouteTransitionBar() {
 
     const startBar = () => {
       clearTimers();
+      transitionStartedAtRef.current = Date.now();
       setVisible(true);
       setProgress(24);
       trickleTimerRef.current = window.setInterval(() => {
@@ -89,13 +92,21 @@ export function RouteTransitionBar() {
     }
 
     clearTimers();
+    if (transitionStartedAtRef.current === 0) {
+      transitionStartedAtRef.current = Date.now();
+    }
+    const remainingVisibleTime = Math.max(
+      0,
+      620 - (Date.now() - transitionStartedAtRef.current),
+    );
     const finishId = window.setTimeout(() => {
       setVisible(true);
       setProgress(100);
       hideTimerRef.current = window.setTimeout(() => {
         setVisible(false);
         setProgress(0);
-      }, 260);
+        transitionStartedAtRef.current = 0;
+      }, Math.max(260, remainingVisibleTime));
     }, 0);
 
     return () => {
@@ -108,21 +119,24 @@ export function RouteTransitionBar() {
   }
 
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[120] h-[3px] overflow-hidden"
-    >
+    <>
+      <LisensyadoLoading overlay />
       <div
-        className="h-full rounded-r-full transition-[width,opacity] duration-200 ease-out"
-        style={{
-          width: `${progress}%`,
-          opacity: visible ? 1 : 0,
-          background:
-            "linear-gradient(90deg, #3E5F44 0%, #5E936C 55%, #93DA97 100%)",
-          boxShadow: "0 0 12px rgba(94, 147, 108, 0.75)",
-        }}
-      />
-    </div>
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[120] h-[3px] overflow-hidden"
+      >
+        <div
+          className="h-full rounded-r-full transition-[width,opacity] duration-200 ease-out"
+          style={{
+            width: `${progress}%`,
+            opacity: visible ? 1 : 0,
+            background:
+              "linear-gradient(90deg, #3E5F44 0%, #5E936C 55%, #93DA97 100%)",
+            boxShadow: "0 0 12px rgba(94, 147, 108, 0.75)",
+          }}
+        />
+      </div>
+    </>
   );
 }
 

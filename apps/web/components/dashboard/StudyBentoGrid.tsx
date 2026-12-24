@@ -62,7 +62,6 @@ export function StudyBentoGrid({
   totalLessons: number;
   practiceAnsweredPct?: number | null;
   masteryPct?: number;
-  remainingMinutes?: number;
   recentTrail?: Array<{
     id: string;
     lessonId: string | null;

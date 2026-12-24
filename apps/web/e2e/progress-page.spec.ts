@@ -1,6 +1,184 @@
 import { expect, test } from "@playwright/test";
 import type { components } from "../lib/api.types";
 
+test("does not show the role placeholder while the account is loading", async ({
+  page,
+}) => {
+  let releaseAuthResponse: () => void = () => {};
+  const authResponseGate = new Promise<void>((resolve) => {
+    releaseAuthResponse = resolve;
+  });
+  await page.route("http://localhost:4000/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const body =
+      pathname === "/auth/me"
+        ? {
+            id: "greeting-user",
+            email: "greeting@example.test",
+            fullName: "Greeting User",
+            nickname: "Ganda01",
+            role: "reviewee",
+            targetExamDate: null,
+            avatarUrl: null,
+          }
+        : pathname === "/auth/portal-access"
+          ? { capabilities: [], staffRoles: [] }
+          : [];
+    if (pathname === "/auth/me") await authResponseGate;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+
+  await page.goto("/progress");
+  await expect(page.getByText("Reviewee !", { exact: true })).toHaveCount(0);
+  releaseAuthResponse();
+  await expect(page.getByText("Ganda01 !", { exact: true })).toBeVisible();
+});
+
+test("shows onboarding action when no Program is registered", async ({
+  page,
+}) => {
+  await page.route("http://localhost:4000/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const body =
+      pathname === "/auth/me"
+        ? {
+            id: "reviewee-no-program",
+            email: "reviewee@example.test",
+            fullName: "Reviewee",
+            nickname: "Reviewee",
+            role: "reviewee",
+            targetExamDate: null,
+            avatarUrl: null,
+          }
+        : pathname === "/auth/portal-access"
+          ? { capabilities: [], staffRoles: [] }
+          : [];
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+
+  await page.goto("/progress");
+  await expect(
+    page.getByText("Complete onboarding to start tracking your learning progress."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Complete onboarding" }),
+  ).toHaveAttribute("href", "/onboarding");
+});
+
+test("does not mistake account API failure for missing onboarding", async ({
+  page,
+}) => {
+  await page.route("http://localhost:4000/**", async (route) => {
+    if (new URL(route.request().url()).pathname === "/auth/me") {
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    });
+  });
+
+  await page.goto("/progress");
+  const progressError = page
+    .locator('div[role="alert"]')
+    .filter({ hasText: "We couldn’t load your progress." });
+  await expect(progressError).toBeVisible();
+  await expect(page.getByText("Unable to load your profile.")).toBeVisible();
+  await expect(
+    page.getByText("Complete onboarding to start tracking your learning progress."),
+  ).toHaveCount(0);
+});
+
+test("does not show a canned next-step card without an active recommendation", async ({
+  page,
+}) => {
+  await page.route("http://localhost:4000/**", async (route) => {
+    const { pathname } = new URL(route.request().url());
+    let body: unknown = [];
+    if (pathname === "/auth/me") {
+      body = {
+        id: "reviewee-no-recommendation",
+        email: "reviewee@example.test",
+        fullName: "Reviewee",
+        nickname: "Reviewee",
+        role: "reviewee",
+        targetExamDate: null,
+        avatarUrl: null,
+      };
+    } else if (pathname === "/auth/portal-access") {
+      body = { capabilities: [], staffRoles: [] };
+    } else if (pathname === "/programs/registrations") {
+      body = [{ programId: "program-1", code: "CE", name: "Civil Engineering" }];
+    } else if (pathname === "/learning/programs/program-1/overview") {
+      body = { topics: [], lessons: [], practiceQuestions: [], flashcards: [] };
+    } else if (pathname === "/progress/programs/program-1") {
+      body = {
+        programId: "program-1",
+        programCode: "CE",
+        programName: "Civil Engineering",
+        streakCount: 0,
+        checkedInToday: false,
+        lessonsCompleted: 0,
+        lessonsTotal: 0,
+        flashcardsReviewed: 0,
+        flashcardsTotal: 0,
+        examsCompleted: 0,
+        averageExamPct: null,
+        overallReadinessPct: 0,
+        subjects: [],
+        recentExams: [],
+      };
+    } else if (pathname === "/progress/analytics/overview") {
+      body = {
+        programId: "program-1",
+        programCode: "CE",
+        programName: "Civil Engineering",
+        readiness: {
+          readinessScore: null,
+          confidenceLevel: "low",
+          confidenceExplanation: "Not enough evidence yet.",
+          disclaimer: "Learning indicator, not a prediction.",
+          engagement: { activeMinutes7d: 0 },
+          coverage: { lessonsCompleted: 0, lessonsTotal: 0 },
+          mastery: { practiceAveragePct: null, practiceAttemptsCount: 0 },
+        },
+        subjects: [],
+        recommendations: [],
+      };
+    } else if (pathname === "/progress/analytics/trends") {
+      body = [];
+    } else if (pathname === "/planner/programs/program-1") {
+      body = { setupCompleted: false, studyTechnique: "normal" };
+    } else if (pathname === "/learning/time-sessions/summary") {
+      body = { byDay: [] };
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+
+  await page.goto("/progress");
+  await expect(
+    page.getByText("Make your next study session count"),
+  ).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your next best step" })).toHaveCount(
+    0,
+  );
+});
+
 test("progress page highlights recommendations and Topic progress", async ({
   page,
 }) => {
@@ -167,7 +345,7 @@ test("progress page highlights recommendations and Topic progress", async ({
         },
       ];
     } else if (pathname === "/planner/programs/program-1") {
-      body = { setupCompleted: true, studyTechnique: "pomodoro" };
+      body = { setupCompleted: false, studyTechnique: "normal" };
     } else if (
       pathname === "/learning/time-sessions/summary"
     ) {
@@ -234,7 +412,7 @@ test("progress page highlights recommendations and Topic progress", async ({
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Pomodoro focus starts review tracking when no timer session exists. Breaks pause it; focus resumes tracking.",
+      "Manual mode: start, pause, or save your review timer below.",
     ),
   ).toBeVisible();
   await expect(

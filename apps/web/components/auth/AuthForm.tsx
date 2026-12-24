@@ -95,7 +95,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
-  const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
+  const [targetExamDate, setTargetExamDate] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [activeStep, setActiveStep] = useState<string>("learn");
   const [error, setError] = useState<string | null>(

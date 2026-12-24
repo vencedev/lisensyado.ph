@@ -16,6 +16,10 @@ if (process.env.NODE_ENV !== 'production') {
   } catch { }
 }
 
+if (process.env.NODE_ENV === 'production') {
+  throw new Error('db:seed is for development only and cannot run in production');
+}
+
 const url = process.env.DATABASE_URL;
 if (!url) {
   throw new Error('DATABASE_URL is required to run db:seed');

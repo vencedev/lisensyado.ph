@@ -433,6 +433,12 @@ export function FloatingPomodoroTimer({
         }
         if (cancelled) return;
 
+        await queryClient.cancelQueries({
+          queryKey: ["learning", "time-session", "active"],
+          exact: true,
+        });
+        if (cancelled) return;
+
         const activeSession = activeResponse.data;
         queryClient.setQueryData(
           ["learning", "time-session", "active"],
@@ -440,32 +446,86 @@ export function FloatingPomodoroTimer({
         );
 
         if (!shouldTrackReview) {
-          if (!activeSession || activeSession.status !== "active") {
-            return;
-          }
+          if (!activeSession) return;
 
-          const pauseResponse = await api.POST(
-            "/learning/time-sessions/{sessionId}/pause",
-            { params: { path: { sessionId: activeSession.id } }, body: {} },
-          );
-          if (pauseResponse.error) {
-            throw new Error(
-              currentState.phase === "focus"
-                ? "Unable to pause review time when Pomodoro paused."
-                : "Unable to pause review time for the break.",
+          if (currentState.phase !== "focus") {
+            if (
+              activeSession.status !== "active" &&
+              activeSession.status !== "paused"
+            ) {
+              return;
+            }
+            const breakStartedAt = new Date();
+            const serverTime = Date.parse(activeSession.serverTime);
+            const elapsedSinceSync = Number.isNaN(serverTime)
+              ? 0
+              : Math.min(
+                  Math.max(
+                    0,
+                    Math.floor((breakStartedAt.getTime() - serverTime) / 1000),
+                  ),
+                  activeSession.heartbeatTimeoutSeconds ?? 150,
+                );
+            queryClient.setQueryData(
+              ["learning", "time-session", "active"],
+              {
+                ...activeSession,
+                status: "paused",
+                pausedAt:
+                  activeSession.status === "active"
+                    ? breakStartedAt.toISOString()
+                    : activeSession.pausedAt,
+                activeSeconds:
+                  activeSession.activeSeconds +
+                  (activeSession.status === "active" ? elapsedSinceSync : 0),
+                serverTime: breakStartedAt.toISOString(),
+              },
             );
-          }
-          if (cancelled) return;
+            const stopResponse = await api.POST(
+              "/learning/time-sessions/{sessionId}/stop",
+              { params: { path: { sessionId: activeSession.id } }, body: {} },
+            );
+            if (stopResponse.error) {
+              if (!cancelled) {
+                queryClient.setQueryData(
+                  ["learning", "time-session", "active"],
+                  activeSession,
+                );
+              }
+              throw new Error("Unable to save review time at Pomodoro break.");
+            }
+            if (cancelled) return;
 
-          queryClient.setQueryData(
-            ["learning", "time-session", "active"],
-            pauseResponse.data,
-          );
-          if (pauseResponse.data.status === "paused") {
+            queryClient.setQueryData(
+              ["learning", "time-session", "active"],
+              null,
+            );
             updateTimerState((prev) => ({
               ...prev,
-              autoPausedStudySessionId: pauseResponse.data.id,
+              autoPausedStudySessionId: null,
             }));
+          } else {
+            if (activeSession.status !== "active") return;
+
+            const pauseResponse = await api.POST(
+              "/learning/time-sessions/{sessionId}/pause",
+              { params: { path: { sessionId: activeSession.id } }, body: {} },
+            );
+            if (pauseResponse.error) {
+              throw new Error("Unable to pause review time when Pomodoro paused.");
+            }
+            if (cancelled) return;
+
+            queryClient.setQueryData(
+              ["learning", "time-session", "active"],
+              pauseResponse.data,
+            );
+            if (pauseResponse.data.status === "paused") {
+              updateTimerState((prev) => ({
+                ...prev,
+                autoPausedStudySessionId: pauseResponse.data.id,
+              }));
+            }
           }
           void queryClient.invalidateQueries({
             queryKey: ["learning", "time-session"],

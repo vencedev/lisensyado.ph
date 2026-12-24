@@ -31,6 +31,12 @@
 $ pnpm install
 ```
 
+## Database seed
+
+`pnpm --filter api db:seed` inserts sample Civil Engineering content for local
+development and refuses to run with `NODE_ENV=production`. It does not remove
+records created by earlier seed runs.
+
 ## Compile and run the project
 
 ```bash

@@ -17,7 +17,9 @@ export default function OnboardingPage() {
 
   const [step, setStep] = useState<"program" | "planner">("program");
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
-  const [targetExamDate, setTargetExamDate] = useState("2027-04-20");
+  const [targetExamDateOverride, setTargetExamDateOverride] = useState<
+    string | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data: user, isLoading: userLoading } = useQuery({
@@ -28,6 +30,9 @@ export default function OnboardingPage() {
       return res.data ?? null;
     },
   });
+
+  const targetExamDate =
+    targetExamDateOverride ?? user?.targetExamDate ?? "";
 
   const { data: registrations = [], isLoading: regsLoading } = useQuery({
     queryKey: ["programs", "registrations"],
@@ -213,7 +218,7 @@ export default function OnboardingPage() {
               selectedProgramId={selectedProgramId}
               onSelectProgram={setSelectedProgramId}
               targetExamDate={targetExamDate}
-              onChangeExamDate={setTargetExamDate}
+              onChangeExamDate={setTargetExamDateOverride}
             />
             <button
               type="submit"
