@@ -529,26 +529,34 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
       <main className="flex-1 min-w-0">
         {portalChoices.length > 1 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-surface px-4 py-3 shadow-sm">
-            <div>
-              <p className="text-xs font-bold text-ink">
-                {activePortalId === "admin"
-                  ? "Active: Admin"
-                  : `Active: ${activePortalName}`}
-              </p>
-              {user.role === "admin" && activePortalId !== "admin" && (
-                <p className="mt-1 text-[11px] text-ink-secondary">
-                  Previewing this Staff Role. Admin access remains unchanged.
+          <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--border-subtle)] bg-surface px-4 py-3.5 shadow-sm sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-soft text-accent">
+                <AwardIcon size={20} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+                  LisensyadoPH · Workspace
                 </p>
-              )}
+                <p className="text-sm font-bold text-ink">
+                  {activePortalId === "admin"
+                    ? "Active: Admin"
+                    : `Active: ${activePortalName}`}
+                </p>
+                {user.role === "admin" && activePortalId !== "admin" && (
+                  <p className="mt-1 text-[11px] text-ink-secondary">
+                    Previewing this Staff Role. Admin access remains unchanged.
+                  </p>
+                )}
+              </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+            <label className="flex items-center gap-2 text-sm font-semibold text-ink-secondary">
               <span>Portal</span>
               <select
                 aria-label="Choose staff portal"
                 value={activePortalId}
                 onChange={(event) => changePortal(event.target.value)}
-                className="rounded-lg border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs text-ink"
+                className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
               >
                 {portalChoices.map((portal) => (
                   <option key={portal.id} value={portal.id}>
@@ -557,9 +565,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 ))}
               </select>
             </label>
-          </div>
+          </header>
         )}
-        {children}
+        <div className="min-w-0">{children}</div>
       </main>
 
       <div className="md:hidden fixed bottom-3 left-3 right-3 z-40">

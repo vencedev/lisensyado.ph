@@ -3409,6 +3409,101 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(page.getByText("Civil Engineering")).toBeVisible();
     await expect(page.getByText("Electrical Engineering")).toBeVisible();
     await expect(page.getByText("48%")).toBeVisible();
+
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        `Admin overview should fit a ${width}px viewport`,
+      ).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test("admin user directory shows empty search state and fits responsive viewports", async ({
+    page,
+  }) => {
+    await page.route("http://localhost:4000/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const data =
+        pathname === "/auth/me"
+          ? {
+              id: "admin-1",
+              email: "admin@lisensyado.ph",
+              fullName: "Admin User",
+              nickname: null,
+              role: "admin",
+              targetExamDate: null,
+              avatarUrl: null,
+            }
+          : pathname === "/auth/portal-access"
+            ? {
+                capabilities: ["users.view", "users.manage_sessions"],
+                staffRoles: [],
+              }
+            : pathname === "/admin/staff-roles/capabilities"
+              ? [
+                  {
+                    key: "users.view",
+                    name: "View Users",
+                    description: "View the user directory.",
+                    group: "Users and access",
+                    href: "/admin/users",
+                    navigationLabel: "Users",
+                  },
+                  {
+                    key: "users.manage_sessions",
+                    name: "Manage sessions",
+                    description: "Manage user sessions.",
+                    group: "Users and access",
+                    href: "/admin/users",
+                    navigationLabel: "Users",
+                  },
+                ]
+              : pathname === "/admin/users"
+                ? [
+                  {
+                    id: "reviewee-1",
+                    email: "reviewee@example.com",
+                    fullName: "Alex Reviewee",
+                    role: "reviewee",
+                    isActive: true,
+                    allowMultipleSessions: false,
+                  },
+                  ]
+                : [];
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(data),
+      });
+    });
+
+    await page.goto("/admin/users");
+    await expect(
+      page.getByRole("heading", { name: "Users & Role Assignment" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("article").filter({ hasText: "Alex Reviewee" }),
+    ).toBeVisible();
+
+    const search = page.getByRole("searchbox");
+    await search.fill("missing@example.com");
+    await expect(
+      page.getByText('No results for "missing@example.com"'),
+    ).toBeVisible();
+    await search.clear();
+    await expect(
+      page.getByRole("article").filter({ hasText: "Alex Reviewee" }),
+    ).toBeVisible();
+
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        `Admin user directory should fit a ${width}px viewport`,
+      ).toBeLessThanOrEqual(width);
+    }
   });
 
   test("staff role overview displays role-tailored metrics without unauthorized payment data", async ({

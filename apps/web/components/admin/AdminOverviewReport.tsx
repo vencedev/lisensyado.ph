@@ -57,20 +57,20 @@ function RevenueBarChart({
     hoveredIndex !== null ? (data[hoveredIndex] ?? null) : null;
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="font-display text-base font-bold text-ink">
+          <h2 className="font-display text-lg font-bold text-ink">
             Monthly Revenue
           </h2>
-          <p className="text-xs text-ink-secondary">
+          <p className="text-sm text-ink-secondary">
             Approved subscriptions over the last 6 months
           </p>
         </div>
         <p className="text-xs font-medium text-ink-secondary">
           {activeItem
             ? `${activeItem.label}: ${formatPhp(activeItem.revenuePhp)} · ${activeItem.subscriptionsCount} sub${activeItem.subscriptionsCount === 1 ? "" : "s"}`
-            : "Hover a bar for monthly breakdown"}
+            : "Focus a bar for monthly detail"}
         </p>
       </div>
 
@@ -218,13 +218,13 @@ function ActivityImpactChart({
       .join(" ");
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="font-display text-base font-bold text-ink">
+          <h2 className="font-display text-lg font-bold text-ink">
             Learning &amp; Exam Activity
           </h2>
-          <p className="text-xs text-ink-secondary">
+          <p className="text-sm text-ink-secondary">
             Monthly lesson completions, submitted exams, and new reviewees
           </p>
         </div>
@@ -449,13 +449,13 @@ function PaymentProofBreakdownCard({
   const rejectedLen = totalCount > 0 ? (payments.rejectedCount / totalCount) * circumference : 0;
 
   return (
-    <div className="flex h-full flex-col justify-between space-y-4">
+    <div className="flex h-full min-w-0 flex-col justify-between space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="font-display text-base font-bold text-ink">
+          <h2 className="font-display text-lg font-bold text-ink">
             Payment Proofs
           </h2>
-          <p className="text-xs text-ink-secondary">
+          <p className="text-sm text-ink-secondary">
             Verification queue &amp; conversion
           </p>
         </div>
@@ -601,7 +601,12 @@ function ProgramProgressComparison({
           cohort progress.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div
+          aria-label="Program progress and readiness by program"
+          className="max-w-full overflow-x-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          role="region"
+          tabIndex={0}
+        >
           <table className="w-full min-w-[680px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[11px] font-semibold text-ink-muted">
@@ -739,24 +744,26 @@ export function AdminOverviewReport({
   const firstWorkspace = workspaces[0];
 
   return (
-    <div ref={rootRef} className="space-y-5">
-      <header className="report-reveal flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-6">
-        <div>
+    <div ref={rootRef} className="min-w-0 space-y-4 sm:space-y-5">
+      <header className="report-reveal flex flex-col items-start justify-between gap-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:flex-row sm:p-6">
+        <div className="min-w-0 max-w-3xl">
           <p className="text-xs font-bold uppercase tracking-wide text-accent">
             {scope.portalName} portal ·{" "}
             {scope.isFullAdmin ? "Impact Report" : "Role Report"}
           </p>
-          <h1 className="mt-1.5 font-display text-2xl font-bold text-ink">
+          <h1 className="mt-1.5 font-display text-3xl font-bold text-ink">
             Overview
           </h1>
-          <p className="mt-1.5 text-sm text-ink-secondary">{keyFinding}</p>
+          <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+            {keyFinding}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
           {payments && summary.pendingPaymentProofs > 0 && (
             <Link
               href="/admin/payments"
-              className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white transition hover:bg-accent-hover"
+              className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover"
             >
               Review {summary.pendingPaymentProofs} pending payment
               {summary.pendingPaymentProofs === 1 ? "" : "s"}
@@ -765,7 +772,7 @@ export function AdminOverviewReport({
           {support && support.awaitingReplyCount > 0 && (
             <Link
               href="/admin/messages"
-              className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2 text-xs font-semibold text-ink transition hover:border-accent"
+              className="flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-accent"
             >
               Reply to {support.awaitingReplyCount} thread
               {support.awaitingReplyCount === 1 ? "" : "s"}
@@ -774,7 +781,7 @@ export function AdminOverviewReport({
           {visibleSections.programs && (
             <Link
               href="/admin/content"
-              className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2 text-xs font-semibold text-ink transition hover:border-accent"
+              className="flex min-h-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-accent"
             >
               Manage materials
             </Link>
@@ -782,7 +789,7 @@ export function AdminOverviewReport({
           {!visibleSections.programs && !payments && !support && firstWorkspace && (
             <Link
               href={firstWorkspace.href}
-              className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white transition hover:bg-accent-hover"
+              className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover"
             >
               Open {firstWorkspace.label} →
             </Link>
@@ -792,17 +799,17 @@ export function AdminOverviewReport({
 
       <section
         aria-label="Key impact metrics"
-        className="report-reveal grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="report-reveal grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-4"
       >
         {(visibleSections.users || visibleSections.programs) && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:text-[11px]">
               {visibleSections.users ? "Total Reviewees" : "Program Reviewees"}
             </p>
-            <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
+            <p className="mt-2 break-words font-display text-2xl font-extrabold text-ink tabular-nums sm:text-3xl">
               {summary.totalReviewees.toLocaleString("en-PH")}
             </p>
-            <p className="mt-1.5 text-xs text-ink-secondary">
+            <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
               {visibleSections.users
                 ? `+${summary.newRevieweesLast30Days} in last 30d · ${summary.activeRevieweesLast7Days} active 7d`
                 : `${summary.activeRevieweesLast7Days} active in last 7d`}
@@ -811,14 +818,14 @@ export function AdminOverviewReport({
         )}
 
         {visibleSections.programs && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:text-[11px]">
               Study &amp; Exam Impact
             </p>
-            <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
+            <p className="mt-2 break-words font-display text-2xl font-extrabold text-ink tabular-nums sm:text-3xl">
               {summary.totalLessonsCompleted.toLocaleString("en-PH")}
             </p>
-            <p className="mt-1.5 text-xs text-ink-secondary">
+            <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
               lessons completed
               {visibleSections.exams
                 ? ` · ${summary.totalExamAttemptsSubmitted} exams${
@@ -833,27 +840,27 @@ export function AdminOverviewReport({
 
         {payments && (
           <>
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+            <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:text-[11px]">
                 Collected Revenue
               </p>
-              <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
+              <p className="mt-2 break-words font-display text-2xl font-extrabold text-ink tabular-nums sm:text-3xl">
                 {formatPhp(summary.totalRevenuePhp)}
               </p>
-              <p className="mt-1.5 text-xs text-ink-secondary">
+              <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
                 {summary.activeSubscriptions} active subscription
                 {summary.activeSubscriptions === 1 ? "" : "s"}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+            <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:text-[11px]">
                 Pending Payments
               </p>
-              <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
+              <p className="mt-2 break-words font-display text-2xl font-extrabold text-ink tabular-nums sm:text-3xl">
                 {summary.pendingPaymentProofs}
               </p>
-              <p className="mt-1.5 text-xs text-ink-secondary">
+              <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
                 {formatPhp(summary.pendingPaymentValuePhp)} awaiting verification
               </p>
             </div>
@@ -861,14 +868,14 @@ export function AdminOverviewReport({
         )}
 
         {support && !payments && (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:text-[11px]">
               Support Queue
             </p>
-            <p className="mt-2 font-display text-3xl font-extrabold text-ink tabular-nums">
+            <p className="mt-2 break-words font-display text-2xl font-extrabold text-ink tabular-nums sm:text-3xl">
               {support.awaitingReplyCount}
             </p>
-            <p className="mt-1.5 text-xs text-ink-secondary">
+            <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
               awaiting reply · {support.totalThreads} total thread
               {support.totalThreads === 1 ? "" : "s"}
             </p>
@@ -877,22 +884,22 @@ export function AdminOverviewReport({
       </section>
 
       {payments && (
-        <section className="report-reveal grid gap-4 xl:grid-cols-12">
-          <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 xl:col-span-7">
+        <section className="report-reveal grid min-w-0 gap-4 xl:grid-cols-12">
+          <div className="min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-6 xl:col-span-7">
             <RevenueBarChart data={payments.monthlyRevenue} />
           </div>
-          <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 xl:col-span-5">
+          <div className="min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-6 xl:col-span-5">
             <PaymentProofBreakdownCard payments={payments} />
           </div>
         </section>
       )}
 
       {visibleSections.programs && (
-        <section className="report-reveal grid gap-4 xl:grid-cols-12">
-          <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 xl:col-span-5">
+        <section className="report-reveal grid min-w-0 gap-4 xl:grid-cols-12">
+          <div className="min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-6 xl:col-span-5">
             <ActivityImpactChart data={activityTrend} />
           </div>
-          <div className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 xl:col-span-7">
+          <div className="min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-6 xl:col-span-7">
             <ProgramProgressComparison
               programs={programs}
               showPayments={Boolean(payments)}
@@ -903,13 +910,13 @@ export function AdminOverviewReport({
       )}
 
       {support && (
-        <section className="report-reveal rounded-3xl border border-[var(--border-subtle)] bg-surface p-6">
+        <section className="report-reveal min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-bold text-ink">
+              <h2 className="font-display text-lg font-bold text-ink">
                 Support Chat Activity
               </h2>
-              <p className="text-xs text-ink-secondary">
+              <p className="text-sm text-ink-secondary">
                 {support.messagesLast7Days} message
                 {support.messagesLast7Days === 1 ? "" : "s"} exchanged in the
                 last 7 days across {support.totalThreads} thread
@@ -928,32 +935,48 @@ export function AdminOverviewReport({
 
       <section
         aria-label={`${scope.portalName} workspaces`}
-        className="report-reveal rounded-3xl border border-[var(--border-subtle)] bg-surface p-5"
+        className="report-reveal min-w-0 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-sm font-bold text-ink">
+        <div>
+          <h2 className="font-display text-lg font-bold text-ink">
             Quick Workspaces
           </h2>
-          <span className="text-[11px] text-ink-muted">
+          <p className="mt-1 text-sm text-ink-secondary">
             Jump directly to operational tools
-          </span>
+          </p>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-3">
           {scope.isFullAdmin && (
             <Link
               href="/admin/roles"
-              className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-accent"
+              className="group min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 transition hover:border-accent hover:shadow-sm"
             >
-              Roles &amp; Access →
+              <span className="block font-display text-sm font-bold text-ink">
+                Roles &amp; Access
+              </span>
+              <span className="mt-1.5 block text-xs leading-5 text-ink-secondary">
+                Manage staff roles and capabilities.
+              </span>
+              <span className="mt-3 block text-xs font-bold text-accent">
+                Open workspace →
+              </span>
             </Link>
           )}
           {workspaces.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-accent"
+              className="group min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 transition hover:border-accent hover:shadow-sm"
             >
-              {item.label} →
+              <span className="block font-display text-sm font-bold text-ink">
+                {item.label}
+              </span>
+              <span className="mt-1.5 block text-xs leading-5 text-ink-secondary">
+                {item.description}
+              </span>
+              <span className="mt-3 block text-xs font-bold text-accent">
+                Open workspace →
+              </span>
             </Link>
           ))}
         </div>

@@ -384,80 +384,112 @@ export default function AdminUsersClient() {
       u.email.toLowerCase().includes(search.toLowerCase()) ||
       u.fullName.toLowerCase().includes(search.toLowerCase()),
   );
+  const pendingProgramChanges = programChangeRequests.filter(
+    (request) => request.status === "pending",
+  );
 
   if (portalAccessError) {
     return (
-      <p role="alert" className="rounded-2xl bg-surface p-6 text-sm text-red-700">
+      <p
+        role="alert"
+        className="rounded-3xl border border-red-200 bg-surface p-5 text-sm text-red-700 shadow-sm"
+      >
         Portal permissions could not be loaded. Refresh and try again.
       </p>
     );
   }
 
   return (
-    <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-lg font-bold text-ink">
-          Users &amp; Role Assignment
-        </h1>
-        {canViewUsers && <input
-          type="search"
-          placeholder="Search name or email..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-1.5 text-xs text-ink"
-        />}
-      </div>
+    <div className="min-w-0 space-y-5">
+      <header className="flex min-w-0 flex-col gap-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:flex-row sm:items-end sm:justify-between sm:p-6">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-wide text-accent">
+            Admin workspace
+          </p>
+          <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
+            Users &amp; Role Assignment
+          </h1>
+          <p className="mt-1.5 text-sm leading-6 text-ink-secondary">
+            Manage accounts, roles, and Reviewee access.
+          </p>
+        </div>
+        {canViewUsers && (
+          <label className="block w-full sm:max-w-sm">
+            <span className="sr-only">Search name or email...</span>
+            <input
+              type="search"
+              placeholder="Search name or email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 text-sm text-ink placeholder:text-ink-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            />
+          </label>
+        )}
+      </header>
 
       {canViewProgramChanges && (
-        <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-          <div>
-            <h2 className="text-sm font-bold text-ink">
-              Program Change Requests
-            </h2>
-            <p className="mt-1 text-xs text-ink-secondary">
+        <section className="min-w-0 space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wide text-accent">
+                Reviewee requests
+              </p>
+              <h2 className="mt-1 font-display text-lg font-bold text-ink">
+                Program Change Requests
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-ink-secondary">
               Pending requests do not affect the Reviewee until approved.
-            </p>
+              </p>
+            </div>
+            <span className="inline-flex min-h-9 w-fit items-center rounded-full border border-[var(--border-subtle)] bg-canvas px-3 text-xs font-semibold text-ink-secondary">
+              {pendingProgramChanges.length} pending
+            </span>
           </div>
           {requestFeedback && (
-            <p role="status" className="text-xs text-ink-secondary">
+            <p
+              role="status"
+              className="rounded-xl bg-canvas p-3 text-sm text-ink-secondary"
+            >
               {requestFeedback}
             </p>
           )}
           {programChangeRequestsError ? (
-            <p role="alert" className="text-xs text-red-700">
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-canvas p-3 text-sm text-red-700"
+            >
               Program change requests could not be loaded.
             </p>
-          ) : programChangeRequests.filter(
-            (request) => request.status === "pending",
-          ).length === 0 ? (
-            <p className="text-xs text-ink-muted">
-              No pending Program change requests.
-            </p>
+          ) : pendingProgramChanges.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-canvas p-4">
+              <p className="text-sm font-semibold text-ink">You&apos;re all caught up</p>
+              <p className="mt-1 text-sm text-ink-secondary">
+                No pending Program change requests.
+              </p>
+            </div>
           ) : (
             <div className="space-y-2">
-              {programChangeRequests
-                .filter((request) => request.status === "pending")
-                .map((request) => (
+              {pendingProgramChanges.map((request) => (
                   <div
                     key={request.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-3"
+                    className="flex min-w-0 flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="text-xs text-ink-secondary">
-                      <p className="font-semibold text-ink">
+                    <div className="min-w-0 text-sm text-ink-secondary">
+                      <p className="break-words font-semibold text-ink">
                         {request.userFullName} · {request.userEmail}
                       </p>
-                      <p className="mt-1">
+                      <p className="mt-2 break-words leading-6">
                         {request.currentProgramCode} -{" "}
                         {request.currentProgramName}
                         {" → "}
                         {request.requestedProgramCode} -{" "}
                         {request.requestedProgramName}
                       </p>
-                      <p className="mt-1">
+                      <p className="mt-1 text-xs">
                         Target exam date: {request.targetExamDate}
                       </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex shrink-0 flex-wrap gap-2">
                       {canDecideProgramChanges && (
                         <button
                           type="button"
@@ -465,7 +497,7 @@ export default function AdminUsersClient() {
                           onClick={() =>
                             approveProgramChange.mutate(request.id)
                           }
-                          className="rounded-lg bg-accent px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+                          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-bold text-white transition hover:bg-accent-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                         >
                           Approve
                         </button>
@@ -485,7 +517,7 @@ export default function AdminUsersClient() {
                               });
                             }
                           }}
-                          className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700"
+                          className="min-h-11 rounded-xl border border-red-200 px-4 text-sm font-bold text-red-700 transition hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
                         >
                           Reject
                         </button>
@@ -499,192 +531,277 @@ export default function AdminUsersClient() {
       )}
 
       {canManageSessions && canViewUsers && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs text-ink-secondary">
-            {selectedUserIds.length} selected (max {MAX_SELECTED_USERS})
-          </span>
-          <button
-            type="button"
-            disabled={
-              selectedUserIds.length === 0 ||
-              updateMultipleSessionLogin.isPending
-            }
-            onClick={() => updateMultipleSessionLogin.mutate(true)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-          >
-            Enable multi-device login
-          </button>
-          <button
-            type="button"
-            disabled={
-              selectedUserIds.length === 0 ||
-              updateMultipleSessionLogin.isPending
-            }
-            onClick={() => updateMultipleSessionLogin.mutate(false)}
-            className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-          >
-            Disable multi-device login
-          </button>
-        </div>
+        <section className="flex min-w-0 flex-col gap-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-accent">
+              Bulk controls
+            </p>
+            <h2 className="mt-1 font-display text-lg font-bold text-ink">
+              Multi-device login
+            </h2>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Apply a sign-in setting to selected users.
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            <span className="inline-flex min-h-10 w-fit items-center rounded-full border border-[var(--border-subtle)] bg-canvas px-3 text-xs font-semibold text-ink-secondary">
+              {selectedUserIds.length} of {MAX_SELECTED_USERS} selected
+            </span>
+            <button
+              type="button"
+              disabled={
+                selectedUserIds.length === 0 ||
+                updateMultipleSessionLogin.isPending
+              }
+              onClick={() => updateMultipleSessionLogin.mutate(true)}
+              className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 text-sm font-semibold text-ink transition hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+            >
+              Enable multi-device login
+            </button>
+            <button
+              type="button"
+              disabled={
+                selectedUserIds.length === 0 ||
+                updateMultipleSessionLogin.isPending
+              }
+              onClick={() => updateMultipleSessionLogin.mutate(false)}
+              className="min-h-11 rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 text-sm font-semibold text-ink transition hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+            >
+              Disable multi-device login
+            </button>
+          </div>
+        </section>
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-red-700">
+        <p
+          role="alert"
+          className="rounded-2xl border border-red-200 bg-surface p-4 text-sm text-red-700"
+        >
           {error}
         </p>
       )}
       {userActionFeedback && (
-        <p role="status" className="text-xs text-ink-secondary">
+        <p
+          role="status"
+          className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 text-sm text-ink-secondary"
+        >
           {userActionFeedback}
         </p>
       )}
 
-      {!canViewUsers ? (
-        <p className="text-xs text-ink-secondary">
-          You can review Program change requests but do not have permission to
-          view the full User directory.
-        </p>
-      ) : usersError ? (
-        <p role="alert" className="text-xs text-red-700">
-          The User directory could not be loaded.
-        </p>
-      ) : isLoading ? (
-        <p className="text-xs text-ink-secondary">Loading users...</p>
-      ) : (
-        <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-canvas">
-          {filtered.map((u) => {
-            const isSelf = me?.id === u.id;
-            return (
-              <div
-                key={u.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-              >
-                <div>
-                  <label className="mb-1 flex items-center gap-2 text-ink-secondary">
-                    {canManageSessions && (
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${u.email}`}
-                        disabled={
-                          !selectedUserIds.includes(u.id) &&
-                          selectedUserIds.length >= MAX_SELECTED_USERS
-                        }
-                        checked={selectedUserIds.includes(u.id)}
-                        onChange={(e) =>
-                          setSelectedUserIds((current) =>
-                            e.target.checked
-                              ? [...current, u.id]
-                              : current.filter((id) => id !== u.id),
-                          )
-                        }
-                      />
-                    )}
-                    <span>
-                      {u.fullName} {isSelf ? "(you)" : ""}
+      <section aria-label="User directory" className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-accent">
+              People
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold text-ink">
+              User directory
+            </h2>
+          </div>
+          {canViewUsers && !isLoading && !usersError && (
+            <p className="text-sm text-ink-secondary">
+              {filtered.length} of {users.length} users
+            </p>
+          )}
+        </div>
+        {!canViewUsers ? (
+          <p className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 text-sm leading-6 text-ink-secondary">
+            You can review Program change requests but do not have permission
+            to view the full User directory.
+          </p>
+        ) : usersError ? (
+          <p
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-surface p-5 text-sm text-red-700"
+          >
+            The User directory could not be loaded.
+          </p>
+        ) : isLoading ? (
+          <p
+            role="status"
+            className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-5 text-sm text-ink-secondary"
+          >
+            Loading users...
+          </p>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-[var(--border-subtle)] bg-surface p-6 text-center shadow-sm">
+            <h3 className="font-display text-base font-bold text-ink">
+              {search
+                ? `No results for "${search}"`
+                : "No users to display yet"}
+            </h3>
+            <p className="mt-1 text-sm text-ink-secondary">
+              {search
+                ? "Try another name or email address."
+                : "Users will appear here when available."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid min-w-0 gap-3">
+            {filtered.map((u) => {
+              const isSelf = me?.id === u.id;
+              const userIdentity = (
+                <>
+                  <span className="break-words font-display text-base font-bold text-ink">
+                    {u.fullName}
+                  </span>
+                  {isSelf && (
+                    <span className="rounded-full bg-soft px-2.5 py-1 text-[11px] font-bold text-accent">
+                      You
                     </span>
-                  </label>
-                  <div className="text-ink-muted">{u.email}</div>
-                  {canManageSessions && (
-                    <div className="mt-1 text-[10px] text-ink-secondary">
-                      Multi-device login:{" "}
-                      {u.allowMultipleSessions ? "Enabled" : "Disabled"}
-                    </div>
                   )}
-                </div>
-                {isAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label={`Role for ${u.email}`}
-                      disabled={isSelf || updateRole.isPending}
-                      value={u.role}
-                      onChange={(e) =>
-                        updateRole.mutate({
-                          userId: u.id,
-                          role: e.target.value as Role,
-                        })
-                      }
-                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-60"
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[10px] text-ink-secondary">
-                      {u.isActive ? "Account active" : "Banned"}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Delete or ban account for ${u.email}`}
-                      disabled={
-                        updateUserStatus.isPending ||
-                        deleteUserAccount.isPending ||
-                        isSelf
-                      }
-                      onClick={() => setAccountActionUserId(u.id)}
-                      className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-                    >
-                      Delete account
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Revoke licenses for ${u.email}`}
-                      disabled={revokeUserSubscriptions.isPending}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Revoke all active Subscriptions for ${u.email}? This removes their program licenses but preserves payment and learning history.`,
-                          )
-                        ) {
-                          revokeUserSubscriptions.mutate(u.id);
-                        }
-                      }}
-                      className="rounded-xl border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-50"
-                    >
-                      Revoke licenses
-                    </button>
-                    {u.role === "reviewee" && (
-                      <>
-                        <button
-                          type="button"
-                          aria-label={`Change Program for ${u.email}`}
-                          disabled={availableProgramsLoading}
-                          onClick={() => {
-                            setAssignedProgramId(
-                              availablePrograms[0]?.id ?? "",
-                            );
-                            setTargetExamDate("");
-                            setProgramChangeUserId(u.id);
-                          }}
-                          className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-                        >
-                          Change Program
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Add subscription for ${u.email}`}
-                          disabled={subscriptionPlansLoading}
-                          onClick={() => {
-                            setSubscriptionPlanId(
-                              subscriptionPlans[0]?.id ?? "",
-                            );
-                            setSubscriptionGrantUserId(u.id);
-                          }}
-                          className="rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50"
-                        >
-                          Add subscription
-                        </button>
-                      </>
+                </>
+              );
+              return (
+                <article
+                  key={u.id}
+                  className="grid min-w-0 gap-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-4 shadow-sm transition hover:border-accent/50 sm:p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] xl:items-center"
+                >
+                  <div className="min-w-0">
+                    {canManageSessions ? (
+                      <label className="flex min-w-0 cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${u.email}`}
+                          disabled={
+                            !selectedUserIds.includes(u.id) &&
+                            selectedUserIds.length >= MAX_SELECTED_USERS
+                          }
+                          checked={selectedUserIds.includes(u.id)}
+                          onChange={(e) =>
+                            setSelectedUserIds((current) =>
+                              e.target.checked
+                                ? [...current, u.id]
+                                : current.filter((id) => id !== u.id),
+                            )
+                          }
+                          className="h-4 w-4 shrink-0 accent-accent"
+                        />
+                        <span className="flex min-w-0 flex-wrap items-center gap-2">
+                          {userIdentity}
+                        </span>
+                      </label>
+                    ) : (
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        {userIdentity}
+                      </div>
+                    )}
+                    <p className="mt-1 break-all text-sm text-ink-secondary">
+                      {u.email}
+                    </p>
+                    {canManageSessions && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-ink-muted">
+                          Multi-device login
+                        </span>
+                        <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-secondary">
+                          {u.allowMultipleSessions ? "Enabled" : "Disabled"}
+                        </span>
+                      </div>
                     )}
                   </div>
-                )}
-
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  {isAdmin && (
+                    <div className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+                      <select
+                        aria-label={`Role for ${u.email}`}
+                        disabled={isSelf || updateRole.isPending}
+                        value={u.role}
+                        onChange={(e) =>
+                          updateRole.mutate({
+                            userId: u.id,
+                            role: e.target.value as Role,
+                          })
+                        }
+                        className="col-span-2 min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 text-sm font-semibold text-ink disabled:opacity-60 sm:col-span-1 sm:w-auto"
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <span
+                        className={`col-span-2 inline-flex min-h-10 w-fit items-center rounded-full border px-3 text-xs font-semibold sm:col-span-1 ${
+                          u.isActive
+                            ? "border-accent/20 bg-soft text-accent"
+                            : "border-red-200 bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {u.isActive ? "Account active" : "Banned"}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Delete or ban account for ${u.email}`}
+                        disabled={
+                          updateUserStatus.isPending ||
+                          deleteUserAccount.isPending ||
+                          isSelf
+                        }
+                        onClick={() => setAccountActionUserId(u.id)}
+                        className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-semibold text-ink transition hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+                      >
+                        Delete account
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Revoke licenses for ${u.email}`}
+                        disabled={revokeUserSubscriptions.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Revoke all active Subscriptions for ${u.email}? This removes their program licenses but preserves payment and learning history.`,
+                            )
+                          ) {
+                            revokeUserSubscriptions.mutate(u.id);
+                          }
+                        }}
+                        className="min-h-11 rounded-xl border border-red-200 px-3 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-700 disabled:opacity-50"
+                      >
+                        Revoke licenses
+                      </button>
+                      {u.role === "reviewee" && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`Change Program for ${u.email}`}
+                            disabled={availableProgramsLoading}
+                            onClick={() => {
+                              setAssignedProgramId(
+                                availablePrograms[0]?.id ?? "",
+                              );
+                              setTargetExamDate("");
+                              setProgramChangeUserId(u.id);
+                            }}
+                            className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-semibold text-ink transition hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+                          >
+                            Change Program
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Add subscription for ${u.email}`}
+                            disabled={subscriptionPlansLoading}
+                            onClick={() => {
+                              setSubscriptionPlanId(
+                                subscriptionPlans[0]?.id ?? "",
+                              );
+                              setSubscriptionGrantUserId(u.id);
+                            }}
+                            className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 text-sm font-semibold text-ink transition hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+                          >
+                            Add subscription
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
       {programChangeUser && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"

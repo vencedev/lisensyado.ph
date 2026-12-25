@@ -118,19 +118,19 @@ export default function AdminIndexPage() {
 
   if (reportQuery.isLoading) {
     return (
-      <div className="space-y-5">
-        <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6">
+      <div className="min-w-0 space-y-4 sm:space-y-5">
+        <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-6">
           <p className="text-xs font-bold uppercase tracking-wide text-accent">
             {portalName} portal
           </p>
-          <h1 className="mt-1.5 font-display text-2xl font-bold text-ink">
+          <h1 className="mt-1.5 font-display text-3xl font-bold text-ink">
             Overview
           </h1>
           <p className="mt-1.5 text-sm text-ink-secondary">
             Loading your role overview and statistics...
           </p>
         </header>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
           {[0, 1, 2, 3].map((slot) => (
             <div
               key={slot}
@@ -153,7 +153,7 @@ export default function AdminIndexPage() {
 
   return (
     <div className="space-y-5">
-      <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-6 shadow-sm">
+      <header className="rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-6">
         <p className="text-xs font-bold uppercase tracking-wide text-accent">
           {portalName} portal
         </p>
@@ -176,7 +176,7 @@ export default function AdminIndexPage() {
 
       <section
         aria-label={`${portalName} workspaces`}
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        className="grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-3"
       >
         {isAdminPortal && (
           <Link
