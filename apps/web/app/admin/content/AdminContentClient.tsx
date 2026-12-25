@@ -10,6 +10,7 @@ import {
   EXAM_PROGRAM_AI_PROMPT,
 } from "@/lib/ai-master-prompt";
 import { buildEmbeddedLessonHtml } from "@/lib/embedded-lesson-html";
+import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import { useActivePortalId } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 
@@ -2740,9 +2741,12 @@ function LessonPreviewDialog({
   const savedDocQuery = useQuery({
     queryKey: ["content", "lesson-document", lesson.id],
     queryFn: async () => {
-      const res = await api.GET("/learning/lessons/{lessonId}/document", {
-        params: { path: { lessonId: lesson.id } },
-      });
+      const res = await api.GET(
+        "/content/lessons/{lessonId}/embedded-document",
+        {
+          params: { path: { lessonId: lesson.id } },
+        },
+      );
       if (res.error || !res.data) return null;
       return res.data;
     },
@@ -2817,17 +2821,20 @@ function LessonPreviewDialog({
           <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">
             Loading embedded lesson preview...
           </p>
-        ) : !htmlPreview ? (
+        ) : !savedDocQuery.data ? (
           <p className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-6 text-sm text-ink-secondary">
             No embedded JSON document has been imported for this lesson yet.
           </p>
         ) : (
-          <iframe
-            title={`HTML preview for ${lesson.title}`}
-            srcDoc={htmlPreview}
-            sandbox="allow-scripts allow-same-origin"
-            className="h-[78vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
-          />
+          <div className="h-[78vh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-white">
+            <EmbeddedLessonReader
+              lessonId={lesson.id}
+              programId=""
+              initialDocument={savedDocQuery.data}
+              previewMode
+              authoringPreview
+            />
+          </div>
         )}
       </section>
     </div>

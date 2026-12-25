@@ -1318,6 +1318,7 @@ test.describe("Lisensyado E2E journeys", () => {
   }) => {
     let authoringDocumentRequests = 0;
     let learningDocumentRequests = 0;
+    let assetPreviewRequests = 0;
     const authoring = {
       subjects: [{ id: "subject-1", code: "CE", name: "Civil Engineering" }],
       lessons: [
@@ -1391,8 +1392,31 @@ test.describe("Lisensyado E2E journeys", () => {
               type: "paragraph",
               text: "Published embedded lesson content.",
             },
+            {
+              id: "published-image",
+              type: "image",
+              assetId: "asset-1",
+              alt: "Preview image",
+            },
           ],
         };
+      } else if (
+        pathname === "/content/lessons/lesson-1/assets/asset-1/preview"
+      ) {
+        assetPreviewRequests += 1;
+        await route.fulfill({
+          status: 200,
+          contentType: "image/png",
+          headers: {
+            "access-control-allow-origin": "http://localhost:3000",
+            "access-control-allow-credentials": "true",
+          },
+          body: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZsAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        });
+        return;
       } else if (pathname === "/learning/lessons/lesson-1/document") {
         learningDocumentRequests += 1;
         await route.fulfill({
@@ -1440,12 +1464,28 @@ test.describe("Lisensyado E2E journeys", () => {
     expect(lessonCardBox.y).toBe(addCardBox.y);
 
     await lessonCards.first().click();
-    const preview = page.getByRole("dialog", { name: "Concrete Design" });
+    const lessonAction = page.getByRole("dialog", { name: "Concrete Design" });
 
     await expect(
-      preview.getByRole("heading", { name: "Concrete Design", exact: true }).first(),
+      lessonAction.getByRole("heading", {
+        name: "Concrete Design",
+        exact: true,
+      }),
     ).toBeVisible();
-    await expect(preview).toContainText("Published embedded lesson content.");
+    await lessonAction.getByRole("button", { name: "View preview" }).click();
+    const preview = page.getByRole("dialog", { name: "Concrete Design" });
+    await expect(
+      preview.getByText("Published embedded lesson content."),
+    ).toBeVisible();
+    const image = preview.getByRole("img", { name: "Preview image" });
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute(
+      "src",
+      /content\/lessons\/lesson-1\/assets\/asset-1\/preview/,
+    );
+    await expect(image).toHaveJSProperty("naturalWidth", 1);
+    await expect.poll(() => assetPreviewRequests).toBeGreaterThan(0);
     expect(authoringDocumentRequests).toBeGreaterThan(0);
     expect(learningDocumentRequests).toBe(0);
   });

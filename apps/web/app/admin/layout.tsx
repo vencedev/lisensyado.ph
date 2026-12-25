@@ -57,6 +57,14 @@ function shortLabel(href: string, label: string) {
   return label;
 }
 
+function HiddenAdminContent({ children }: { children: ReactNode }) {
+  return (
+    <div hidden aria-hidden="true">
+      {children}
+    </div>
+  );
+}
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -278,65 +286,77 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     (canManageStaffRoles && areCapabilitiesLoading)
   ) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6">
-        <p className="text-sm text-ink-secondary">Checking portal access...</p>
-      </main>
+      <>
+        <main className="min-h-screen flex items-center justify-center p-6">
+          <p className="text-sm text-ink-secondary">Checking portal access...</p>
+        </main>
+        <HiddenAdminContent>{children}</HiddenAdminContent>
+      </>
     );
   }
 
   if (!user || isPortalAccessError) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6">
-        <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
-          <h1 className="font-display text-xl font-bold text-ink">
-            {isPortalAccessError
-              ? "Unable to load portal access"
-              : "Sign-in required"}
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            {isPortalAccessError
-              ? "Please refresh and try again."
-              : "Sign in to continue to the staff portal."}
-          </p>
-          <Link
-            href="/"
-            className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
-          >
-            Back to Reviewee App
-          </Link>
-        </div>
-      </main>
+      <>
+        <main className="min-h-screen flex items-center justify-center p-6">
+          <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
+            <h1 className="font-display text-xl font-bold text-ink">
+              {isPortalAccessError
+                ? "Unable to load portal access"
+                : "Sign-in required"}
+            </h1>
+            <p className="text-sm text-ink-secondary">
+              {isPortalAccessError
+                ? "Please refresh and try again."
+                : "Sign in to continue to the staff portal."}
+            </p>
+            <Link
+              href="/"
+              className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
+            >
+              Back to Reviewee App
+            </Link>
+          </div>
+        </main>
+        <HiddenAdminContent>{children}</HiddenAdminContent>
+      </>
     );
   }
 
   if (user.role !== "admin" && rolePortals.length === 0) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6">
-        <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
-          <h1 className="font-display text-xl font-bold text-ink">
-            Staff portal access required
-          </h1>
-          <p className="text-sm text-ink-secondary">
-            You must have an active Staff Role to view this area.
-          </p>
-          <Link
-            href="/"
-            className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
-          >
-            Back to Reviewee App
-          </Link>
-        </div>
-      </main>
+      <>
+        <main className="min-h-screen flex items-center justify-center p-6">
+          <div className="max-w-md rounded-3xl bg-surface border border-[var(--border-subtle)] p-8 text-center space-y-4 shadow-sm">
+            <h1 className="font-display text-xl font-bold text-ink">
+              Staff portal access required
+            </h1>
+            <p className="text-sm text-ink-secondary">
+              You must have an active Staff Role to view this area.
+            </p>
+            <Link
+              href="/"
+              className="inline-block rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-accent-hover"
+            >
+              Back to Reviewee App
+            </Link>
+          </div>
+        </main>
+        <HiddenAdminContent>{children}</HiddenAdminContent>
+      </>
     );
   }
 
   if (areCapabilitiesError) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-6">
-        <p role="alert" className="text-sm text-ink-secondary">
-          Unable to load portal navigation. Please refresh and try again.
-        </p>
-      </main>
+      <>
+        <main className="min-h-screen flex items-center justify-center p-6">
+          <p role="alert" className="text-sm text-ink-secondary">
+            Unable to load portal navigation. Please refresh and try again.
+          </p>
+        </main>
+        <HiddenAdminContent>{children}</HiddenAdminContent>
+      </>
     );
   }
 
