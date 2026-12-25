@@ -6,6 +6,78 @@
 				"type": "command",
 				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
 			}
+		],
+		"sessionStart": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"sessionEnd": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"userPromptTransformed": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"preToolUse": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"preMcpToolCall": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"postToolUse": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"postToolUseFailure": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"errorOccurred": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"agentStop": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"subagentStart": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"subagentStop": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
+		],
+		"preCompact": [
+			{
+				"type": "command",
+				"command": "Route to C:\\VENCEDEV\\AGENT.md with <userPrompt> as input"
+			}
 		]
 	}
 }

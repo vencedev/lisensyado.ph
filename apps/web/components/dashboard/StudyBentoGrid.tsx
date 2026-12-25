@@ -94,6 +94,8 @@ export function StudyBentoGrid({
     ? `/modules?lessonId=${encodeURIComponent(latestTrail.lessonId)}`
     : "/modules";
   const ringRef = useRef<SVGCircleElement>(null);
+  const sparkRef = useRef<SVGGElement>(null);
+  const sparkBurstRef = useRef<SVGGElement>(null);
   const masteryPct =
     typeof masteryPctProp === "number"
       ? Math.max(0, Math.min(100, masteryPctProp))
@@ -108,14 +110,88 @@ export function StudyBentoGrid({
   useEffect(() => {
     const ring = ringRef.current;
     if (!ring) return;
+    const spark = sparkRef.current;
+    const sparkBurst = sparkBurstRef.current;
     const circumference = 226.19;
     const offset =
       circumference - (Math.min(100, masteryPct) / 100) * circumference;
+    const rotation = (masteryPct / 100) * 360;
+    gsap.killTweensOf(ring);
+    if (spark) gsap.killTweensOf(spark);
+    if (sparkBurst) gsap.killTweensOf(sparkBurst);
+
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       ring.style.strokeDashoffset = String(offset);
+      if (spark) {
+        gsap.set(spark, { rotation, svgOrigin: "44 44", opacity: 1 });
+      }
+      if (sparkBurst) {
+        gsap.set(sparkBurst, {
+          opacity: 0,
+          scale: 1,
+          transformOrigin: "center center",
+        });
+      }
       return;
     }
-    gsap.to(ring, { strokeDashoffset: offset, duration: 0.85, ease: "power3.out" });
+
+    let idleAnimation: gsap.core.Tween | null = null;
+    const animation = gsap.timeline({
+      onComplete: () => {
+        if (spark) {
+          idleAnimation = gsap.to(spark, {
+            opacity: 0.78,
+            duration: 1.4,
+            ease: "sine.inOut",
+            yoyo: true,
+            repeat: -1,
+          });
+        }
+      },
+    });
+    animation.to(
+      ring,
+      { strokeDashoffset: offset, duration: 0.85, ease: "power3.out" },
+      0,
+    );
+    if (spark) {
+      animation
+        .to(
+          spark,
+          {
+            rotation,
+            svgOrigin: "44 44",
+            duration: 0.85,
+            ease: "power3.out",
+          },
+          0,
+        )
+        .fromTo(
+          spark,
+          { opacity: 0.45 },
+          { opacity: 1, duration: 0.28, ease: "power2.out" },
+          0.32,
+        );
+    }
+    if (sparkBurst) {
+      animation.fromTo(
+        sparkBurst,
+        { opacity: 0.9, scale: 0.25, transformOrigin: "center center" },
+        {
+          opacity: 0,
+          scale: 1.5,
+          duration: 0.36,
+          ease: "power3.out",
+          repeat: 3,
+          repeatDelay: 0.1,
+        },
+        0.12,
+      );
+    }
+    return () => {
+      animation.kill();
+      idleAnimation?.kill();
+    };
   }, [masteryPct]);
 
   const todayItems = todayRecommendations?.items ?? [];
@@ -173,16 +249,11 @@ export function StudyBentoGrid({
 
         <div className="flex items-center gap-4">
           <div className="relative w-[84px] h-[84px] shrink-0">
-            <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90 mastery-ring">
-              <defs>
-                <filter id="mastery-ring-glow" x="-50%" y="-50%" width="200%" height="200%">
-                  <feGaussianBlur stdDeviation="2.2" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
+            <svg
+              viewBox="0 0 88 88"
+              className="w-full h-full -rotate-90 mastery-ring"
+              aria-hidden="true"
+            >
               <circle
                 cx="44"
                 cy="44"
@@ -202,23 +273,32 @@ export function StudyBentoGrid({
                 strokeLinecap="round"
                 strokeDasharray="226.19"
                 strokeDashoffset="226.19"
-                filter="url(#mastery-ring-glow)"
               />
               {masteryPct > 0 && (
-                <circle
-                  cx="44"
-                  cy="44"
-                  r="36"
-                  fill="none"
-                  stroke="#d9f99d"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeDasharray="20 206.19"
-                  strokeDashoffset="0"
-                  className="mastery-ring-rush"
-                  filter="url(#mastery-ring-glow)"
-                  opacity="0.9"
-                />
+                <g
+                  ref={sparkRef}
+                  className="mastery-ring-spark"
+                  aria-hidden="true"
+                >
+                  <g ref={sparkBurstRef} opacity="0">
+                    <path
+                      d="M78 41.5 74 38 M78 46.5 74 50 M81.5 39.5 83 35 M84 44 88 44"
+                      fill="none"
+                      stroke="#FFE49A"
+                      strokeLinecap="round"
+                      strokeWidth="1.1"
+                    />
+                    <circle cx="74" cy="38" r="1" fill="#F6C453" />
+                    <circle cx="74" cy="50" r="0.8" fill="#F6C453" />
+                    <circle cx="83" cy="35" r="0.8" fill="#F6C453" />
+                  </g>
+                  <path
+                    d="M80 39.5 81.2 42.8 84.5 44 81.2 45.2 80 48.5 78.8 45.2 75.5 44 78.8 42.8Z"
+                    fill="#F6C453"
+                  />
+                  <circle cx="84" cy="38" r="1" fill="#F6C453" />
+                  <circle cx="85" cy="50" r="0.8" fill="#F6C453" />
+                </g>
               )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">

@@ -645,6 +645,7 @@ export class PlannerService implements OnModuleInit {
     const pendingRows = rows.filter(
       (row) =>
         row.completedAt === null &&
+        row.completionOverride !== 'incomplete' &&
         (row.itemType === 'lesson' ||
           row.itemType === 'practice' ||
           row.itemType === 'flashcards'),
@@ -674,7 +675,7 @@ export class PlannerService implements OnModuleInit {
     if (newlyCompletedIds.length > 0 && typeof this.db?.update === 'function') {
       await this.db
         .update(studyPlanItems)
-        .set({ completedAt: now })
+        .set({ completedAt: now, completionOverride: 'complete' })
         .where(
           and(
             eq(studyPlanItems.userId, userId),
@@ -732,7 +733,9 @@ export class PlannerService implements OnModuleInit {
 
     return rows.map((row) => {
       const effectiveCompletedAt =
-        row.completedAt ?? completedOverrides.get(row.id) ?? null;
+        row.completionOverride === 'incomplete'
+          ? null
+          : (row.completedAt ?? completedOverrides.get(row.id) ?? null);
       return {
         id: row.id,
         subjectCode: row.subjectCode,
@@ -1450,9 +1453,13 @@ export class PlannerService implements OnModuleInit {
       .limit(1);
     if (!existing) throw new NotFoundException('Study plan item not found');
 
+    const shouldBeComplete = !existing.completedAt;
     const [updated] = await db
       .update(studyPlanItems)
-      .set({ completedAt: existing.completedAt ? null : new Date() })
+      .set({
+        completedAt: shouldBeComplete ? new Date() : null,
+        completionOverride: shouldBeComplete ? 'complete' : 'incomplete',
+      })
       .where(eq(studyPlanItems.id, itemId))
       .returning();
 

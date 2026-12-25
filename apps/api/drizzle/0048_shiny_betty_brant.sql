@@ -1,0 +1,1 @@
+ALTER TABLE "study_plan_items" ADD COLUMN "completion_override" text;

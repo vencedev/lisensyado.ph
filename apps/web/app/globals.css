@@ -2,6 +2,54 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+html:has([data-theme]) {
+  scroll-padding-top: 9rem;
+}
+
+@media (width >= 40rem) {
+  html:has([data-theme]) {
+    scroll-padding-top: 6rem;
+  }
+}
+
+[data-theme]::before,
+[data-theme]::after {
+  content: "";
+  position: fixed;
+  inset-inline: 0;
+  display: block;
+  block-size: 2.5rem;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+[data-theme]::before {
+  inset-block-start: 0;
+  z-index: 10;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-canvas) 80%, transparent),
+    transparent
+  );
+}
+
+[data-theme]::after {
+  display: none;
+}
+
+@media (width < 48rem) {
+  [data-theme]::after {
+    inset-block-end: 0;
+    z-index: 30;
+    display: block;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--bg-canvas) 80%, transparent),
+      transparent
+    );
+  }
+}
+
 :root {
   --bg-canvas: #f1f8ee;
   --bg-surface: #ffffff;
@@ -177,25 +225,6 @@ html {
 
 html.dark {
   color-scheme: dark;
-}
-
-@keyframes mastery-ring-rush {
-  from {
-    stroke-dashoffset: 226.19;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.mastery-ring-rush {
-  animation: mastery-ring-rush 1.8s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mastery-ring-rush {
-    animation: none;
-  }
 }
 
 @keyframes profile-menu-wave {

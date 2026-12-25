@@ -823,13 +823,13 @@ function WorkspaceShellInner({
           {/* TopHeader Pill */}
           <header
             style={{
-              backgroundColor: theme.headerPillBg,
+              backgroundColor: `color-mix(in srgb, ${theme.headerPillBg} 88%, transparent)`,
               borderColor: theme.headerPillBorder,
               boxShadow: theme.shadow,
             }}
-            className="rounded-2xl sm:rounded-full border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
+            className="sticky top-3.5 md:top-5 z-20 rounded-2xl sm:rounded-full border px-4 sm:px-6 py-3 flex flex-nowrap items-center justify-between gap-2 sm:gap-3 backdrop-blur-sm"
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div ref={greetingRef} className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
                 {userQuery.isError ? (
                   <span role="alert">Unable to load your profile.</span>
@@ -842,7 +842,7 @@ function WorkspaceShellInner({
                   </>
                 ) : null}
               </div>
-              <div className="text-[11px] font-semibold" style={{ color: theme.textMuted }}>
+              <div className="truncate text-[11px] font-semibold" style={{ color: theme.textMuted }}>
                 <MathText text={title} />
                 {hasMounted && primaryProgram
                   ? ` • ${primaryProgram.code}`
@@ -850,7 +850,7 @@ function WorkspaceShellInner({
               </div>
             </div>
 
-            <div className="relative ml-auto flex items-center gap-2.5 sm:gap-3">
+            <div className="relative ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
               <div
                 className="hidden lg:flex flex-col items-end px-3.5 py-1 rounded-2xl text-[11px]"
                 style={{
@@ -970,11 +970,11 @@ function WorkspaceShellInner({
         <nav
           aria-label="Mobile navigation"
           style={{
-            backgroundColor: theme.sidebar,
+            backgroundColor: `color-mix(in srgb, ${theme.sidebar} 88%, transparent)`,
             borderColor: theme.border,
             boxShadow: theme.shadow,
           }}
-          className="rounded-[22px] border px-1.5 py-2 flex items-center"
+          className="rounded-[22px] border px-1.5 py-2 flex items-center backdrop-blur-sm"
         >
           {mobileNavItems.map(({ href, label, shortLabel, Icon, active }) => (
             <Link
