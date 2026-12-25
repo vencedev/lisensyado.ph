@@ -2,6 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { evaluateAnalyticsAndRecommendations } from './recommendation-engine.js';
 
 describe('evaluateAnalyticsAndRecommendations', () => {
+  const diagnosticBaseline = {
+    programId: 'prog-ce',
+    programCode: 'CE',
+    streakCount: 0,
+    checkedInToday: false,
+    activeMinutesToday: 0,
+    activeMinutes7d: 0,
+    sessions7d: 0,
+    activeDays7d: 0,
+    averageSessionMinutes: 0,
+    subjects: [
+      {
+        subjectId: 'sub-1',
+        subjectCode: 'MSTE',
+        subjectName: 'Math & Surveying',
+        lessonsCompleted: 1,
+        lessonsTotal: 4,
+        flashcardsReviewed: 5,
+        flashcardsTotal: 10,
+        practiceAttemptsCount: 0,
+        practiceBestAvgPct: null,
+        activeMinutes7d: 0,
+        firstIncompleteLessonId: 'les-2',
+        firstIncompleteLessonTitle: 'Calculus Review',
+      },
+    ],
+    completedExams: [],
+  };
+
   it('returns diagnostic recommendation and low confidence when data is insufficient', () => {
     const result = evaluateAnalyticsAndRecommendations({
       programId: 'prog-ce',
@@ -35,6 +64,53 @@ describe('evaluateAnalyticsAndRecommendations', () => {
     expect(result.readinessScore).toBeNull();
     expect(result.confidenceLevel).toBe('low');
     expect(result.recommendations[0].reasonCode).toBe('DIAGNOSTIC_GAP');
+  });
+
+  it('uses the latest Study Planner diagnostic as readiness evidence before Formal Exam results', () => {
+    const withoutDiagnostic = evaluateAnalyticsAndRecommendations(
+      diagnosticBaseline,
+    );
+    const withDiagnostic = evaluateAnalyticsAndRecommendations({
+      ...diagnosticBaseline,
+      latestDiagnosticScorePct: 60,
+    });
+
+    expect(withoutDiagnostic.readinessScore).toBe(31);
+    expect(withDiagnostic.readinessScore).toBe(44);
+    expect(withDiagnostic.confidenceExplanation).toContain(
+      'latest Study Planner diagnostic',
+    );
+    expect(
+      withDiagnostic.recommendations.some(
+        (item) => item.reasonCode === 'DIAGNOSTIC_GAP',
+      ),
+    ).toBe(false);
+  });
+
+  it('uses Formal Exam results instead of the diagnostic fallback when available', () => {
+    const input = {
+      ...diagnosticBaseline,
+      completedExams: [
+        {
+          id: 'att-1',
+          examId: 'ex-1',
+          examTitle: 'Mock 1',
+          accuracyPct: 70,
+          submittedAt: '2026-12-18T10:00:00.000Z',
+        },
+      ],
+    };
+
+    const withDiagnostic = evaluateAnalyticsAndRecommendations({
+      ...input,
+      latestDiagnosticScorePct: 100,
+    });
+    const withoutDiagnostic = evaluateAnalyticsAndRecommendations(input);
+
+    expect(withDiagnostic.readinessScore).toBe(44);
+    expect(withDiagnostic.readinessScore).toBe(
+      withoutDiagnostic.readinessScore,
+    );
   });
 
   it('does not allow study time (engagement) to directly inflate mastery or readiness', () => {

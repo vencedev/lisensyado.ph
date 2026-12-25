@@ -1,5 +1,5 @@
 export const ANALYTICS_CONFIG = {
-  algorithmVersion: 'v1',
+  algorithmVersion: 'v2',
 
   /** Weights for overall readiness estimate (study time is intentionally excluded). */
   readinessWeights: {

@@ -19,6 +19,7 @@ import {
   LearningService,
   toManilaDateStr,
 } from '../learning/learning.service.js';
+import { PracticeAttemptService } from '../learning/practice-attempt.service.js';
 import { TimeSessionService } from '../learning/time-session.service.js';
 import { ANALYTICS_CONFIG } from './analytics.config.js';
 import type {
@@ -70,6 +71,7 @@ export class AnalyticsService {
     @Inject(DRIZZLE_DB) private readonly db: Database | null,
     private readonly coursesService: CoursesService,
     private readonly learningService: LearningService,
+    private readonly practiceAttemptService: PracticeAttemptService,
     private readonly timeSessionService: TimeSessionService,
     private readonly examinationsService: ExaminationsService,
   ) {}
@@ -117,11 +119,22 @@ export class AnalyticsService {
     programId: string,
     programCode: string,
   ): Promise<EngineOutput> {
-    const [overview, streak, examData, timeMetrics, topicTree] =
+    const [
+      overview,
+      streak,
+      examData,
+      latestDiagnostic,
+      timeMetrics,
+      topicTree,
+    ] =
       await Promise.all([
         this.learningService.getProgramOverview(userId, programId),
         this.learningService.getStreak(userId),
         this.examinationsService.listProgramExams(userId, programId),
+        this.practiceAttemptService.getLatestDiagnosticPerformance(
+          userId,
+          programId,
+        ),
         this.timeSessionService.getUserProgramTimeMetrics(userId, programId, 7),
         this.coursesService.listProgramTopicTree(programId),
       ]);
@@ -203,6 +216,7 @@ export class AnalyticsService {
       averageSessionMinutes: timeMetrics.averageSessionMinutes,
       subjects: subjectInputs,
       completedExams,
+      latestDiagnosticScorePct: latestDiagnostic?.scorePercentage ?? null,
     });
   }
 

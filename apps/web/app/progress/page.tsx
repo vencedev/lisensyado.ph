@@ -7,10 +7,6 @@ import { StudyTimerWidget } from "@/components/learning/StudyTimerWidget";
 import { WorkspaceShell } from "@/components/shell/WorkspaceShell";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import { api } from "@/lib/api";
-import type { components } from "@/lib/api.types";
-
-type RecommendationType =
-  components["schemas"]["RecommendationDto"]["recommendationType"];
 
 function formatMinutes(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
@@ -24,21 +20,6 @@ function formatDate(date: string): string {
     undefined,
     { month: "short", day: "numeric" },
   );
-}
-
-function getRecommendationAction(type: RecommendationType) {
-  switch (type) {
-    case "lesson":
-      return { href: "/modules", label: "Continue learning" };
-    case "flashcards":
-      return { href: "/flash-cards", label: "Review flashcards" };
-    case "practice":
-      return { href: "/practice", label: "Start practice" };
-    case "diagnostic":
-      return { href: "/planner", label: "Open Study Planner" };
-    case "mixed_exam":
-      return { href: "/mock-exams", label: "Take a mock exam" };
-  }
 }
 
 export default function ProgressPage() {
@@ -119,29 +100,17 @@ export default function ProgressPage() {
     plannerQuery.data?.setupCompleted &&
       plannerQuery.data.studyTechnique === "pomodoro",
   );
-  const hasProgressEvidence =
-    Boolean(
-      progress &&
-        (progress.lessonsCompleted > 0 ||
-          progress.flashcardsReviewed > 0 ||
-          progress.examsCompleted > 0),
-    ) || (analytics?.readiness.mastery.practiceAttemptsCount ?? 0) > 0;
-  const readinessScore = analytics
-    ? analytics.readiness.readinessScore
-    : hasProgressEvidence
-      ? (progress?.overallReadinessPct ?? null)
-      : null;
-  const recommendation = analytics?.recommendations.find(
-    (item) => item.status === "active",
-  );
-  const recommendationAction = recommendation
-    ? getRecommendationAction(recommendation.recommendationType)
-    : null;
-  const readinessPoints = (trendsQuery.data ?? []).flatMap((point) =>
-    point.readinessScore === null
-      ? []
-      : [{ date: point.snapshotDate, score: point.readinessScore }],
-  );
+  const readinessScore = analytics?.readiness.readinessScore ?? null;
+  const readinessPoints = (trendsQuery.data ?? [])
+    .filter(
+      (point) =>
+        point.algorithmVersion === analytics?.readiness.algorithmVersion,
+    )
+    .flatMap((point) =>
+      point.readinessScore === null
+        ? []
+        : [{ date: point.snapshotDate, score: point.readinessScore }],
+    );
   const trendLine = readinessPoints
     .map((point, index) => {
       const x =
@@ -227,11 +196,7 @@ export default function ProgressPage() {
             )}
 
             <section
-              className={
-                recommendation && recommendationAction
-                  ? "grid gap-4 xl:grid-cols-[1.2fr_0.8fr]"
-                  : "grid gap-4"
-              }
+              className="grid gap-4"
             >
               <article className="overflow-hidden rounded-[28px] bg-[#1B2E20] p-6 text-[#E8FFD7] shadow-sm sm:p-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -254,38 +219,127 @@ export default function ProgressPage() {
                 </div>
                 <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#D4E6D0]">
                   {analytics?.readiness.confidenceExplanation ??
-                    (hasProgressEvidence
-                      ? `${progress.programName} · Based on your recorded learning activity.`
-                      : "Build your baseline with a lesson, practice set, or readiness check.")}
+                    (analyticsQuery.isLoading
+                      ? "Loading your readiness estimate..."
+                      : analyticsQuery.isError
+                        ? "Your readiness estimate is temporarily unavailable."
+                        : "Build your baseline with a lesson, practice set, or readiness check.")}
                 </p>
+                <Link
+                  href="/planner#study-planner-diagnostic-title"
+                  className="mt-5 inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-[#E8FFD7] px-4 py-2.5 text-sm font-bold text-[#1B2E20] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8FFD7]"
+                >
+                  Test readiness
+                  <span aria-hidden="true">→</span>
+                </Link>
                 <p className="mt-5 max-w-2xl border-t border-white/15 pt-4 text-xs leading-relaxed text-[#B8D7B5]">
                   {analytics?.readiness.disclaimer ??
                     "This is a learning indicator, not a prediction that you will pass. Study time reflects consistency, not mastery."}
                 </p>
               </article>
+            </section>
 
-              {recommendation && recommendationAction && (
-                <article className="flex flex-col justify-between rounded-[28px] border border-[var(--border-subtle)] bg-surface p-6 shadow-sm sm:p-7">
+            <section className="grid gap-4">
+              <article className="rounded-[26px] border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-ink-muted">
-                      Your next best step
+                    <h2 className="text-lg font-extrabold text-ink">
+                      Review time
                     </h2>
-                    <h3 className="mt-4 text-xl font-extrabold leading-snug text-ink">
-                      <MathText text={recommendation.title} />
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-                      <MathText text={recommendation.description} />
+                    <p className="mt-1 text-sm text-ink-secondary">
+                      {pomodoroSelected
+                        ? "Automatically synced with your Pomodoro timer (starts on Focus, saves at Break, pauses on Pause)."
+                        : "Manual mode: start, pause, or save your review timer below."}
                     </p>
                   </div>
-                  <Link
-                    href={recommendationAction.href}
-                    className="mt-6 inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-[#0D1410]"
+                  {timeSummary && (
+                    <p className="text-sm font-bold text-ink">
+                      {formatMinutes(timeSummary.weekActiveMinutes)} this week
+                    </p>
+                  )}
+                </div>
+                {plannerQuery.isError && (
+                  <p
+                    role="alert"
+                    className="mt-3 text-xs text-amber-800 dark:text-amber-200"
                   >
-                    {recommendationAction.label}
-                    <span aria-hidden="true">→</span>
-                  </Link>
-                </article>
-              )}
+                    Study technique couldn’t be checked. If you use Pomodoro,
+                    start this review timer once; its breaks save tracked time.
+                    <button
+                      type="button"
+                      onClick={() => void plannerQuery.refetch()}
+                      className="ml-1 font-bold underline underline-offset-2 focus-visible:outline-2"
+                    >
+                      Retry
+                    </button>
+                  </p>
+                )}
+
+                {timeSummaryQuery.isError ? (
+                  <div
+                    role="alert"
+                    className="mt-5 text-sm text-red-700 dark:text-red-300"
+                  >
+                    <p>Review time couldn’t be loaded.</p>
+                    <button
+                      type="button"
+                      onClick={() => void timeSummaryQuery.refetch()}
+                      className="mt-2 font-bold underline underline-offset-2 focus-visible:outline-2"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : timeSummary?.byDay.some((day) => day.activeMinutes > 0) ? (
+                  <div className="mt-5 grid h-32 grid-cols-7 items-end gap-2">
+                    {timeSummary.byDay.map((day) => {
+                      const heightPct =
+                        day.activeMinutes > 0
+                          ? Math.max(
+                              10,
+                              Math.round(
+                                (day.activeMinutes / maxDayMinutes) * 100,
+                              ),
+                            )
+                          : 4;
+                      return (
+                        <div
+                          key={day.date}
+                          className="flex h-full flex-col items-center justify-end gap-2"
+                          aria-label={`${formatDate(day.date)}: ${day.activeMinutes} minutes`}
+                          title={`${formatDate(day.date)}: ${day.activeMinutes} minutes`}
+                        >
+                          <div
+                            className={`w-full max-w-8 rounded-t-lg ${
+                              day.activeMinutes > 0
+                                ? "bg-accent"
+                                : "bg-surface-soft"
+                            }`}
+                            style={{ height: `${heightPct}%` }}
+                          />
+                          <span className="text-[10px] text-ink-muted">
+                            {new Date(`${day.date}T12:00:00`).toLocaleDateString(
+                              undefined,
+                              { weekday: "short" },
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : timeSummary ? (
+                  <p className="mt-5 rounded-2xl bg-surface-soft p-4 text-sm text-ink-secondary">
+                    No tracked review time this week yet.
+                  </p>
+                ) : (
+                  <p className="mt-5 text-sm text-ink-muted">
+                    Loading tracked review time…
+                  </p>
+                )}
+
+                <div className="mt-5">
+                  <StudyTimerWidget programId={programId} compact />
+                </div>
+              </article>
             </section>
 
             <section
@@ -427,7 +481,7 @@ export default function ProgressPage() {
                     Readiness trend
                   </h2>
                   <p className="mt-1 text-sm text-ink-secondary">
-                    Recorded estimates over the last 14 days
+                    Recorded estimates using the current scoring model over the last 14 days
                   </p>
                 </div>
                 {trendsQuery.isError ? (
@@ -485,108 +539,7 @@ export default function ProgressPage() {
               </article>
             </section>
 
-            <section className="grid gap-4 xl:grid-cols-2">
-              <article className="rounded-[26px] border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-ink">
-                      Review time
-                    </h2>
-                    <p className="mt-1 text-sm text-ink-secondary">
-                      {pomodoroSelected
-                        ? "Automatically synced with your Pomodoro timer (starts on Focus, saves at Break, pauses on Pause)."
-                        : "Manual mode: start, pause, or save your review timer below."}
-                    </p>
-                  </div>
-                  {timeSummary && (
-                    <p className="text-sm font-bold text-ink">
-                      {formatMinutes(timeSummary.weekActiveMinutes)} this week
-                    </p>
-                  )}
-                </div>
-                {plannerQuery.isError && (
-                  <p
-                    role="alert"
-                    className="mt-3 text-xs text-amber-800 dark:text-amber-200"
-                  >
-                    Study technique couldn’t be checked. If you use Pomodoro,
-                    start this review timer once; its breaks save tracked time.
-                    <button
-                      type="button"
-                      onClick={() => void plannerQuery.refetch()}
-                      className="ml-1 font-bold underline underline-offset-2 focus-visible:outline-2"
-                    >
-                      Retry
-                    </button>
-                  </p>
-                )}
-
-                {timeSummaryQuery.isError ? (
-                  <div
-                    role="alert"
-                    className="mt-5 text-sm text-red-700 dark:text-red-300"
-                  >
-                    <p>Review time couldn’t be loaded.</p>
-                    <button
-                      type="button"
-                      onClick={() => void timeSummaryQuery.refetch()}
-                      className="mt-2 font-bold underline underline-offset-2 focus-visible:outline-2"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : timeSummary?.byDay.some((day) => day.activeMinutes > 0) ? (
-                  <div className="mt-5 grid h-32 grid-cols-7 items-end gap-2">
-                    {timeSummary.byDay.map((day) => {
-                      const heightPct =
-                        day.activeMinutes > 0
-                          ? Math.max(
-                              10,
-                              Math.round(
-                                (day.activeMinutes / maxDayMinutes) * 100,
-                              ),
-                            )
-                          : 4;
-                      return (
-                        <div
-                          key={day.date}
-                          className="flex h-full flex-col items-center justify-end gap-2"
-                          aria-label={`${formatDate(day.date)}: ${day.activeMinutes} minutes`}
-                          title={`${formatDate(day.date)}: ${day.activeMinutes} minutes`}
-                        >
-                          <div
-                            className={`w-full max-w-8 rounded-t-lg ${
-                              day.activeMinutes > 0
-                                ? "bg-accent"
-                                : "bg-surface-soft"
-                            }`}
-                            style={{ height: `${heightPct}%` }}
-                          />
-                          <span className="text-[10px] text-ink-muted">
-                            {new Date(`${day.date}T12:00:00`).toLocaleDateString(
-                              undefined,
-                              { weekday: "short" },
-                            )}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : timeSummary ? (
-                  <p className="mt-5 rounded-2xl bg-surface-soft p-4 text-sm text-ink-secondary">
-                    No tracked review time this week yet.
-                  </p>
-                ) : (
-                  <p className="mt-5 text-sm text-ink-muted">
-                    Loading tracked review time…
-                  </p>
-                )}
-
-                <div className="mt-5">
-                  <StudyTimerWidget programId={programId} compact />
-                </div>
-              </article>
-
+            <section className="grid gap-4">
               <article className="rounded-[26px] border border-[var(--border-subtle)] bg-surface p-5 shadow-sm sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>

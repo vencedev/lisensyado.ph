@@ -46,6 +46,7 @@ export interface EngineInput {
   averageSessionMinutes: number;
   subjects: SubjectInput[];
   completedExams: ExamAttemptInput[];
+  latestDiagnosticScorePct?: number | null;
 }
 
 export interface EngagementMetrics {
@@ -195,6 +196,7 @@ export function evaluateAnalyticsAndRecommendations(
       : null;
 
   const examsCompleted = input.completedExams.length;
+  const latestDiagnosticScorePct = input.latestDiagnosticScorePct ?? null;
   const averageExamPct =
     examsCompleted > 0
       ? Math.round(
@@ -247,15 +249,21 @@ export function evaluateAnalyticsAndRecommendations(
     lessonsCompleted > 0 ||
     flashcardsReviewed > 0 ||
     practiceAttemptsCount > 0 ||
-    examsCompleted > 0;
+    examsCompleted > 0 ||
+    latestDiagnosticScorePct !== null;
 
   let readinessScore: number | null = null;
   if (hasAnyLearningEvidence) {
     const lessonRatio = lessonsTotal > 0 ? lessonsCompleted / lessonsTotal : 0;
     const cardRatio =
       flashcardsTotal > 0 ? flashcardsReviewed / flashcardsTotal : 0;
+    // Use the Planner diagnostic until Formal Exam results are available.
     const practiceRatio =
-      practiceAveragePct !== null ? practiceAveragePct / 100 : lessonRatio;
+      examsCompleted === 0 && latestDiagnosticScorePct !== null
+        ? latestDiagnosticScorePct / 100
+        : practiceAveragePct !== null
+          ? practiceAveragePct / 100
+          : lessonRatio;
 
     if (averageExamPct !== null) {
       const w = readinessWeights.withExams;
@@ -276,6 +284,11 @@ export function evaluateAnalyticsAndRecommendations(
       );
     }
     readinessScore = Math.min(100, Math.max(0, readinessScore));
+  }
+
+  if (examsCompleted === 0 && latestDiagnosticScorePct !== null) {
+    confidenceExplanation =
+      'Estimate uses your latest Study Planner diagnostic until Formal Exam results are available.';
   }
 
   // 5. Per-subject breakdown
@@ -322,13 +335,13 @@ export function evaluateAnalyticsAndRecommendations(
   const recommendations: GeneratedRecommendation[] = [];
 
   // Rule 1: Insufficient data -> diagnostic first
-  if (!hasAnyLearningEvidence || examsCompleted === 0) {
+  if (examsCompleted === 0 && latestDiagnosticScorePct === null) {
     recommendations.push({
       recommendationType: 'diagnostic',
       reasonCode: 'DIAGNOSTIC_GAP',
-      title: 'Complete a baseline diagnostic exam',
+      title: 'Complete a Study Planner diagnostic',
       description:
-        'We do not yet have enough exam evidence to estimate your subject strengths reliably. Start with a mock or diagnostic exam.',
+        'We do not yet have a diagnostic or Formal Exam result to estimate your subject strengths reliably. Start with a Study Planner diagnostic.',
       targetType: 'program',
       targetId: input.programId,
       priority: 100,
@@ -337,6 +350,7 @@ export function evaluateAnalyticsAndRecommendations(
         lessonsCompleted,
         practiceAttemptsCount,
         confidenceLevel,
+        latestDiagnosticScorePct,
       },
     });
   }

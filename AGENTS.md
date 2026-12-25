@@ -1,3 +1,5 @@
+
+
 # Lisensyado — Repository Constitution
 
 **Status:** Active baseline. This file is always in scope. See [`GLOSSARY.md`](GLOSSARY.md) for canonical domain terms.

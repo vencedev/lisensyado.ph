@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { components } from "../lib/api.types";
 
-test("does not show the role placeholder while the account is loading", async ({
+test("does not show an incomplete greeting while the account is loading", async ({
   page,
 }) => {
   let releaseAuthResponse: () => void = () => {};
@@ -33,6 +33,7 @@ test("does not show the role placeholder while the account is loading", async ({
   });
 
   await page.goto("/progress");
+  await expect(page.getByText("Welcome", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Reviewee !", { exact: true })).toHaveCount(0);
   releaseAuthResponse();
   await expect(page.getByText("Ganda01 !", { exact: true })).toBeVisible();
@@ -99,7 +100,7 @@ test("does not mistake account API failure for missing onboarding", async ({
   ).toHaveCount(0);
 });
 
-test("does not show a canned next-step card without an active recommendation", async ({
+test("shows the readiness diagnostic action without an active recommendation", async ({
   page,
 }) => {
   await page.route("http://localhost:4000/**", async (route) => {
@@ -117,6 +118,8 @@ test("does not show a canned next-step card without an active recommendation", a
       };
     } else if (pathname === "/auth/portal-access") {
       body = { capabilities: [], staffRoles: [] };
+    } else if (pathname === "/learning/time-sessions/active") {
+      body = null;
     } else if (pathname === "/programs/registrations") {
       body = [{ programId: "program-1", code: "CE", name: "Civil Engineering" }];
     } else if (pathname === "/learning/programs/program-1/overview") {
@@ -160,7 +163,22 @@ test("does not show a canned next-step card without an active recommendation", a
     } else if (pathname === "/planner/programs/program-1") {
       body = { setupCompleted: false, studyTechnique: "normal" };
     } else if (pathname === "/learning/time-sessions/summary") {
-      body = { byDay: [] };
+      body = {
+        fromDate: "2026-12-17",
+        toDate: "2026-12-23",
+        todayActiveSeconds: 0,
+        todayActiveMinutes: 0,
+        weekActiveSeconds: 0,
+        weekActiveMinutes: 0,
+        totalActiveSeconds: 0,
+        totalActiveMinutes: 0,
+        totalSessions: 0,
+        averageSessionMinutes: 0,
+        activeDaysCount: 0,
+        byDay: [],
+        bySubject: [],
+        byActivityType: [],
+      };
     }
 
     await route.fulfill({
@@ -177,13 +195,20 @@ test("does not show a canned next-step card without an active recommendation", a
   await expect(page.getByRole("heading", { name: "Your next best step" })).toHaveCount(
     0,
   );
+  await expect(
+    page.getByRole("link", { name: "Test readiness" }),
+  ).toHaveAttribute("href", "/planner#study-planner-diagnostic-title");
 });
 
-test("progress page highlights recommendations and Topic progress", async ({
+test("progress page waits for readiness analytics and highlights Topic progress", async ({
   page,
 }) => {
   let startedSession: components["schemas"]["TimeSessionDto"] | null = null;
   let startResponseFinished = false;
+  let releaseAnalyticsResponse: () => void = () => {};
+  const analyticsResponseGate = new Promise<void>((resolve) => {
+    releaseAnalyticsResponse = resolve;
+  });
   let releaseStartResponse: () => void = () => {};
   const startResponseGate = new Promise<void>((resolve) => {
     releaseStartResponse = resolve;
@@ -254,7 +279,7 @@ test("progress page highlights recommendations and Topic progress", async ({
         flashcardsTotal: 5,
         examsCompleted: 1,
         averageExamPct: 72,
-        overallReadinessPct: 64,
+        overallReadinessPct: 28,
         subjects: [
           {
             subjectCode: "MSTE",
@@ -269,14 +294,16 @@ test("progress page highlights recommendations and Topic progress", async ({
         recentExams: [],
       };
     } else if (pathname === "/progress/analytics/overview") {
+      await analyticsResponseGate;
       body = {
         programId: "program-1",
         programCode: "CE",
         programName: "Civil Engineering",
         readiness: {
-          readinessScore: 64,
+          readinessScore: 32,
           confidenceLevel: "medium",
           confidenceExplanation: "Based on current activity.",
+          algorithmVersion: "v2",
           mastery: {
             practiceAveragePct: 72,
             practiceAttemptsCount: 3,
@@ -313,7 +340,7 @@ test("progress page highlights recommendations and Topic progress", async ({
             reasonCode: "DIAGNOSTIC_GAP",
             targetType: "program",
             targetId: "program-1",
-            title: "Complete a baseline diagnostic exam",
+            title: "Complete a Study Planner diagnostic",
             description: "Select three Topics in your Study Planner.",
             priority: 1,
             evidenceSnapshot: {},
@@ -337,11 +364,19 @@ test("progress page highlights recommendations and Topic progress", async ({
         },
         {
           snapshotDate: "2026-12-23",
-          readinessScore: 64,
+          readinessScore: 32,
           confidenceLevel: "medium",
           activeMinutes7d: 60,
           lessonsCompleted: 1,
-          algorithmVersion: "v1",
+          algorithmVersion: "v2",
+        },
+        {
+          snapshotDate: "2026-12-24",
+          readinessScore: 48,
+          confidenceLevel: "medium",
+          activeMinutes7d: 75,
+          lessonsCompleted: 1,
+          algorithmVersion: "v2",
         },
       ];
     } else if (pathname === "/planner/programs/program-1") {
@@ -374,6 +409,10 @@ test("progress page highlights recommendations and Topic progress", async ({
     });
   });
 
+  const analyticsRequest = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/progress/analytics/overview",
+  );
   const analyticsLoaded = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/progress/analytics/overview",
@@ -382,8 +421,25 @@ test("progress page highlights recommendations and Topic progress", async ({
     (request) =>
       new URL(request.url()).pathname === "/learning/time-sessions/summary",
   );
-  await page.goto("/progress");
+  try {
+    await page.goto("/progress");
+    await analyticsRequest;
+    await expect(
+      page.getByRole("heading", { name: "Readiness estimate" }),
+    ).toBeVisible();
+    const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
+    expect(headings.indexOf("Review time")).toBe(
+      headings.indexOf("Readiness estimate") + 1,
+    );
+    await expect(
+      page.getByText("Loading your readiness estimate..."),
+    ).toBeVisible();
+    await expect(page.getByText("28%", { exact: true })).toHaveCount(0);
+  } finally {
+    releaseAnalyticsResponse();
+  }
   await analyticsLoaded;
+  await expect(page.getByText("32%", { exact: true })).toBeVisible();
 
   const summaryRequest = await summaryRequestPromise;
   expect(new URL(summaryRequest.url()).searchParams.get("activityType")).toBe(
@@ -394,21 +450,22 @@ test("progress page highlights recommendations and Topic progress", async ({
   await expect(
     page.getByRole("heading", { name: "Readiness estimate" }),
   ).toBeVisible();
+  const readinessCard = page.locator("article").filter({
+    has: page.getByRole("heading", { name: "Readiness estimate" }),
+  });
+  await expect(readinessCard.getByRole("link", { name: "Test readiness" })).toHaveAttribute(
+    "href",
+    "/planner#study-planner-diagnostic-title",
+  );
   await expect(
-    page.getByRole("heading", { name: "Your next best step" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Complete a baseline diagnostic exam"),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Open Study Planner" }),
-  ).toHaveAttribute("href", "/planner");
+    page.getByRole("heading", { name: "Readiness check" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Topic progress" }),
   ).toBeVisible();
   await expect(page.getByText("43% covered")).toBeVisible();
   await expect(
-    page.getByRole("img", { name: "Readiness trend from 58% to 64%" }),
+    page.getByRole("img", { name: "Readiness trend from 32% to 48%" }),
   ).toBeVisible();
   await expect(
     page.getByText(

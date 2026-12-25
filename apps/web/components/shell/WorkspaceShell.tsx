@@ -74,7 +74,7 @@ function WorkspaceShellInner({
   );
   const [clock, setClock] = useState({ time: "--:--:--", date: "" });
   const [greeting, setGreeting] = useState({
-    prefix: "Welcome",
+    prefix: "",
     suffix: "",
   });
 
@@ -257,7 +257,7 @@ function WorkspaceShellInner({
     userNameRef.current = cleanName;
     queueMicrotask(() =>
       setGreeting({
-        prefix: cleanName ? getTimeGreeting() : "Welcome",
+        prefix: cleanName ? getTimeGreeting() : "",
         suffix: cleanName ? `${cleanName} !` : "",
       }),
     );
@@ -788,16 +788,14 @@ function WorkspaceShellInner({
               <div ref={greetingRef} className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
                 {userQuery.isError ? (
                   <span role="alert">Unable to load your profile.</span>
-                ) : (
+                ) : greeting.suffix ? (
                   <>
                     {greeting.prefix}{" "}
-                    {greeting.suffix && (
-                      <span style={{ color: theme.accentSoft }}>
-                        {greeting.suffix}
-                      </span>
-                    )}
+                    <span style={{ color: theme.accentSoft }}>
+                      {greeting.suffix}
+                    </span>
                   </>
-                )}
+                ) : null}
               </div>
               <div className="text-[11px] font-semibold" style={{ color: theme.textMuted }}>
                 <MathText text={title} />
