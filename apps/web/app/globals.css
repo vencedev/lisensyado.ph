@@ -2,6 +2,12 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@supports (min-height: 100dvh) {
+  .min-h-screen {
+    min-height: 100dvh;
+  }
+}
+
 html:has([data-theme]) {
   scroll-padding-top: 9rem;
 }
@@ -38,6 +44,10 @@ html:has([data-theme]) {
 }
 
 @media (width < 48rem) {
+  html:has([data-theme]) {
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
+
   [data-theme]::after {
     inset-block-end: 0;
     z-index: 30;
@@ -137,6 +147,38 @@ body {
   background-size: 20px 20px;
   color: var(--text-primary);
   font-family: var(--font-sans);
+}
+
+@media (pointer: coarse) {
+  :where(
+    button,
+    select,
+    textarea,
+    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+    [role="button"],
+    nav a,
+    label:has(input[type="checkbox"], input[type="radio"])
+  ) {
+    min-block-size: 45px;
+  }
+
+  :where(button, [role="button"], nav a) {
+    min-inline-size: 45px;
+  }
+
+  :where(
+    select,
+    textarea,
+    input:not([type="checkbox"], [type="radio"], [type="hidden"])
+  ) {
+    font-size: 16px;
+    font-size: max(1rem, 1em);
+  }
+
+  :where(label:has(input[type="checkbox"], input[type="radio"])) {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .lisensyado-loading {
