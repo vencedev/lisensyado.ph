@@ -90,6 +90,45 @@ function formatDate(date: string): string {
   });
 }
 
+function getTodayDateString(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+  }).format(new Date());
+}
+
+function addDaysToDateString(dateString: string, days: number): string {
+  const [year, month, day] = dateString.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days))
+    .toISOString()
+    .slice(0, 10);
+}
+
+function getMonthStartDate(dateString: string): string {
+  return `${dateString.slice(0, 7)}-01`;
+}
+
+function addMonthsToDateString(dateString: string, months: number): string {
+  const monthStart = getMonthStartDate(dateString);
+  const date = new Date(`${monthStart}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 10);
+}
+
+function getCalendarGridStartDate(monthStart: string): string {
+  const weekday = new Date(`${monthStart}T00:00:00Z`).getUTCDay();
+  return addDaysToDateString(monthStart, -weekday);
+}
+
+function formatCalendarDate(
+  dateString: string,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  return new Date(`${dateString}T00:00:00Z`).toLocaleDateString(undefined, {
+    ...options,
+    timeZone: "UTC",
+  });
+}
+
 export default function StudyPlannerPage() {
   const queryClient = useQueryClient();
   const {
@@ -111,6 +150,9 @@ export default function StudyPlannerPage() {
   const [activeTopicCode, setActiveTopicCode] = useState("all");
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [selectedScheduleDate, setSelectedScheduleDate] = useState(() =>
+    getTodayDateString(),
+  );
   const [planGenerated, setPlanGenerated] = useState(false);
   const [isCreatePlanOpen, setIsCreatePlanOpen] = useState(false);
   const [isSubscriptionPromptOpen, setIsSubscriptionPromptOpen] =
@@ -291,6 +333,9 @@ export default function StudyPlannerPage() {
   const refreshPlanner = () => {
     void queryClient.invalidateQueries({ queryKey: ["planner", programId] });
     void queryClient.invalidateQueries({
+      queryKey: ["planner", "schedule", programId],
+    });
+    void queryClient.invalidateQueries({
       queryKey: ["planner", "today", programId],
     });
   };
@@ -454,11 +499,72 @@ export default function StudyPlannerPage() {
     );
   const scheduleIsReady =
     attempt?.status === "submitted" && (planGenerated || planMatchesDiagnostic);
+  const todayDate = getTodayDateString();
+  const currentMonthStart = getMonthStartDate(todayDate);
+  const calendarMonthStart = getMonthStartDate(selectedScheduleDate);
+  const calendarGridStart = getCalendarGridStartDate(calendarMonthStart);
+  const calendarGridEnd = addDaysToDateString(calendarGridStart, 41);
+  const lastScheduleDate = planner?.boardExamDate
+    ? planner.boardExamDate < todayDate
+      ? todayDate
+      : planner.boardExamDate
+    : addDaysToDateString(todayDate, 6);
+  const lastCalendarMonthStart = getMonthStartDate(lastScheduleDate);
+  const scheduleRangeEnd =
+    calendarGridEnd > lastScheduleDate
+      ? lastScheduleDate
+      : calendarGridEnd;
+  const calendarDates = Array.from({ length: 42 }, (_, index) =>
+    addDaysToDateString(calendarGridStart, index),
+  );
+  const scheduleQuery = useQuery({
+    queryKey: ["planner", "schedule", programId, calendarMonthStart],
+    enabled: Boolean(programId && scheduleIsReady),
+    queryFn: async () => {
+      if (!programId) throw new Error("Program not found");
+      const res = await api.GET(
+        "/planner/programs/{programId}/schedule",
+        {
+          params: {
+            path: { programId },
+            query: {
+              startDate: calendarGridStart,
+              endDate: scheduleRangeEnd,
+            },
+          },
+        },
+      );
+      if (res.error || !res.data) {
+        throw new Error("Unable to load your schedule");
+      }
+      return res.data;
+    },
+  });
+  const scheduleItemsByDate = new Map<
+    string,
+    StudyPlanner["schedule"]
+  >();
+  for (const item of scheduleQuery.data ?? []) {
+    const items = scheduleItemsByDate.get(item.scheduledDate) ?? [];
+    items.push(item);
+    scheduleItemsByDate.set(item.scheduledDate, items);
+  }
+  const selectedDaySchedule =
+    scheduleItemsByDate.get(selectedScheduleDate) ?? [];
+  const canGoToPreviousMonth = calendarMonthStart > currentMonthStart;
+  const canGoToNextMonth = calendarMonthStart < lastCalendarMonthStart;
   const activeTopic = selectedTopics.find(
     (topic) => topic.code === currentQuestion?.subjectCode,
   );
   const loading =
     programLoading || plannerQuery.isLoading || diagnosticQuery.isLoading;
+
+  useEffect(() => {
+    if (loading || window.location.hash !== "#study-planner-schedule") return;
+    document
+      .getElementById("study-planner-schedule")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loading]);
 
   return (
     <WorkspaceShell title="Study Planner">
@@ -1387,8 +1493,9 @@ export default function StudyPlannerPage() {
             </section>
 
             <section
+              id="study-planner-schedule"
               aria-labelledby="study-planner-schedule-title"
-              className="overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
+              className="scroll-mt-24 overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-surface shadow-sm"
             >
               <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
                 <h2
@@ -1406,7 +1513,9 @@ export default function StudyPlannerPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-[10px]">
                       <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 font-semibold text-ink">
-                        {planner.schedule.length} study activities
+                        {scheduleQuery.data
+                          ? `${scheduleQuery.data.length} activities in view`
+                          : "Loading schedule..."}
                       </span>
                       <span className="rounded-full border border-[var(--border-subtle)] bg-canvas px-2.5 py-1 font-semibold text-ink">
                         {averageLessonsPerDay || "—"} lessons/day
@@ -1431,63 +1540,229 @@ export default function StudyPlannerPage() {
                         : "Set date in profile"}
                     </span>
                   </div>
-                  {planner.schedule.length > 0 ? (
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {planner.schedule.map((item) => {
-                        const topic = reportTopics.find(
-                          (result) => result.subjectCode === item.subjectCode,
-                        );
-                        const activityLabel =
-                          item.itemType === "practice"
-                            ? "Practice problems"
-                            : item.itemType === "flashcards"
-                              ? "Flashcards"
-                              : item.itemType === "mock_exam"
-                                ? "Mock exam"
-                                : "Lesson";
-                        const color =
-                          topic && topic.accuracyPct < 60
-                            ? "border-l-red-500 bg-red-500/10"
-                            : topic && topic.accuracyPct < 80
-                              ? "border-l-amber-500 bg-amber-500/10"
-                              : "border-l-teal-600 bg-teal-600/10";
-                        return (
-                          <article
-                            key={item.id}
-                            className={`rounded-xl border border-[var(--border-subtle)] border-l-4 p-3 ${color}`}
+                  <div className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-3 sm:p-4">
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-ink">
+                        {formatCalendarDate(calendarMonthStart, {
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </p>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Previous month"
+                          disabled={!canGoToPreviousMonth}
+                          onClick={() =>
+                            setSelectedScheduleDate(
+                              addMonthsToDateString(calendarMonthStart, -1),
+                            )
+                          }
+                          className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-xs font-semibold text-ink-secondary transition hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedScheduleDate === todayDate}
+                          onClick={() => setSelectedScheduleDate(todayDate)}
+                          className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] font-semibold text-ink-secondary transition hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Next month"
+                          disabled={!canGoToNextMonth}
+                          onClick={() =>
+                            setSelectedScheduleDate(
+                              addMonthsToDateString(calendarMonthStart, 1),
+                            )
+                          }
+                          className="rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-xs font-semibold text-ink-secondary transition hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          ›
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] pb-1">
+                      {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
+                        (day) => (
+                          <span
+                            key={day}
+                            className="py-1 text-center text-[9px] font-bold uppercase tracking-wide text-ink-muted"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10px] font-bold text-ink-secondary">
-                                {formatDate(item.scheduledDate)}
-                              </span>
-                              <span className="flex items-center gap-1.5">
+                            {day}
+                          </span>
+                        ),
+                      )}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Schedule calendar dates"
+                      className="grid grid-cols-7 gap-px overflow-hidden rounded-b-xl border-x border-b border-[var(--border-subtle)] bg-[var(--border-subtle)]"
+                    >
+                      {calendarDates.map((date) => {
+                        const isSelected = selectedScheduleDate === date;
+                        const isToday = todayDate === date;
+                        const isCurrentMonth =
+                          date.slice(0, 7) === calendarMonthStart.slice(0, 7);
+                        const isAvailable =
+                          date >= currentMonthStart && date <= lastScheduleDate;
+                        const dateActivities =
+                          scheduleItemsByDate.get(date) ?? [];
+                        const activityCount = dateActivities.length;
+                        return (
+                          <button
+                            key={date}
+                            type="button"
+                            data-calendar-date={date}
+                            aria-label={`${formatCalendarDate(date, {
+                              weekday: "long",
+                              month: "long",
+                              year: "numeric",
+                              day: "numeric",
+                            })}, ${activityCount} scheduled activities`}
+                            aria-pressed={isSelected}
+                            aria-current={isToday ? "date" : undefined}
+                            disabled={!isAvailable}
+                            onClick={() => setSelectedScheduleDate(date)}
+                            className={`flex min-h-14 min-w-0 flex-col items-start px-1.5 py-1 text-left transition sm:min-h-24 sm:px-2 ${
+                              isSelected
+                                ? "bg-accent text-white"
+                                : isCurrentMonth
+                                  ? "bg-canvas text-ink hover:bg-surface"
+                                  : "bg-canvas/70 text-ink-muted hover:bg-surface"
+                            } disabled:cursor-not-allowed disabled:opacity-35`}
+                          >
+                            <span
+                              className={`flex h-5 min-w-5 items-center justify-center rounded-full text-[10px] font-semibold ${
+                                isToday && !isSelected
+                                  ? "bg-accent text-white"
+                                  : ""
+                              }`}
+                            >
+                              {Number(date.slice(8, 10))}
+                            </span>
+                            <span className="mt-1 flex gap-0.5 sm:hidden">
+                              {dateActivities.slice(0, 3).map((item) => (
+                                <span
+                                  key={item.id}
+                                  aria-hidden="true"
+                                  className={`h-1 w-1 rounded-full ${
+                                    isSelected ? "bg-white" : "bg-accent"
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                            <span className="mt-1 hidden w-full space-y-0.5 sm:block">
+                              {dateActivities.slice(0, 2).map((item) => (
+                                <span
+                                  key={item.id}
+                                  className={`block truncate rounded px-1 py-0.5 text-left text-[9px] leading-tight ${
+                                    isSelected
+                                      ? "bg-white/15 text-white"
+                                      : "bg-accent/10 text-accent"
+                                  }`}
+                                >
+                                  {item.title.replace(/^Study Lesson: /, "")}
+                                </span>
+                              ))}
+                              {activityCount > 2 && (
+                                <span className="block px-1 text-[9px] text-ink-muted">
+                                  +{activityCount - 2} more
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-bold text-ink">
+                        {formatCalendarDate(selectedScheduleDate, {
+                          weekday: "long",
+                          month: "long",
+                          day: "numeric",
+                        })}
+                      </h3>
+                      <span className="text-[10px] font-semibold text-ink-secondary">
+                        {selectedDaySchedule.length}{" "}
+                        {selectedDaySchedule.length === 1
+                          ? "activity"
+                          : "activities"}
+                      </span>
+                    </div>
+                    {scheduleQuery.isLoading ? (
+                      <p role="status" className="text-xs text-ink-secondary">
+                        Loading this month’s schedule...
+                      </p>
+                    ) : scheduleQuery.isError ? (
+                      <p
+                        role="alert"
+                        className="rounded-xl bg-red-50 p-3 text-xs text-red-800"
+                      >
+                        {getErrorMessage(
+                          scheduleQuery.error,
+                          "Unable to load your schedule.",
+                        )}
+                      </p>
+                    ) : selectedDaySchedule.length > 0 ? (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {selectedDaySchedule.map((item) => {
+                          const topic = reportTopics.find(
+                            (result) =>
+                              result.subjectCode === item.subjectCode,
+                          );
+                          const activityLabel =
+                            item.itemType === "practice"
+                              ? "Practice problems"
+                              : item.itemType === "flashcards"
+                                ? "Flashcards"
+                                : item.itemType === "mock_exam"
+                                  ? "Mock exam"
+                                  : "Lesson";
+                          const color =
+                            topic && topic.accuracyPct < 60
+                              ? "border-l-red-500 bg-red-500/10"
+                              : topic && topic.accuracyPct < 80
+                                ? "border-l-amber-500 bg-amber-500/10"
+                                : "border-l-teal-600 bg-teal-600/10";
+                          return (
+                            <article
+                              key={item.id}
+                              className={`rounded-xl border border-[var(--border-subtle)] border-l-4 p-3 ${color}`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
                                 <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">
                                   {activityLabel}
                                 </span>
                                 <span className="text-[10px] font-bold text-ink">
                                   {item.subjectCode}
                                 </span>
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs font-semibold text-ink">
-                              {item.title.replace(/^Study Lesson: /, "")}
-                            </p>
-                            <p className="mt-1 text-[10px] text-ink-secondary">
-                              {item.targetMinutes} min ·{" "}
-                              {planner.studyTechnique === "normal"
-                                ? "Normal mode"
-                                : "Pomodoro"}
-                            </p>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary">
-                      No incomplete, accessible lessons are scheduled. Update
-                      the plan after adding lessons or recording new results.
-                    </p>
-                  )}
+                              </div>
+                              <p className="mt-1 text-xs font-semibold text-ink">
+                                {item.title.replace(/^Study Lesson: /, "")}
+                              </p>
+                              <p className="mt-1 text-[10px] text-ink-secondary">
+                                {item.targetMinutes} min ·{" "}
+                                {planner.studyTechnique === "normal"
+                                  ? "Normal mode"
+                                  : "Pomodoro"}
+                              </p>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary">
+                        No study activities scheduled for this date. Choose
+                        another date to view your plan.
+                      </p>
+                    )}
+                  </div>
                   <p className="rounded-xl border border-[var(--border-subtle)] bg-canvas p-3 text-[11px] text-ink-secondary">
                     The adaptive schedule updates daily at 12:05 AM Manila time,
                     and whenever your exam date or diagnostic results change.

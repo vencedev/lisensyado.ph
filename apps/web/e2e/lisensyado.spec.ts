@@ -3120,27 +3120,24 @@ test.describe("Lisensyado E2E journeys", () => {
       0,
     );
     await expect(menu.getByText("profile-test@lisensyado.ph")).toBeVisible();
-    await expect(menu.getByRole("link", { name: "Billing" })).toHaveAttribute(
+    await expect(
+      menu.getByRole("link", { name: "My schedule" }),
+    ).toHaveAttribute(
       "href",
-      "/billing#billing",
+      "/planner#study-planner-schedule",
     );
     await expect(menu.getByRole("link", { name: "Chat" })).toHaveCount(0);
-    await menu.getByRole("link", { name: "Billing" }).click();
-    await expect(page).toHaveURL(/\/billing#billing$/);
-    await expect(
-      page.getByRole("heading", { name: "Subscription & QR Payment" }),
-    ).toBeVisible();
 
-    await page
-      .getByRole("button", { name: "Open profile menu for PT" })
-      .click();
     await page
       .getByRole("dialog", { name: "Profile menu" })
       .getByRole("link", { name: "Account settings" })
       .click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(
-      page.getByRole("textbox", { name: "Target exam date" }),
+      page.getByRole("textbox", {
+        name: "Target exam date",
+        exact: true,
+      }),
     ).toHaveAttribute("type", "date");
 
     await page
@@ -3943,6 +3940,7 @@ test.describe("Lisensyado E2E journeys", () => {
     let attemptStarted = false;
     let attemptSubmitted = false;
     let attemptQuestions = questions;
+    let lastGeneratedQuestionCount = 0;
     const makeAttempt = () => {
       const correctCount = attemptQuestions.filter(
         (question) =>
@@ -4022,6 +4020,7 @@ test.describe("Lisensyado E2E journeys", () => {
       }
       if (pathname === "/learning/practice/attempts" && method === "POST") {
         const body = route.request().postDataJSON();
+        lastGeneratedQuestionCount = body.questionCount;
         attemptStarted = true;
         attemptQuestions = questions.filter((question) =>
           body.questionIds.includes(question.id),
@@ -4178,6 +4177,46 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(
       page.getByRole("button", { name: /Generate Random Practice \(1\)/i }),
     ).toBeVisible();
+
+    await page.goto("/practice?lessonId=lesson-1");
+    const filteredQuestionCount = page.getByLabel(
+      "Custom question count for Integral Calculus 1",
+    );
+    await expect(filteredQuestionCount).toBeVisible();
+    await filteredQuestionCount.fill("1");
+    await expect(
+      page.getByRole("button", { name: /Generate Random Practice \(1\)/i }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: /Generate Random Practice \(1\)/i })
+      .click();
+    const filteredModeDialog = page.getByRole("dialog", {
+      name: "Choose practice mode",
+    });
+    await filteredModeDialog
+      .getByRole("radio", { name: /Timed practice \(Board Exam mode\)/i })
+      .check();
+    await filteredModeDialog
+      .getByRole("button", { name: "Start timed practice" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Random Practice (1 question)" }),
+    ).toBeVisible();
+    expect(lastGeneratedQuestionCount).toBe(1);
+    attemptStarted = false;
+    attemptSubmitted = false;
+    attemptQuestions = questions;
+    activeExpiresAt = "";
+    await page.goto("/practice");
+    await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
+    await expect(topicDialog).toBeVisible();
+    await topicDialog
+      .getByRole("checkbox", { name: /Step 1 · MSTE Integral Calculus 1/ })
+      .check();
+    await topicDialog
+      .getByLabel("Custom question count for Integral Calculus 1")
+      .fill("1");
+    await topicDialog.getByRole("button", { name: "Close" }).click();
 
     await page
       .getByRole("button", { name: /Past Board Exams Only/i })

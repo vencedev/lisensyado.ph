@@ -13,7 +13,9 @@ One of the built-in access categories **Admin** or **Reviewee**. A **User** may 
 _Avoid_: Staff role
 
 **Reviewee**:
-A **User** registered in one or more **Programs** to prepare for and take licensure review and exams.
+A **User** registered in one **Program** at a time to prepare for and take
+licensure review and exams. A Reviewee may request to change their registered
+Program.
 _Avoid_: Candidate, student, examinee
 
 **Program**:

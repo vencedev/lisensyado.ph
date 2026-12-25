@@ -160,11 +160,11 @@ export function ProfileMenu({
               Account settings
             </Link>
             <Link
-              href="/billing#billing"
+              href="/planner#study-planner-schedule"
               onClick={() => setIsOpen(false)}
               className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-accent"
             >
-              Billing
+              My schedule
             </Link>
             <Link
               href="/leaderboards"

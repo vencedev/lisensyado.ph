@@ -450,6 +450,30 @@ function PracticeCenter() {
     });
   }
 
+  function renderLessonQuestionLimit(card: (typeof lessonCards)[number]) {
+    const rawLimit = lessonQuestionLimits[card.id] ?? "";
+    return (
+      <label className="flex shrink-0 flex-col items-end gap-0.5 text-[10px] font-semibold text-ink-secondary">
+        Use qty
+        <input
+          type="number"
+          min={1}
+          max={card.questions.length}
+          placeholder={`All (${card.questions.length})`}
+          aria-label={`Custom question count for ${card.title}`}
+          value={rawLimit}
+          onChange={(e) =>
+            setLessonQuestionLimits((prev) => ({
+              ...prev,
+              [card.id]: e.target.value,
+            }))
+          }
+          className="w-20 rounded-lg border border-[var(--border-subtle)] bg-canvas px-2 py-1 text-right text-xs text-ink"
+        />
+      </label>
+    );
+  }
+
   function renderGeneratorTopic(topic: SubjectTreeNode) {
     const subtree = topicSubtreeIds(topic);
     const branchIds = lessonCardIdsForTopic(topic);
@@ -522,7 +546,6 @@ function PracticeCenter() {
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {directLessons.map((card, idx) => {
               const checked = effectiveSelectedLessonIds.includes(card.id);
-              const rawLimit = lessonQuestionLimits[card.id] ?? "";
               return (
                 <div
                   key={card.id}
@@ -561,26 +584,7 @@ function PracticeCenter() {
                       </p>
                     </div>
                   </label>
-                  {checked && (
-                    <label className="flex shrink-0 flex-col items-end gap-0.5 text-[10px] font-semibold text-ink-secondary">
-                      Use qty
-                      <input
-                        type="number"
-                        min={1}
-                        max={card.questions.length}
-                        placeholder={`All (${card.questions.length})`}
-                        aria-label={`Custom question count for ${card.title}`}
-                        value={rawLimit}
-                        onChange={(e) =>
-                          setLessonQuestionLimits((prev) => ({
-                            ...prev,
-                            [card.id]: e.target.value,
-                          }))
-                        }
-                        className="w-20 rounded-lg border border-[var(--border-subtle)] bg-canvas px-2 py-1 text-right text-xs text-ink"
-                      />
-                    </label>
-                  )}
+                  {checked && renderLessonQuestionLimit(card)}
                 </div>
               );
             })}
@@ -1216,43 +1220,46 @@ function PracticeCenter() {
                         card.id,
                       );
                       return (
-                        <label
+                        <div
                           key={card.id}
-                          className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs ${
+                          className={`flex min-w-0 items-start justify-between gap-2.5 rounded-xl border p-3 text-xs ${
                             checked
                               ? "border-accent bg-surface-soft/50"
                               : "border-[var(--border-subtle)] bg-canvas"
                           }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={Boolean(requestedLessonId)}
-                            onChange={() =>
-                              setSelectedLessonIds((prev) =>
-                                checked
-                                  ? prev.filter((id) => id !== card.id)
-                                  : [...prev, card.id],
-                              )
-                            }
-                            className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
-                          />
-                          <div className="min-w-0">
-                            <span className="font-bold text-accent">
-                              {card.subjectCode}
-                            </span>
-                            <p className="font-semibold text-ink truncate">
-                              {card.title}
-                            </p>
-                            <p className="text-[11px] text-ink-muted">
-                              {card.questions.length} question
-                              {card.questions.length === 1 ? "" : "s"}
-                              {card.pastBoardCount > 0
-                                ? ` · ${card.pastBoardCount} past board`
-                                : ""}
-                            </p>
-                          </div>
-                        </label>
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={Boolean(requestedLessonId)}
+                              onChange={() =>
+                                setSelectedLessonIds((prev) =>
+                                  checked
+                                    ? prev.filter((id) => id !== card.id)
+                                    : [...prev, card.id],
+                                )
+                              }
+                              className="mt-0.5 h-4 w-4 accent-[#3E5F44]"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-bold text-accent">
+                                {card.subjectCode}
+                              </span>
+                              <p className="font-semibold text-ink truncate">
+                                {card.title}
+                              </p>
+                              <p className="text-[11px] text-ink-muted">
+                                {card.questions.length} question
+                                {card.questions.length === 1 ? "" : "s"}
+                                {card.pastBoardCount > 0
+                                  ? ` · ${card.pastBoardCount} past board`
+                                  : ""}
+                              </p>
+                            </div>
+                          </label>
+                          {checked && renderLessonQuestionLimit(card)}
+                        </div>
                       );
                     })}
                   </div>

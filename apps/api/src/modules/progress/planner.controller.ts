@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import {
   GenerateAdaptivePlanDto,
   LogStudySessionDto,
   StudyPlanItemDto,
+  StudyPlanScheduleRangeQueryDto,
   StudyPlannerDto,
   TodayRecommendationsDto,
   UpdateSubjectTargetDto,
@@ -48,6 +50,20 @@ export class PlannerController {
     @Param('programId', ParseUUIDPipe) programId: string,
   ): Promise<StudyPlannerDto> {
     return this.plannerService.getStudyPlanner(req.user.id, programId);
+  }
+
+  @Get('programs/:programId/schedule')
+  @ApiOkResponse({ type: StudyPlanItemDto, isArray: true })
+  getStudyPlanSchedule(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Query() range: StudyPlanScheduleRangeQueryDto,
+  ): Promise<StudyPlanItemDto[]> {
+    return this.plannerService.getStudyPlanSchedule(
+      req.user.id,
+      programId,
+      range,
+    );
   }
 
   @Put('programs/:programId/targets')

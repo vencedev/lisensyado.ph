@@ -374,6 +374,12 @@ export function FloatingPomodoroTimer({
     y: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timeoutId = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const updateTimerState = useCallback(
     (updater: (prev: PersistedPomodoroState) => PersistedPomodoroState) => {
       setTimerState((prev) => {

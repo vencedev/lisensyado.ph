@@ -38,7 +38,6 @@ Do not assume unconfirmed product behavior, pricing, role permissions, tenancy r
 14. **Topic UI changes.** Read and follow [`docs/specifications/features/FEAT-courses-recursive-topics.md`](docs/specifications/features/FEAT-courses-recursive-topics.md), including its root-only learner summary/filter/selector rule and its hierarchical browse/authoring exception.
 
 ## Before every task
-
 - Identify the user-visible outcome and acceptance criteria.
 - Inspect relevant code and current git state.
 - Read this file plus the narrowest applicable nested instructions.

@@ -8,26 +8,35 @@ async function setupPomodoroBreak(
   sessionStatus: SessionStatus,
   startResponseDelayMs = 0,
   stopResponseDelayMs = 0,
+  initialBreakExpired = false,
 ) {
-  await page.addInitScript((initialStatus) => {
-    if (localStorage.getItem("lisensyado_pomodoro_state_v1")) return;
-    localStorage.setItem(
-      "lisensyado_pomodoro_state_v1",
-      JSON.stringify({
-        running: true,
-        phase: initialStatus === "paused" ? "short_break" : "focus",
-        endAtMs:
-          initialStatus === "active" ? Date.now() - 1000 : Date.now() + 300_000,
-        pausedSecondsLeft: null,
-        completedFocusCycles: 0,
-        autoStartNext: true,
-        expanded: true,
-        collapsedToDot: false,
-        layoutPreferenceSet: true,
-        keepScreenAwake: false,
-      }),
-    );
-  }, sessionStatus);
+  await page.addInitScript(
+    ({ initialStatus, breakExpired }) => {
+      if (localStorage.getItem("lisensyado_pomodoro_state_v1")) return;
+      localStorage.setItem(
+        "lisensyado_pomodoro_state_v1",
+        JSON.stringify({
+          running: true,
+          phase:
+            initialStatus === "paused" || breakExpired
+              ? "short_break"
+              : "focus",
+          endAtMs:
+            initialStatus === "active" || breakExpired
+              ? Date.now() - 1000
+              : Date.now() + 300_000,
+          pausedSecondsLeft: null,
+          completedFocusCycles: 0,
+          autoStartNext: true,
+          expanded: true,
+          collapsedToDot: false,
+          layoutPreferenceSet: true,
+          keepScreenAwake: false,
+        }),
+      );
+    },
+    { initialStatus: sessionStatus, breakExpired: initialBreakExpired },
+  );
 
   const sessionId = "22222222-2222-4222-8222-222222222222";
   const now = new Date().toISOString();
@@ -269,6 +278,21 @@ async function setupPomodoroBreak(
     releaseStartResponse: () => releaseStartResponse(),
   };
 }
+
+test("Pomodoro completion notice disappears without refreshing", async ({
+  page,
+}) => {
+  await setupPomodoroBreak(page, "none", 0, 0, true);
+  await page.goto("/progress");
+
+  const notice = page.getByText("Break finished. Ready to focus again!", {
+    exact: true,
+  });
+  await expect(notice).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCount(0, { timeout: 7_000 });
+});
 
 test("Pomodoro breaks save review time and start a new session when focus returns", async ({
   page,
