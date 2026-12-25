@@ -165,6 +165,9 @@ export function LessonPracticePanel({
       if (res.error || !res.data) {
         throw new Error("Unable to load lesson practice problems.");
       }
+      if (!Array.isArray(res.data.questions)) {
+        throw new Error("Invalid lesson practice response.");
+      }
       return res.data;
     },
   });
@@ -211,8 +214,16 @@ export function LessonPracticePanel({
     );
   }
 
-  if (practiceQuery.isError || !practiceQuery.data) {
-    return null;
+  if (
+    practiceQuery.isError ||
+    !practiceQuery.data ||
+    !Array.isArray(practiceQuery.data.questions)
+  ) {
+    return (
+      <p role="alert" className="text-xs text-red-700">
+        Unable to load lesson practice problems. Please refresh and try again.
+      </p>
+    );
   }
 
   const { questions, progress } = practiceQuery.data;
