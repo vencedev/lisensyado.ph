@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -10,8 +11,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -32,6 +35,7 @@ import {
   LearningTrailEntryDto,
   LessonDocumentSearchResultDto,
   LessonFlashcardDto,
+  LessonInlineQuestionDto,
   PracticeResultDto,
   LessonPracticeSetDto,
   LessonPracticeSubmitResultDto,
@@ -66,6 +70,40 @@ export class LearningController {
     @Param('lessonId', ParseUUIDPipe) lessonId: string,
   ) {
     return this.learningService.getLessonDocument(req.user.id, lessonId);
+  }
+
+  @Get('lessons/:lessonId/assets/:assetId')
+  async streamLessonAsset(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Headers('range') rangeHeader: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    const asset = await this.learningService.streamLessonAsset(
+      req.user.id,
+      lessonId,
+      assetId,
+      rangeHeader,
+    );
+    response.status(asset.statusCode).set({
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, no-store',
+      'Content-Length': String(asset.contentLength),
+      'Content-Type': asset.contentType,
+      'X-Content-Type-Options': 'nosniff',
+      ...(asset.contentRange ? { 'Content-Range': asset.contentRange } : {}),
+    });
+    asset.body.pipe(response);
+  }
+
+  @Get('lessons/:lessonId/inline-questions')
+  @ApiOkResponse({ type: [LessonInlineQuestionDto] })
+  getLessonInlineQuestions(
+    @Req() req: AuthenticatedRequest,
+    @Param('lessonId', ParseUUIDPipe) lessonId: string,
+  ): Promise<LessonInlineQuestionDto[]> {
+    return this.learningService.getLessonInlineQuestions(req.user.id, lessonId);
   }
 
   @Get('lessons/:lessonId/annotations')

@@ -77,6 +77,9 @@ export class AuthoringLessonDto {
   bodyMarkdown!: string;
 
   @ApiProperty()
+  isPublished!: boolean;
+
+  @ApiProperty()
   isFreePreview!: boolean;
 
   @ApiProperty()
@@ -365,6 +368,224 @@ export class UpdateLessonDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+}
+
+export class CreateLessonDraftDto extends CreateLessonDto {
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
+  @IsOptional()
+  @IsObject()
+  document?: Record<string, unknown>;
+}
+
+export class SaveLessonDraftDto {
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @ApiProperty()
+  @IsUUID()
+  subjectId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  title!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  summary!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  bodyMarkdown!: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  isFreePreview!: boolean;
+
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  @Max(600)
+  estimatedMinutes!: number;
+
+  @ApiProperty()
+  @IsInt()
+  @Min(0)
+  sortOrder!: number;
+
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  @IsDefined()
+  @IsObject()
+  document!: Record<string, unknown>;
+}
+
+export class LessonDraftMetadataDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  subjectId!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  summary!: string;
+
+  @ApiProperty()
+  bodyMarkdown!: string;
+
+  @ApiProperty()
+  isFreePreview!: boolean;
+
+  @ApiProperty()
+  estimatedMinutes!: number;
+
+  @ApiProperty()
+  sortOrder!: number;
+
+  @ApiProperty()
+  isPublished!: boolean;
+}
+
+export class LessonDraftDto {
+  @ApiProperty({ type: LessonDraftMetadataDto })
+  lesson!: LessonDraftMetadataDto;
+
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  document!: Record<string, unknown>;
+
+  @ApiProperty()
+  version!: number;
+
+  @ApiProperty()
+  updatedAt!: string;
+
+  @ApiProperty()
+  lockAcquired!: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  lockOwner!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lockExpiresAt!: string | null;
+}
+
+export class LessonEditorLockDto {
+  @ApiProperty()
+  acquired!: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  lockOwner!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lockExpiresAt!: string | null;
+}
+
+export class PublishLessonDraftDto {
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @ApiProperty()
+  @IsBoolean()
+  confirmSharedUpdates!: boolean;
+}
+
+export class LessonPublishImpactDto {
+  @ApiProperty({ type: [Object] })
+  sharedItems!: Array<{
+    id: string;
+    type: 'question' | 'flashcard';
+    linkedLessons: string[];
+    linkedExams: string[];
+  }>;
+}
+
+export class LessonAssetUploadRequestDto {
+  @ApiProperty({ enum: ['image', 'video', 'caption'] })
+  @IsIn(['image', 'video', 'caption'])
+  type!: 'image' | 'video' | 'caption';
+
+  @ApiProperty({ maxLength: 160 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiProperty({ enum: ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'text/vtt'] })
+  @IsIn(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'text/vtt'])
+  @IsString()
+  contentType!: string;
+
+  @ApiProperty({ minimum: 1, maximum: MAX_LESSON_MATERIAL_CONTENT_LENGTH })
+  @IsInt()
+  @Min(1)
+  @Max(MAX_LESSON_MATERIAL_CONTENT_LENGTH)
+  contentLength!: number;
+}
+
+export class LessonAssetUploadUrlDto {
+  @ApiProperty()
+  uploadUrl!: string;
+
+  @ApiProperty()
+  objectKey!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  assetId!: string;
+}
+
+export class CreateLessonAssetDto {
+  @ApiProperty({ enum: ['image', 'video', 'caption'] })
+  @IsIn(['image', 'video', 'caption'])
+  type!: 'image' | 'video' | 'caption';
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  objectKey!: string;
+}
+
+export class LessonAssetDto {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty({ enum: ['image', 'video', 'caption'] })
+  type!: 'image' | 'video' | 'caption';
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  contentType!: string;
+
+  @ApiProperty()
+  contentLength!: number;
+
+  @ApiProperty()
+  url!: string;
+}
+
+export class AssessmentItemLockDto {
+  @ApiProperty({ enum: ['question', 'flashcard'] })
+  @IsIn(['question', 'flashcard'])
+  itemType!: 'question' | 'flashcard';
+
+  @ApiProperty()
+  @IsUUID()
+  itemId!: string;
 }
 
 export class CreateQuestionDto {

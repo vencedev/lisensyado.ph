@@ -1342,6 +1342,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/lessons/{lessonId}/assets/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_streamLessonAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/learning/lessons/{lessonId}/inline-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LearningController_getLessonInlineQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/lessons/{lessonId}/annotations": {
         parameters: {
             query?: never;
@@ -1864,6 +1896,118 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ContentController_createLesson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_createLessonDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/editor-lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_acquireLessonEditorLock"];
+        delete: operations["ContentController_releaseLessonEditorLock"];
+        options?: never;
+        head?: never;
+        patch: operations["ContentController_renewLessonEditorLock"];
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContentController_getLessonDraft"];
+        put: operations["ContentController_saveLessonDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/draft/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_publishLessonDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/assessment-locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_acquireAssessmentLock"];
+        delete: operations["ContentController_releaseAssessmentLock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/assets/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ContentController_createLessonAssetUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/content/lessons/{lessonId}/assets/{assetId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContentController_previewLessonAsset"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3554,6 +3698,15 @@ export interface components {
             /** @default 0 */
             unreadNotificationsCount: number;
         };
+        LessonInlineQuestionDto: {
+            /** Format: uuid */
+            id: string;
+            sourceItemId: string | null;
+            /** @enum {string} */
+            type: "mcq" | "numerical";
+            prompt: string;
+            choices: string[];
+        };
         CreateLessonAnnotationDto: {
             /** @enum {string} */
             kind: "highlight" | "marker" | "bookmark" | "markdown-note";
@@ -3591,6 +3744,7 @@ export interface components {
         LessonPracticeQuestionDto: {
             /** Format: uuid */
             id: string;
+            sourceItemId: string | null;
             /** Format: uuid */
             sourceLessonId: string | null;
             type: string;
@@ -3901,6 +4055,7 @@ export interface components {
             title: string;
             summary: string;
             bodyMarkdown: string;
+            isPublished: boolean;
             isFreePreview: boolean;
             estimatedMinutes: number;
             sortOrder: number;
@@ -3935,7 +4090,7 @@ export interface components {
             questions: components["schemas"]["AuthoringQuestionDto"][];
             flashcards: components["schemas"]["AuthoringFlashcardDto"][];
         };
-        CreateLessonDto: {
+        CreateLessonDraftDto: {
             subjectId: string;
             title: string;
             summary: string;
@@ -3946,6 +4101,72 @@ export interface components {
             estimatedMinutes: number;
             /** @default 0 */
             sortOrder: number;
+            document?: {
+                [key: string]: unknown;
+            };
+        };
+        LessonDraftMetadataDto: {
+            id: string;
+            subjectId: string;
+            title: string;
+            summary: string;
+            bodyMarkdown: string;
+            isFreePreview: boolean;
+            estimatedMinutes: number;
+            sortOrder: number;
+            isPublished: boolean;
+        };
+        LessonDraftDto: {
+            lesson: components["schemas"]["LessonDraftMetadataDto"];
+            document: {
+                [key: string]: unknown;
+            };
+            version: number;
+            updatedAt: string;
+            lockAcquired: boolean;
+            lockOwner: string | null;
+            lockExpiresAt: string | null;
+        };
+        LessonEditorLockDto: {
+            acquired: boolean;
+            lockOwner: string | null;
+            lockExpiresAt: string | null;
+        };
+        SaveLessonDraftDto: {
+            version: number;
+            subjectId: string;
+            title: string;
+            summary: string;
+            bodyMarkdown: string;
+            isFreePreview: boolean;
+            estimatedMinutes: number;
+            sortOrder: number;
+            document: {
+                [key: string]: unknown;
+            };
+        };
+        PublishLessonDraftDto: {
+            version: number;
+            confirmSharedUpdates: boolean;
+        };
+        AssessmentItemLockDto: {
+            /** @enum {string} */
+            itemType: "question" | "flashcard";
+            itemId: string;
+        };
+        LessonAssetUploadRequestDto: {
+            /** @enum {string} */
+            type: "image" | "video" | "caption";
+            title: string;
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "text/vtt";
+            contentLength: number;
+        };
+        LessonAssetUploadUrlDto: {
+            uploadUrl: string;
+            objectKey: string;
+            /** Format: uuid */
+            assetId: string;
         };
         UpdateLessonDto: {
             title: string;
@@ -3965,12 +4186,6 @@ export interface components {
             document: {
                 [key: string]: unknown;
             };
-            warnings: string[];
-            questionCount: number;
-            flashcardCount: number;
-        };
-        EmbeddedLessonDocumentImportDto: {
-            objectKey: string;
             warnings: string[];
             questionCount: number;
             flashcardCount: number;
@@ -6358,6 +6573,47 @@ export interface operations {
             };
         };
     };
+    LearningController_streamLessonAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LearningController_getLessonInlineQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonInlineQuestionDto"][];
+                };
+            };
+        };
+    };
     LearningController_listAnnotations: {
         parameters: {
             query?: never;
@@ -7119,7 +7375,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateLessonDto"];
+                "application/json": components["schemas"]["CreateLessonDraftDto"];
             };
         };
         responses: {
@@ -7128,8 +7384,252 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthoringLessonDto"];
+                    "application/json": components["schemas"]["LessonDraftDto"];
                 };
+            };
+        };
+    };
+    ContentController_createLessonDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLessonDraftDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonDraftDto"];
+                };
+            };
+        };
+    };
+    ContentController_acquireLessonEditorLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonEditorLockDto"];
+                };
+            };
+        };
+    };
+    ContentController_releaseLessonEditorLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContentController_renewLessonEditorLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonEditorLockDto"];
+                };
+            };
+        };
+    };
+    ContentController_getLessonDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonDraftDto"];
+                };
+            };
+        };
+    };
+    ContentController_saveLessonDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLessonDraftDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonDraftDto"];
+                };
+            };
+        };
+    };
+    ContentController_publishLessonDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishLessonDraftDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ContentController_acquireAssessmentLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentItemLockDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonEditorLockDto"];
+                };
+            };
+        };
+    };
+    ContentController_releaseAssessmentLock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentItemLockDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ContentController_createLessonAssetUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LessonAssetUploadRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LessonAssetUploadUrlDto"];
+                };
+            };
+        };
+    };
+    ContentController_previewLessonAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lessonId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7167,11 +7667,13 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LessonDraftDto"];
+                };
             };
         };
     };
@@ -7211,12 +7713,12 @@ export interface operations {
             };
         };
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmbeddedLessonDocumentImportDto"];
+                    "application/json": components["schemas"]["LessonDraftDto"];
                 };
             };
         };

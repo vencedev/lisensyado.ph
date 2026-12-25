@@ -386,9 +386,46 @@ export const lessons = pgTable('lessons', {
   summary: text('summary').notNull(),
   bodyMarkdown: text('body_markdown').notNull(),
   documentObjectKey: text('document_object_key'),
+  isPublished: boolean('is_published').notNull().default(true),
   isFreePreview: boolean('is_free_preview').notNull().default(false),
   estimatedMinutes: integer('estimated_minutes').notNull().default(20),
   sortOrder: integer('sort_order').notNull().default(0),
+});
+
+export const lessonDrafts = pgTable('lesson_drafts', {
+  lessonId: uuid('lesson_id')
+    .primaryKey()
+    .references(() => lessons.id, { onDelete: 'cascade' }),
+  subjectId: uuid('subject_id')
+    .notNull()
+    .references(() => subjects.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  summary: text('summary').notNull(),
+  bodyMarkdown: text('body_markdown').notNull(),
+  documentObjectKey: text('document_object_key'),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
+  estimatedMinutes: integer('estimated_minutes').notNull().default(20),
+  sortOrder: integer('sort_order').notNull().default(0),
+  updatedBy: uuid('updated_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  version: integer('version').notNull().default(1),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const lessonEditorLocks = pgTable('lesson_editor_locks', {
+  lessonId: uuid('lesson_id')
+    .primaryKey()
+    .references(() => lessons.id, { onDelete: 'cascade' }),
+  holderUserId: uuid('holder_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .notNull(),
 });
 
 export const lessonAnnotations = pgTable(
@@ -449,6 +486,35 @@ export const lessonMaterials = pgTable(
   ],
 );
 
+export const lessonAssets = pgTable(
+  'lesson_assets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    objectKey: text('object_key').notNull().unique(),
+    contentType: text('content_type').notNull(),
+    contentLength: integer('content_length').notNull(),
+    isPublished: boolean('is_published').notNull().default(false),
+    uploadedBy: uuid('uploaded_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'lesson_assets_type_check',
+      sql`${table.type} IN ('image', 'video', 'caption')`,
+    ),
+    index('lesson_assets_lesson_type_idx').on(table.lessonId, table.type),
+  ],
+);
+
 export type QuestionGroupSnapshot = {
   id: string;
   label: string;
@@ -479,9 +545,10 @@ export const questions = pgTable(
     groupOrder: integer('group_order'),
     groupJson: jsonb('group_json').$type<QuestionGroupSnapshot | null>(),
     isFreePreview: boolean('is_free_preview').notNull().default(false),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
     version: integer('version').notNull().default(1),
     sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
-      onDelete: 'cascade',
+      onDelete: 'set null',
     }),
     sourceItemId: text('source_item_id'),
   },
@@ -504,8 +571,9 @@ export const flashcards = pgTable(
     back: text('back').notNull(),
     isFreePreview: boolean('is_free_preview').notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(0),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
     sourceLessonId: uuid('source_lesson_id').references(() => lessons.id, {
-      onDelete: 'cascade',
+      onDelete: 'set null',
     }),
     sourceItemId: text('source_item_id'),
   },
@@ -513,6 +581,68 @@ export const flashcards = pgTable(
     uniqueIndex('flashcards_source_lesson_item_idx').on(
       table.sourceLessonId,
       table.sourceItemId,
+    ),
+  ],
+);
+
+export const lessonAssessmentItems = pgTable(
+  'lesson_assessment_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    lessonId: uuid('lesson_id')
+      .notNull()
+      .references(() => lessons.id, { onDelete: 'cascade' }),
+    itemType: text('item_type').notNull(),
+    questionId: uuid('question_id').references(() => questions.id, {
+      onDelete: 'restrict',
+    }),
+    flashcardId: uuid('flashcard_id').references(() => flashcards.id, {
+      onDelete: 'restrict',
+    }),
+    blockId: text('block_id'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'lesson_assessment_items_type_check',
+      sql`(${table.itemType} = 'question' AND ${table.questionId} IS NOT NULL AND ${table.flashcardId} IS NULL) OR (${table.itemType} = 'flashcard' AND ${table.flashcardId} IS NOT NULL AND ${table.questionId} IS NULL)`,
+    ),
+    uniqueIndex('lesson_assessment_items_question_idx')
+      .on(table.lessonId, table.questionId)
+      .where(sql`${table.questionId} IS NOT NULL`),
+    uniqueIndex('lesson_assessment_items_flashcard_idx')
+      .on(table.lessonId, table.flashcardId)
+      .where(sql`${table.flashcardId} IS NOT NULL`),
+    uniqueIndex('lesson_assessment_items_block_idx')
+      .on(table.lessonId, table.blockId)
+      .where(sql`${table.blockId} IS NOT NULL`),
+    index('lesson_assessment_items_lesson_idx').on(table.lessonId),
+  ],
+);
+
+export const assessmentItemLocks = pgTable(
+  'assessment_item_locks',
+  {
+    itemType: text('item_type').notNull(),
+    itemId: uuid('item_id').notNull(),
+    holderUserId: uuid('holder_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      'assessment_item_locks_type_check',
+      sql`${table.itemType} IN ('question', 'flashcard')`,
+    ),
+    uniqueIndex('assessment_item_locks_item_idx').on(
+      table.itemType,
+      table.itemId,
     ),
   ],
 );

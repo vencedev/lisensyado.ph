@@ -18,6 +18,11 @@ import {
   validateLessonMaterialUpload,
 } from './content.service.js';
 import {
+  assertAssessmentItemProgramScope,
+  hydrateDraftAssessmentBlocks,
+  sanitizePublishedLessonDocument,
+} from './lesson-drafts.service.js';
+import {
   ImportEmbeddedLessonDocumentDto,
   LessonMaterialUploadRequestDto,
 } from './content.dto.js';
@@ -234,6 +239,164 @@ describe('ContentService & ContentController', () => {
       },
     ]);
     expect(result.warnings.join(' ')).toContain('unsupported-widget');
+  });
+
+  it('extracts inline question and flashcard blocks into assessment records', () => {
+    const result = normalizeEmbeddedLessonDocument({
+      blocks: [
+        {
+          id: 'question-block',
+          type: 'question',
+          itemKey: 'beam-question-1',
+          questionType: 'mcq',
+          prompt: 'Which support resists rotation?',
+          choices: ['Pin', 'Roller'],
+          answerKey: 'Pin',
+          explanation: 'A pin resists rotation.',
+        },
+        {
+          id: 'flashcard-block',
+          type: 'flashcard',
+          itemKey: 'beam-card-1',
+          front: 'What does a fixed support resist?',
+          back: 'Translation and rotation.',
+        },
+      ],
+    });
+
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0]).toMatchObject({
+      sourceItemId: 'beam-question-1',
+      type: 'mcq',
+      answerKey: 'Pin',
+    });
+    expect(result.flashcards).toEqual([
+      {
+        sourceItemId: 'beam-card-1',
+        front: 'What does a fixed support resist?',
+        back: 'Translation and rotation.',
+      },
+    ]);
+
+    const savedAndReloaded = normalizeEmbeddedLessonDocument(result.document);
+    expect(savedAndReloaded.questions).toHaveLength(1);
+    expect(savedAndReloaded.flashcards).toHaveLength(1);
+    expect(savedAndReloaded.warnings).toEqual([]);
+  });
+
+  it('removes answer-bearing assessment content from learner documents', () => {
+    expect(
+      sanitizePublishedLessonDocument({
+        title: 'Lesson',
+        blocks: [
+          {
+            id: 'question-block',
+            type: 'question',
+            itemKey: 'question-key',
+            prompt: 'Question prompt',
+            choices: ['A', 'B'],
+            answerKey: 'A',
+            explanation: 'Answer explanation',
+          },
+          {
+            id: 'flashcard-block',
+            type: 'flashcard',
+            itemKey: 'card-key',
+            front: 'Front side',
+            back: 'Back side',
+          },
+          { id: 'paragraph-block', type: 'paragraph', text: 'Lesson text' },
+        ],
+        questions: [{ answerKey: 'A' }],
+        flashcards: [{ back: 'secret' }],
+        questionGroups: [{ answerKey: 'secret' }],
+      }),
+    ).toEqual({
+      title: 'Lesson',
+      blocks: [
+        { id: 'question-block', type: 'question', itemKey: 'question-key' },
+        { id: 'flashcard-block', type: 'flashcard', itemKey: 'card-key' },
+        { id: 'paragraph-block', type: 'paragraph', text: 'Lesson text' },
+      ],
+      questions: [],
+      flashcards: [],
+      questionGroups: [],
+    });
+  });
+
+  it('only links canonical assessment items from the lesson Program', () => {
+    expect(() =>
+      assertAssessmentItemProgramScope('question', 'program-1', 'program-2'),
+    ).toThrow(ConflictException);
+    expect(() =>
+      assertAssessmentItemProgramScope('flashcard', 'program-1', 'program-2'),
+    ).toThrow(ConflictException);
+    expect(() =>
+      assertAssessmentItemProgramScope('question', 'program-1', 'program-1'),
+    ).not.toThrow();
+  });
+
+  it('restores canonical inline content into a new editable draft', () => {
+    const group = {
+      id: 'group-1',
+      label: 'Shared setup',
+      stem: 'Use the shared diagram.',
+    };
+    const hydrated = hydrateDraftAssessmentBlocks(
+      {
+        title: 'Lesson',
+        blocks: [
+          { id: 'question-block', type: 'question', itemKey: 'question-1' },
+          { id: 'card-block', type: 'flashcard', itemKey: 'card-1' },
+        ],
+      },
+      [
+        {
+          sourceItemId: 'question-1',
+          type: 'mcq',
+          prompt: 'Which support resists rotation?',
+          diagramSvg: null,
+          tagsJson: '["supports"]',
+          choicesJson: '["Pin","Roller"]',
+          answerKey: 'Pin',
+          explanation: 'A pin resists rotation.',
+          detailedSolutionJson: null,
+          groupKey: 'group-1',
+          groupOrder: 1,
+          groupJson: group,
+        },
+      ],
+      [{ sourceItemId: 'card-1', front: 'Front', back: 'Back' }],
+    );
+
+    expect(hydrated).toMatchObject({
+      blocks: [
+        {
+          id: 'question-block',
+          questionType: 'mcq',
+          groupId: 'group-1',
+          order: 1,
+          tags: ['supports'],
+          prompt: 'Which support resists rotation?',
+          choices: ['Pin', 'Roller'],
+          answerKey: 'Pin',
+        },
+        { id: 'card-block', front: 'Front', back: 'Back' },
+      ],
+      questionGroups: [group],
+    });
+    const normalized = normalizeEmbeddedLessonDocument(hydrated);
+    expect(normalized.questions[0]).toMatchObject({
+      sourceItemId: 'question-1',
+      groupId: 'group-1',
+      order: 1,
+      tags: ['supports'],
+    });
+    expect(normalized.flashcards[0]).toEqual({
+      sourceItemId: 'card-1',
+      front: 'Front',
+      back: 'Back',
+    });
   });
 
   it('normalizes structured questions and flashcards with stable source ids', () => {

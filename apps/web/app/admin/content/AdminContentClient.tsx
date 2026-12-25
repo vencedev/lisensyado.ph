@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "@/lib/api.types";
@@ -65,6 +66,7 @@ function findTopicPath(topics: TopicNode[], topicId: string): TopicNode[] {
 }
 
 export default function AdminContentClient() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const activePortalId = useActivePortalId();
   const [selectedProgramId, setSelectedProgramId] = useState("");
@@ -338,15 +340,9 @@ export default function AdminContentClient() {
   }
 
   function openLessonEditor(lesson: AuthoringLesson) {
-    setSelectedLessonId(lesson.id);
-    setEditingLessonId(lesson.id);
-    setLessonSubjectId(lesson.subjectId);
-    setLessonTitle(lesson.title);
-    setLessonSummary(lesson.summary);
-    setLessonBody(lesson.bodyMarkdown);
-    setLessonEstimatedMinutes(String(lesson.estimatedMinutes ?? 20));
-    setFeedback(null);
-    setIsCreateLessonOpen(true);
+    router.push(
+      `/admin/content/lessons/${lesson.id}/edit?programId=${encodeURIComponent(programId)}`,
+    );
   }
 
   async function handleLessonJsonFile(file: File | undefined) {
@@ -457,7 +453,7 @@ export default function AdminContentClient() {
           ? Math.max(...topicLessons.map((item) => item.sortOrder)) + 1
           : 0;
 
-      const res = await api.POST("/content/lessons", {
+      const res = await api.POST("/content/lessons/drafts", {
         body: {
           subjectId: activeSubject.id,
           title: effectiveTitle,
@@ -469,29 +465,15 @@ export default function AdminContentClient() {
           ),
           isFreePreview,
           sortOrder: nextSortOrder,
+          ...(parsedDirectJson ? { document: parsedDirectJson } : {}),
         },
       });
       if (res.error || !res.data)
-        throw new Error("Unable to publish the lesson.");
-
-      if (parsedDirectJson) {
-        const importRes = await api.POST(
-          "/content/lessons/{lessonId}/embedded-document",
-          {
-            params: { path: { lessonId: res.data.id } },
-            body: { document: parsedDirectJson },
-          },
-        );
-        if (importRes.error) {
-          throw new Error(
-            "Lesson created, but importing the embedded JSON failed. Open the lesson to retry.",
-          );
-        }
-      }
-      return { lesson: res.data, importedJson: Boolean(parsedDirectJson) };
+        throw new Error("Unable to create the lesson draft.");
+      return { lessonId: res.data.lesson.id, importedJson: Boolean(parsedDirectJson) };
     },
-    onSuccess: ({ lesson, importedJson }) => {
-      setSelectedLessonId(lesson.id);
+    onSuccess: ({ lessonId, importedJson }) => {
+      setSelectedLessonId(lessonId);
       setLessonTitle("");
       setLessonSummary("");
       setLessonBody("");
@@ -501,12 +483,15 @@ export default function AdminContentClient() {
       setIsFreePreview(false);
       setEditingLessonId(null);
       setIsCreateLessonOpen(false);
+      void refreshAuthoring();
       setFeedback(
         importedJson
-          ? "Lesson created and embedded JSON imported."
-          : "Lesson published. It is now available in the preview.",
+          ? "Draft created from the JSON. Review it in the editor before publishing."
+          : "Lesson draft created. Add content in the editor, then publish.",
       );
-      void refreshAuthoring();
+      router.push(
+        `/admin/content/lessons/${lessonId}/edit?programId=${encodeURIComponent(programId)}`,
+      );
     },
     onError: (error) =>
       setFeedback(
@@ -656,7 +641,7 @@ export default function AdminContentClient() {
         previewDocument.lessonId !== activeLesson.id ||
         previewDocument.sourceJson !== lessonDocumentJson
       ) {
-        throw new Error("Preview this Lesson's current JSON before publishing.");
+        throw new Error("Preview this Lesson's current JSON before saving it as a draft.");
       }
       let document: unknown;
       try {
@@ -667,34 +652,58 @@ export default function AdminContentClient() {
       if (!isJsonObject(document)) {
         throw new Error("The imported JSON must be an object.");
       }
-      const res = await api.POST(
-        "/content/lessons/{lessonId}/embedded-document",
+      const lock = await api.POST(
+        "/content/lessons/{lessonId}/editor-lock",
         {
           params: { path: { lessonId: activeLesson.id } },
-          body: { document },
         },
       );
-      if (res.error || !res.data) {
-        const responseError = (res as unknown as {
+      if (lock.error || !lock.data?.acquired) {
+        throw new Error(
+          lock.data?.lockOwner
+            ? `This lesson is being edited by ${lock.data.lockOwner}.`
+            : "Unable to acquire the lesson edit lock.",
+        );
+      }
+      const loaded = await api.GET("/content/lessons/{lessonId}/draft", {
+        params: { path: { lessonId: activeLesson.id } },
+      });
+      if (loaded.error || !loaded.data) {
+        throw new Error("Unable to load the lesson draft before importing JSON.");
+      }
+      const saved = await api.PUT("/content/lessons/{lessonId}/draft", {
+        params: { path: { lessonId: activeLesson.id } },
+        body: {
+          version: loaded.data.version,
+          subjectId: loaded.data.lesson.subjectId,
+          title: loaded.data.lesson.title,
+          summary: loaded.data.lesson.summary,
+          bodyMarkdown: loaded.data.lesson.bodyMarkdown,
+          isFreePreview: loaded.data.lesson.isFreePreview,
+          estimatedMinutes: loaded.data.lesson.estimatedMinutes,
+          sortOrder: loaded.data.lesson.sortOrder,
+          document: document as Record<string, unknown>,
+        },
+      });
+      if (saved.error || !saved.data) {
+        const responseError = (saved as unknown as {
           error?: { message?: string | string[] };
         }).error;
         const message = Array.isArray(responseError?.message)
           ? responseError.message.join(" ")
           : responseError?.message;
         throw new Error(
-          message ||
-            "Unable to import the embedded lesson document.",
+          message || "Unable to save the imported JSON as a draft.",
         );
       }
-      return res.data;
+      return saved.data.lesson.id;
     },
-    onSuccess: (result) => {
-      const distribution = `${result.questionCount} Question Bank/Practice question${result.questionCount === 1 ? "" : "s"} and ${result.flashcardCount} Flash Card${result.flashcardCount === 1 ? "" : "s"} distributed.`;
-      setFeedback([
-        `Embedded lesson document imported. ${distribution}`,
-        ...(result.warnings ?? []),
-      ].join(" "));
+    onSuccess: (lessonId) => {
+      setFeedback("JSON saved to the lesson draft. Review and publish it in the editor.");
       void refreshAuthoring();
+      router.push(
+        `/admin/content/lessons/${lessonId}/edit?programId=${encodeURIComponent(programId)}`,
+      );
     },
     onError: (error) =>
       setFeedback(
@@ -769,7 +778,7 @@ export default function AdminContentClient() {
       setLessonJsonFileName("");
       setPreviewDocument(null);
       setFeedback(
-        "Loaded the saved JSON. Use the AI Master Prompt to draft source-grounded flashcards, then preview and publish.",
+        "Loaded the saved JSON. Use the AI Master Prompt to draft source-grounded flashcards, then save the draft and publish from the editor.",
       );
     },
     onError: (error) =>
@@ -1072,7 +1081,7 @@ export default function AdminContentClient() {
             Review Materials
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Publish lessons and preview them in the Reviewee learning view.
+            Build lesson drafts in the editor, then publish when they are ready.
           </p>
         </div>
       </header>
@@ -1836,8 +1845,8 @@ export default function AdminContentClient() {
                     className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {importDocument.isPending
-                      ? "Publishing..."
-                      : "Publish JSON"}
+                      ? "Saving draft..."
+                      : "Save draft & open editor"}
                   </button>
                 </div>
               </form>
@@ -2247,7 +2256,7 @@ export default function AdminContentClient() {
                     </p>
                     <p className="text-[11px] text-ink-muted">
                       Upload or paste Lisensyado lesson JSON to auto-fill title,
-                      description/summary, and import blocks, questions &amp; flashcards.
+                      description/summary, and start a draft with blocks, questions &amp; flashcards.
                     </p>
                   </div>
                   {createLessonJsonText.trim() && (
@@ -2414,11 +2423,11 @@ export default function AdminContentClient() {
                     : "Save changes"
                   : createLesson.isPending
                     ? createLessonJsonText.trim()
-                      ? "Creating & importing..."
-                      : "Publishing..."
+                      ? "Creating draft..."
+                      : "Creating draft..."
                     : createLessonJsonText.trim()
-                      ? "Create & Import JSON"
-                      : "Publish lesson"}
+                      ? "Create draft from JSON"
+                      : "Create lesson draft"}
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Readable } from 'node:stream';
 
 export function createS3ClientFromEnv(): {
   client: S3Client;
@@ -90,6 +91,36 @@ export class StorageService {
       );
     }
     return result.Body.transformToByteArray();
+  }
+
+  async getObjectStream(
+    key: string,
+    range?: string,
+  ): Promise<{
+    body: Readable;
+    contentType: string | undefined;
+    contentLength: number | undefined;
+    contentRange: string | undefined;
+  }> {
+    const { client, bucket } = this.requireCfg();
+    const result = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        ...(range ? { Range: range } : {}),
+      }),
+    );
+    if (!(result.Body instanceof Readable)) {
+      throw new ServiceUnavailableException(
+        'Object storage returned unreadable media content',
+      );
+    }
+    return {
+      body: result.Body,
+      contentType: result.ContentType,
+      contentLength: result.ContentLength,
+      contentRange: result.ContentRange,
+    };
   }
 
   async createPresignedDownloadUrl(

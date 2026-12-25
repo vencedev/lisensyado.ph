@@ -437,9 +437,29 @@ export class StreakDto {
   checkedInToday!: boolean;
 }
 
+export class LessonInlineQuestionDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  sourceItemId!: string | null;
+
+  @ApiProperty({ enum: ['mcq', 'numerical'] })
+  type!: string;
+
+  @ApiProperty()
+  prompt!: string;
+
+  @ApiProperty({ type: [String] })
+  choices!: string[];
+}
+
 export class LessonPracticeQuestionDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  sourceItemId!: string | null;
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   sourceLessonId!: string | null;

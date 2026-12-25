@@ -1,14 +1,15 @@
-# Feature Specification: Embedded JSON Lesson Reader
+# Feature Specification: Embedded Lesson Reader and Visual Authoring
 
 **Status:** Approved
 **Owner:** Product + Engineering
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-25
 
 ## 1. User outcome
 
 Reviewees read structured lesson content in the Lisensyado application and can highlight text, mark text or blocks, add private Markdown notes, bookmark passages, and search the Program without using PDF/image previews or external video frames.
 
-Admins and Instructors can author and import lesson content as structured JSON.
+Admins can author lessons in a visual block editor or import lesson content as
+structured JSON.
 
 ## 2. Context and evidence
 
@@ -21,6 +22,14 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 ### In scope
 
 - Replace PDF, image, and video lesson-material previews with an **Embedded Lesson Document** reader.
+- Provide a full-page Admin editor with draggable lesson blocks,
+  autosaved drafts, preview, and explicit publishing.
+- Edit lesson metadata and structured content through one draft lifecycle,
+  including content staged through JSON import.
+- Create inline Practice Questions and Flashcards, and link existing canonical
+  assessment items into a lesson.
+- Draw basic rectangles, lines, and text labels on diagram blocks.
+- Upload managed images, MP4 video, and WebVTT captions for lesson blocks.
 - Support JSON import and best-effort normalization with warnings for possible import errors.
 - Reader blocks: headings, paragraphs, lists, tables, LaTeX math, images, callouts/quotes, code blocks, video embeds, columns, and technical diagrams.
 - Private Reviewee annotations: text highlights, markers, bookmarks, Markdown notes, and Program-wide search.
@@ -37,7 +46,9 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 - Annotation export in Markdown or PDF/print form.
 - Annotation editing by offline clients or offline synchronization.
 - Compatibility rendering for legacy PDF, image, or video lesson materials.
-- A visual authoring editor in the MVP.
+- Real-time collaborative editing.
+- A general-purpose vector drawing application; advanced diagrams may still be
+  imported as SVG.
 
 ## 4. User flows
 
@@ -57,15 +68,15 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 
 ### Import JSON
 
-1. An Admin or Instructor selects a Lesson and pastes, uploads, or loads its
-   saved JSON.
+1. An Admin creates a Lesson draft or opens an existing lesson draft, then
+   pastes, uploads, or loads its JSON.
 2. When used with an external AI assistant, the optional AI Master Prompt can
    derive Flashcards from source-supported definitions, principles, formulas,
    and other recall-worthy facts. It may structure explicit practice problems
    as Practice Questions but does not turn ordinary exposition into exam
    questions.
-3. The author previews the normalized document, import warnings, and counts of
-   structured Practice Questions and Flashcards before publishing.
+3. The JSON is normalized into the draft. The author previews the draft,
+   import warnings, and counts of structured Practice Questions and Flashcards.
 4. The API only distributes structured items supplied in `questions[]` and
    `flashcards[]`; it does not generate content. Valid items are associated
    with the Lesson's Subject and inherit its free-preview setting.
@@ -79,8 +90,21 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 7. Questions appear in the Question Bank and Practice pool. They are also
    eligible for Formal Exams under the existing Program-wide question-pool
    behavior. Flashcards appear in the Program's Flashcards pool.
-8. Subsequent Reviewee reads use the updated document and learning items
-   immediately.
+8. Reviewees continue to see the last published version while the draft is
+   being edited; they see the new version only after publication succeeds.
+
+### Manually author a lesson
+
+1. An Admin opens a lesson draft and acquires its time-limited
+   editor lock.
+2. The author adds, edits, and reorders blocks, including inline questions and
+   flashcards. Supported media is uploaded as a managed asset.
+3. Changes autosave to the single draft for the lesson. A version check rejects
+   stale writes; a lost lock pauses editing and saving.
+4. The author previews the draft and explicitly publishes it. Publication
+   updates lesson metadata, the learner document, and assessment links in one
+   database transaction. Reviewees continue to read the prior published
+   version until that transaction succeeds.
 
 ### Program-wide search
 
@@ -91,7 +115,7 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 
 ### Deleted or changed content
 
-1. An author updates a Lesson document in place.
+1. An author publishes an updated Lesson document.
 2. Existing annotations remain linked to block IDs or repaired through text snippets.
 3. An annotation that cannot be repaired remains attached to the Lesson and is displayed as unavailable source content.
 
@@ -100,6 +124,21 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 - A Lesson has at most one canonical Embedded Lesson Document.
 - PDF, image, and video lesson-material records are no longer rendered or accepted as new Lesson materials.
 - Imported JSON is never rejected solely because optional unsupported fields can be normalized; warnings identify each normalization or skipped field.
+- Each Lesson has at most one editable draft. Saving requires the active
+  editor lock and matching draft version; an expired or competing lock prevents
+  writes.
+- Lesson edits and JSON imports remain unpublished until explicit publication;
+  Reviewees see only the last published document and metadata.
+- The visual editor supports adding, editing, removing, and drag-reordering
+  supported blocks, including inline Practice Questions and Flashcards.
+- The diagram canvas supports drawing rectangles and lines, placing text
+  labels, selecting objects individually or by rectangular/freeform selection,
+  moving selected objects, and deleting the selection, while retaining imported
+  SVG content.
+- Publishing validates referenced managed media and atomically updates the
+  published lesson and its canonical assessment-item links.
+- The publish confirmation warns that updates to linked assessment items may
+  also affect other assessment pools.
 - Structured imported Practice Questions and Flashcards are previewed before
   publishing, scoped to the Lesson's Subject, and inherit its free-preview
   setting.
@@ -164,7 +203,18 @@ No public contract is approved until the OpenAPI operation schemas and generated
   with the Lesson's Subject and entitlement setting.
 - Annotation records must reference the Lesson and include stable block and text-anchor fields.
 - Annotation writes use database transactions and unique constraints where appropriate.
-- In-place Lesson updates are immediate and have no immutable Lesson-version requirement.
+- PostgreSQL stores draft metadata, a monotonically increasing draft version,
+  editor locks, managed asset metadata, and the published-document pointer.
+- Object storage holds separate draft and published document objects.
+- Publishing is explicit; draft edits do not change learner-visible content.
+- A draft version check and active lock are required for writes. The editor lock
+  expires after ten minutes without renewal.
+- Managed asset uploads use short-lived presigned PUT URLs. Learner media is
+  streamed through authenticated, entitlement-checked routes with byte-range
+  support.
+- Published lesson assessment links are distinct from canonical question and
+  flashcard records; linked items remain in their pools according to existing
+  Program-wide behavior.
 - Legacy PDF/image/video records should be deleted with their Lesson-material cleanup behavior.
 - Annotation retention follows account/Lesson deletion rules; no separate retention period is defined.
 
@@ -176,7 +226,7 @@ Program-wide search loads and parses documents online-first. If volume or latenc
 
 ## 10. Security and privacy
 
-- Content routes require Admin or Instructor authorization.
+- Content authoring routes require Admin authorization.
 - Lesson document and search routes require authentication and enforce Program registration/subscription/preview scope on the server.
 - Annotation routes require authentication and bind every read/write to `req.user.id`.
 - Signed object URLs must have short lifetimes and must not be exposed for locked Lessons.
@@ -211,10 +261,13 @@ Program-wide search loads and parses documents online-first. If volume or latenc
   Lesson scoping, entitlement inheritance, and idempotent upserts.
 - Unit tests for highlight anchor serialization and repair.
 - Content authorization tests for locked/free-preview Lessons.
+- Draft lock, optimistic version, publication, assessment-link, and learner
+  visibility tests.
 - Annotation tenant/privacy tests proving cross-Reviewee isolation.
 - Search tests for registered Programs and locked Lessons.
 - Object-storage failure tests.
 - In-place document update tests.
+- Draft edits remain invisible to Reviewees until successful publication.
 - Legacy material deletion tests.
 - Web reader E2E tests for highlighting, markers, bookmarks, Markdown notes, and search.
 - Accessibility tests for keyboard selection, notes panel, and search results.
@@ -233,8 +286,12 @@ Program-wide search loads and parses documents online-first. If volume or latenc
 
 ## 15. Release and rollback
 
-1. Add migration for annotation tables and Lesson document metadata.
-2. Delete legacy Lesson-material database rows and object keys.
-3. Enable JSON import and reader behind one deployment only after contract and generated types are updated.
-4. Rollback restores the previous application build and data if object cleanup has not completed.
-5. Object deletion is irreversible after successful migration verification.
+1. Back up the configured PostgreSQL database, then apply the lesson
+   authoring migration with `pnpm --filter api db:migrate`.
+2. Verify the migration-created tables, indexes, and assessment-link backfill.
+3. Configure object storage and browser CORS for short-lived lesson asset
+   uploads before enabling the editor in the web deployment.
+4. Deploy the API, generated OpenAPI/client types, and web application together.
+5. Roll back the application without removing the additive schema. Do not apply
+   the migration in production until its backup and object-storage setup are
+   confirmed.

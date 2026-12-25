@@ -3443,6 +3443,80 @@
         ]
       }
     },
+    "/learning/lessons/{lessonId}/assets/{assetId}": {
+      "get": {
+        "operationId": "LearningController_streamLessonAsset",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/learning/lessons/{lessonId}/inline-questions": {
+      "get": {
+        "operationId": "LearningController_getLessonInlineQuestions",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LessonInlineQuestionDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "learning"
+        ]
+      }
+    },
     "/learning/lessons/{lessonId}/annotations": {
       "get": {
         "operationId": "LearningController_listAnnotations",
@@ -4766,7 +4840,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateLessonDto"
+                "$ref": "#/components/schemas/CreateLessonDraftDto"
               }
             }
           }
@@ -4777,10 +4851,473 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthoringLessonDto"
+                  "$ref": "#/components/schemas/LessonDraftDto"
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/drafts": {
+      "post": {
+        "operationId": "ContentController_createLessonDraft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLessonDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonDraftDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/editor-lock": {
+      "post": {
+        "operationId": "ContentController_acquireLessonEditorLock",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonEditorLockDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "ContentController_renewLessonEditorLock",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonEditorLockDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "ContentController_releaseLessonEditorLock",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/draft": {
+      "get": {
+        "operationId": "ContentController_getLessonDraft",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonDraftDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "ContentController_saveLessonDraft",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLessonDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonDraftDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/draft/publish": {
+      "post": {
+        "operationId": "ContentController_publishLessonDraft",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishLessonDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/assessment-locks": {
+      "post": {
+        "operationId": "ContentController_acquireAssessmentLock",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentItemLockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonEditorLockDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "ContentController_releaseAssessmentLock",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentItemLockDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/assets/upload-url": {
+      "post": {
+        "operationId": "ContentController_createLessonAssetUploadUrl",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonAssetUploadRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonAssetUploadUrlDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/lessons/{lessonId}/assets/{assetId}/preview": {
+      "get": {
+        "operationId": "ContentController_previewLessonAsset",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
           }
         },
         "security": [
@@ -4823,8 +5360,15 @@
           }
         },
         "responses": {
-          "204": {
-            "description": ""
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonDraftDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4939,12 +5483,12 @@
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmbeddedLessonDocumentImportDto"
+                  "$ref": "#/components/schemas/LessonDraftDto"
                 }
               }
             }
@@ -10262,6 +10806,42 @@
           "unreadNotificationsCount"
         ]
       },
+      "LessonInlineQuestionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceItemId": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mcq",
+              "numerical"
+            ]
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "sourceItemId",
+          "type",
+          "prompt",
+          "choices"
+        ]
+      },
       "CreateLessonAnnotationDto": {
         "type": "object",
         "properties": {
@@ -10401,6 +10981,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "sourceItemId": {
+            "type": "string",
+            "nullable": true
+          },
           "sourceLessonId": {
             "type": "string",
             "format": "uuid",
@@ -10450,6 +11034,7 @@
         },
         "required": [
           "id",
+          "sourceItemId",
           "sourceLessonId",
           "type",
           "difficulty",
@@ -11604,6 +12189,9 @@
           "bodyMarkdown": {
             "type": "string"
           },
+          "isPublished": {
+            "type": "boolean"
+          },
           "isFreePreview": {
             "type": "boolean"
           },
@@ -11627,6 +12215,7 @@
           "title",
           "summary",
           "bodyMarkdown",
+          "isPublished",
           "isFreePreview",
           "estimatedMinutes",
           "sortOrder",
@@ -11766,7 +12355,7 @@
           "flashcards"
         ]
       },
-      "CreateLessonDto": {
+      "CreateLessonDraftDto": {
         "type": "object",
         "properties": {
           "subjectId": {
@@ -11794,6 +12383,10 @@
           "sortOrder": {
             "type": "number",
             "default": 0
+          },
+          "document": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "required": [
@@ -11801,6 +12394,244 @@
           "title",
           "summary",
           "bodyMarkdown"
+        ]
+      },
+      "LessonDraftMetadataDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "bodyMarkdown": {
+            "type": "string"
+          },
+          "isFreePreview": {
+            "type": "boolean"
+          },
+          "estimatedMinutes": {
+            "type": "number"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "isPublished": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "subjectId",
+          "title",
+          "summary",
+          "bodyMarkdown",
+          "isFreePreview",
+          "estimatedMinutes",
+          "sortOrder",
+          "isPublished"
+        ]
+      },
+      "LessonDraftDto": {
+        "type": "object",
+        "properties": {
+          "lesson": {
+            "$ref": "#/components/schemas/LessonDraftMetadataDto"
+          },
+          "document": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "lockAcquired": {
+            "type": "boolean"
+          },
+          "lockOwner": {
+            "type": "string",
+            "nullable": true
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "lesson",
+          "document",
+          "version",
+          "updatedAt",
+          "lockAcquired",
+          "lockOwner",
+          "lockExpiresAt"
+        ]
+      },
+      "LessonEditorLockDto": {
+        "type": "object",
+        "properties": {
+          "acquired": {
+            "type": "boolean"
+          },
+          "lockOwner": {
+            "type": "string",
+            "nullable": true
+          },
+          "lockExpiresAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "acquired",
+          "lockOwner",
+          "lockExpiresAt"
+        ]
+      },
+      "SaveLessonDraftDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "bodyMarkdown": {
+            "type": "string"
+          },
+          "isFreePreview": {
+            "type": "boolean"
+          },
+          "estimatedMinutes": {
+            "type": "number"
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "document": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "version",
+          "subjectId",
+          "title",
+          "summary",
+          "bodyMarkdown",
+          "isFreePreview",
+          "estimatedMinutes",
+          "sortOrder",
+          "document"
+        ]
+      },
+      "PublishLessonDraftDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "confirmSharedUpdates": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "version",
+          "confirmSharedUpdates"
+        ]
+      },
+      "AssessmentItemLockDto": {
+        "type": "object",
+        "properties": {
+          "itemType": {
+            "type": "string",
+            "enum": [
+              "question",
+              "flashcard"
+            ]
+          },
+          "itemId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemType",
+          "itemId"
+        ]
+      },
+      "LessonAssetUploadRequestDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "caption"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "video/mp4",
+              "text/vtt"
+            ]
+          },
+          "contentLength": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "contentType",
+          "contentLength"
+        ]
+      },
+      "LessonAssetUploadUrlDto": {
+        "type": "object",
+        "properties": {
+          "uploadUrl": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "uploadUrl",
+          "objectKey",
+          "assetId"
         ]
       },
       "UpdateLessonDto": {
@@ -11869,32 +12700,6 @@
         },
         "required": [
           "document",
-          "warnings",
-          "questionCount",
-          "flashcardCount"
-        ]
-      },
-      "EmbeddedLessonDocumentImportDto": {
-        "type": "object",
-        "properties": {
-          "objectKey": {
-            "type": "string"
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "questionCount": {
-            "type": "number"
-          },
-          "flashcardCount": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "objectKey",
           "warnings",
           "questionCount",
           "flashcardCount"

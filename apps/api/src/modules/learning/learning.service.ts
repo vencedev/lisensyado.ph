@@ -584,6 +584,29 @@ export class LearningService {
     return this.contentService.getEmbeddedLessonDocument(lessonId);
   }
 
+  async streamLessonAsset(
+    userId: string,
+    lessonId: string,
+    assetId: string,
+    range?: string,
+  ) {
+    const lesson = await this.contentService.findAccessibleLesson(
+      lessonId,
+      userId,
+    );
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    if (
+      !lesson.isFreePreview &&
+      !(await this.paymentsService.hasActiveEntitlement(
+        userId,
+        lesson.programId,
+      ))
+    ) {
+      throw new ForbiddenException('Active subscription required');
+    }
+    return this.contentService.streamLessonAsset(lessonId, assetId, range);
+  }
+
   async searchProgramDocuments(
     userId: string,
     programId: string,
@@ -863,6 +886,7 @@ export class LearningService {
       questions: practiceSet.questions.map((q) => ({
         id: q.id,
         sourceLessonId: q.sourceLessonId,
+        sourceItemId: q.sourceItemId,
         type: q.type,
         difficulty: q.difficulty,
         prompt: q.prompt,
@@ -1151,6 +1175,24 @@ export class LearningService {
       activated: activatedSet.has(card.id),
       sourceItemId: card.sourceItemId,
     }));
+  }
+
+  async getLessonInlineQuestions(
+    userId: string,
+    lessonId: string,
+  ) {
+    const lesson = await this.contentService.findAccessibleLesson(lessonId);
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    if (
+      !lesson.isFreePreview &&
+      !(await this.paymentsService.hasActiveEntitlement(
+        userId,
+        lesson.programId,
+      ))
+    ) {
+      throw new ForbiddenException('Active subscription required');
+    }
+    return this.contentService.listLessonInlineQuestions(lessonId);
   }
 
   async activateLessonFlashcards(

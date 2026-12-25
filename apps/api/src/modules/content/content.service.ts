@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
 import { StorageService } from '../../common/storage.service.js';
@@ -18,7 +18,10 @@ import {
 import { groupQuestionRowsByProblem } from './question-problem-groups.js';
 import {
   flashcards,
+  lessonAssets,
+  lessonDrafts,
   lessonMaterials,
+  lessonAssessmentItems,
   lessons,
   type QuestionGroupSnapshot,
   questions,
@@ -104,6 +107,8 @@ const SUPPORTED_EMBEDDED_BLOCK_TYPES = new Set([
   'video',
   'columns',
   'diagram',
+  'question',
+  'flashcard',
 ]);
 
 function isSafeInlineSvg(svg: string): boolean {
@@ -299,14 +304,37 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         'imageUrl',
         'dataUrl',
         'base64',
+        'assetId',
         'alt',
         'caption',
       ]),
       callout: new Set(['tone', 'text']),
       code: new Set(['language', 'text']),
-      video: new Set(['url', 'title']),
+      video: new Set(['url', 'assetId', 'captionsAssetId', 'title']),
       columns: new Set(['columns']),
       diagram: new Set(['svg', 'alt', 'caption']),
+      question: new Set([
+        'questionId',
+        'itemKey',
+        'questionType',
+        'groupId',
+        'order',
+        'tags',
+        'prompt',
+        'diagramSvg',
+        'choices',
+        'answerKey',
+        'accepted',
+        'tol',
+        'explanation',
+        'detailedSolution',
+      ]),
+      flashcard: new Set([
+        'flashcardId',
+        'itemKey',
+        'front',
+        'back',
+      ]),
     };
     const normalized: Record<string, unknown> = {
       id:
@@ -436,14 +464,44 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
   };
 
   const normalizeQuestions = (): ImportedQuestion[] => {
-    if (source.questions === undefined) return [];
-    if (!Array.isArray(source.questions)) {
+    if (source.questions !== undefined && !Array.isArray(source.questions)) {
       warnings.push('The questions field must be an array; it was ignored.');
-      return [];
     }
 
     const seenIds = new Set<string>();
-    return source.questions.flatMap((rawQuestion, index) => {
+    const sourceQuestions = Array.isArray(source.questions)
+      ? source.questions
+      : [];
+    const existingIds = new Set(
+      sourceQuestions.flatMap((raw) =>
+        raw && typeof raw === 'object' && !Array.isArray(raw) &&
+        typeof (raw as Record<string, unknown>).id === 'string'
+          ? [(raw as Record<string, unknown>).id as string]
+          : [],
+      ),
+    );
+    const inlineQuestions = blocks.flatMap((block) =>
+      block.type === 'question' &&
+      typeof block.itemKey === 'string' &&
+      !existingIds.has(block.itemKey)
+        ? [{
+            id: block.itemKey,
+            type: block.questionType,
+            groupId: block.groupId,
+            order: block.order,
+            tags: block.tags,
+            prompt: block.prompt,
+            diagram: block.diagramSvg,
+            choices: block.choices,
+            answerKey: block.answerKey,
+            accepted: block.accepted,
+            tol: block.tol,
+            explanation: block.explanation,
+            detailedSolution: block.detailedSolution,
+          }]
+        : [],
+    );
+    return [...sourceQuestions, ...inlineQuestions].flatMap((rawQuestion, index) => {
       if (
         !rawQuestion ||
         typeof rawQuestion !== 'object' ||
@@ -611,14 +669,30 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
   };
 
   const normalizeFlashcards = (): ImportedFlashcard[] => {
-    if (source.flashcards === undefined) return [];
-    if (!Array.isArray(source.flashcards)) {
+    if (source.flashcards !== undefined && !Array.isArray(source.flashcards)) {
       warnings.push('The flashcards field must be an array; it was ignored.');
-      return [];
     }
 
     const seenIds = new Set<string>();
-    return source.flashcards.flatMap((rawFlashcard, index) => {
+    const sourceFlashcards = Array.isArray(source.flashcards)
+      ? source.flashcards
+      : [];
+    const existingIds = new Set(
+      sourceFlashcards.flatMap((raw) =>
+        raw && typeof raw === 'object' && !Array.isArray(raw) &&
+        typeof (raw as Record<string, unknown>).id === 'string'
+          ? [(raw as Record<string, unknown>).id as string]
+          : [],
+      ),
+    );
+    const inlineFlashcards = blocks.flatMap((block) =>
+      block.type === 'flashcard' &&
+      typeof block.itemKey === 'string' &&
+      !existingIds.has(block.itemKey)
+        ? [{ id: block.itemKey, front: block.front, back: block.back }]
+        : [],
+    );
+    return [...sourceFlashcards, ...inlineFlashcards].flatMap((rawFlashcard, index) => {
       if (
         !rawFlashcard ||
         typeof rawFlashcard !== 'object' ||
@@ -883,14 +957,27 @@ export class ContentService {
       })
       .from(lessons)
       .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
-      .where(eq(subjects.programId, programId))
+      .where(
+        and(eq(subjects.programId, programId), eq(lessons.isPublished, true)),
+      )
       .orderBy(asc(subjects.sortOrder), asc(lessons.sortOrder));
   }
 
   async listProgramQuestions(
     programId: string,
   ): Promise<PracticeQuestionItem[]> {
-    const rows = await this.requireDb()
+    const db = this.requireDb();
+    const publishedLessonLink = db
+      .select({ id: lessonAssessmentItems.id })
+      .from(lessonAssessmentItems)
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.questionId, questions.id),
+          eq(lessons.isPublished, true),
+        ),
+      );
+    const rows = await db
       .select({
         id: questions.id,
         subjectId: questions.subjectId,
@@ -911,7 +998,17 @@ export class ContentService {
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
       .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
-      .where(eq(subjects.programId, programId))
+      .where(
+        and(
+          eq(subjects.programId, programId),
+          isNull(questions.retiredAt),
+          or(
+            isNull(questions.sourceLessonId),
+            eq(lessons.isPublished, true),
+            exists(publishedLessonLink),
+          ),
+        ),
+      )
       .orderBy(asc(subjects.sortOrder));
 
     return rows.map((r) => ({
@@ -937,7 +1034,18 @@ export class ContentService {
   }
 
   async listProgramFlashcards(programId: string): Promise<FlashcardItem[]> {
-    return this.requireDb()
+    const db = this.requireDb();
+    const publishedLessonLink = db
+      .select({ id: lessonAssessmentItems.id })
+      .from(lessonAssessmentItems)
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.flashcardId, flashcards.id),
+          eq(lessons.isPublished, true),
+        ),
+      );
+    return db
       .select({
         id: flashcards.id,
         subjectId: flashcards.subjectId,
@@ -949,7 +1057,18 @@ export class ContentService {
       })
       .from(flashcards)
       .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
-      .where(eq(subjects.programId, programId))
+      .leftJoin(lessons, eq(flashcards.sourceLessonId, lessons.id))
+      .where(
+        and(
+          eq(subjects.programId, programId),
+          isNull(flashcards.retiredAt),
+          or(
+            isNull(flashcards.sourceLessonId),
+            eq(lessons.isPublished, true),
+            exists(publishedLessonLink),
+          ),
+        ),
+      )
       .orderBy(asc(subjects.sortOrder), asc(flashcards.sortOrder));
   }
 
@@ -964,13 +1083,84 @@ export class ContentService {
         sourceItemId: flashcards.sourceItemId,
       })
       .from(flashcards)
+      .innerJoin(
+        lessonAssessmentItems,
+        and(
+          eq(lessonAssessmentItems.flashcardId, flashcards.id),
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          eq(lessonAssessmentItems.itemType, 'flashcard'),
+        ),
+      )
       .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
-      .where(eq(flashcards.sourceLessonId, lessonId))
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          isNull(flashcards.retiredAt),
+          eq(lessons.isPublished, true),
+        ),
+      )
       .orderBy(asc(flashcards.sortOrder));
   }
 
+  async listLessonInlineQuestions(lessonId: string): Promise<
+    Array<{
+      id: string;
+      sourceItemId: string | null;
+      type: string;
+      prompt: string;
+      choices: string[];
+    }>
+  > {
+    const rows = await this.requireDb()
+      .select({
+        id: questions.id,
+        sourceItemId: questions.sourceItemId,
+        type: questions.type,
+        prompt: questions.prompt,
+        choicesJson: questions.choicesJson,
+      })
+      .from(questions)
+      .innerJoin(
+        lessonAssessmentItems,
+        and(
+          eq(lessonAssessmentItems.questionId, questions.id),
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          eq(lessonAssessmentItems.itemType, 'question'),
+        ),
+      )
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          eq(lessons.isPublished, true),
+          isNull(questions.retiredAt),
+        ),
+      );
+    return rows.map((row) => ({
+      id: row.id,
+      sourceItemId: row.sourceItemId,
+      type: row.type,
+      prompt: row.prompt,
+      choices: row.choicesJson
+        ? (JSON.parse(row.choicesJson) as string[])
+        : [],
+    }));
+  }
+
   async findQuestionAnswerKey(questionId: string) {
-    const [row] = await this.requireDb()
+    const db = this.requireDb();
+    const publishedLessonLink = db
+      .select({ id: lessonAssessmentItems.id })
+      .from(lessonAssessmentItems)
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.questionId, questions.id),
+          eq(lessons.isPublished, true),
+        ),
+      );
+    const [row] = await db
       .select({
         id: questions.id,
         programId: subjects.programId,
@@ -984,7 +1174,18 @@ export class ContentService {
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
-      .where(eq(questions.id, questionId))
+      .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
+      .where(
+        and(
+          eq(questions.id, questionId),
+          isNull(questions.retiredAt),
+          or(
+            isNull(questions.sourceLessonId),
+            eq(lessons.isPublished, true),
+            exists(publishedLessonLink),
+          ),
+        ),
+      )
       .limit(1);
     if (!row) return null;
     return {
@@ -1007,6 +1208,7 @@ export class ContentService {
     questions: Array<{
       id: string;
       sourceLessonId: string | null;
+      sourceItemId: string | null;
       groupKey: string | null;
       groupOrder: number | null;
       group: QuestionGroupSnapshot | null;
@@ -1029,10 +1231,13 @@ export class ContentService {
         subjectCode: subjects.code,
         programId: subjects.programId,
         isFreePreview: lessons.isFreePreview,
+        isPublished: lessons.isPublished,
       })
       .from(lessons)
       .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
-      .where(eq(lessons.id, lessonId))
+      .where(
+        and(eq(lessons.id, lessonId), eq(lessons.isPublished, true)),
+      )
       .limit(1);
     if (!lesson) return null;
 
@@ -1040,6 +1245,7 @@ export class ContentService {
       .select({
         id: questions.id,
         sourceLessonId: questions.sourceLessonId,
+        sourceItemId: questions.sourceItemId,
         groupKey: questions.groupKey,
         groupOrder: questions.groupOrder,
         groupJson: questions.groupJson,
@@ -1053,15 +1259,39 @@ export class ContentService {
         detailedSolutionJson: questions.detailedSolutionJson,
       })
       .from(questions)
-      .where(eq(questions.sourceLessonId, lessonId));
+      .innerJoin(
+        lessonAssessmentItems,
+        and(
+          eq(lessonAssessmentItems.questionId, questions.id),
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          eq(lessonAssessmentItems.itemType, 'question'),
+        ),
+      )
+      .where(
+        and(
+          eq(lessonAssessmentItems.lessonId, lessonId),
+          isNull(questions.retiredAt),
+        ),
+      );
 
     let candidateRows = [...lessonRows];
     if (groupQuestionRowsByProblem(candidateRows).length < 3) {
       const existingIds = new Set(candidateRows.map((r) => r.id));
+      const publishedSubjectLink = db
+        .select({ id: lessonAssessmentItems.id })
+        .from(lessonAssessmentItems)
+        .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+        .where(
+          and(
+            eq(lessonAssessmentItems.questionId, questions.id),
+            eq(lessons.isPublished, true),
+          ),
+        );
       const subjectRows = await db
         .select({
           id: questions.id,
           sourceLessonId: questions.sourceLessonId,
+          sourceItemId: questions.sourceItemId,
           groupKey: questions.groupKey,
           groupOrder: questions.groupOrder,
           groupJson: questions.groupJson,
@@ -1075,7 +1305,18 @@ export class ContentService {
           detailedSolutionJson: questions.detailedSolutionJson,
         })
         .from(questions)
-        .where(eq(questions.subjectId, lesson.subjectId));
+        .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
+        .where(
+          and(
+            eq(questions.subjectId, lesson.subjectId),
+            isNull(questions.retiredAt),
+            or(
+              isNull(questions.sourceLessonId),
+              eq(lessons.isPublished, true),
+              exists(publishedSubjectLink),
+            ),
+          ),
+        );
       candidateRows.push(
         ...subjectRows.filter((row) => !existingIds.has(row.id)),
       );
@@ -1101,6 +1342,7 @@ export class ContentService {
       return {
         id: row.id,
         sourceLessonId: row.sourceLessonId,
+        sourceItemId: row.sourceItemId,
         groupKey: row.groupKey,
         groupOrder: row.groupOrder,
         group: row.groupJson,
@@ -1146,7 +1388,18 @@ export class ContentService {
   }
 
   async listExamCandidateQuestions(programId: string) {
-    return this.requireDb()
+    const db = this.requireDb();
+    const publishedLessonLink = db
+      .select({ id: lessonAssessmentItems.id })
+      .from(lessonAssessmentItems)
+      .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssessmentItems.questionId, questions.id),
+          eq(lessons.isPublished, true),
+        ),
+      );
+    return db
       .select({
         id: questions.id,
         version: questions.version,
@@ -1161,7 +1414,18 @@ export class ContentService {
       })
       .from(questions)
       .innerJoin(subjects, eq(questions.subjectId, subjects.id))
-      .where(eq(subjects.programId, programId))
+      .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
+      .where(
+        and(
+          eq(subjects.programId, programId),
+          isNull(questions.retiredAt),
+          or(
+            isNull(questions.sourceLessonId),
+            eq(lessons.isPublished, true),
+            exists(publishedLessonLink),
+          ),
+        ),
+      )
       .orderBy(asc(subjects.sortOrder));
   }
 
@@ -1201,6 +1465,7 @@ export class ContentService {
             title: lessons.title,
             summary: lessons.summary,
             bodyMarkdown: lessons.bodyMarkdown,
+            isPublished: lessons.isPublished,
             isFreePreview: lessons.isFreePreview,
             estimatedMinutes: lessons.estimatedMinutes,
             sortOrder: lessons.sortOrder,
@@ -1302,6 +1567,7 @@ export class ContentService {
       title: created.title,
       summary: created.summary,
       bodyMarkdown: created.bodyMarkdown,
+      isPublished: created.isPublished,
       isFreePreview: created.isFreePreview,
       estimatedMinutes: created.estimatedMinutes,
       sortOrder: created.sortOrder,
@@ -1563,6 +1829,79 @@ export class ContentService {
     }
   }
 
+  async streamLessonAsset(
+    lessonId: string,
+    assetId: string,
+    range?: string,
+    draftPreview = false,
+  ) {
+    if (range && !/^bytes=\d+-\d*$|^bytes=-\d+$/.test(range)) {
+      throw new BadRequestException('Only a single byte range is supported.');
+    }
+    const [asset] = await this.requireDb()
+      .select({
+        objectKey: lessonAssets.objectKey,
+        contentType: lessonAssets.contentType,
+        contentLength: lessonAssets.contentLength,
+        assetPublished: lessonAssets.isPublished,
+        lessonPublished: lessons.isPublished,
+        documentObjectKey: lessons.documentObjectKey,
+        draftDocumentObjectKey: lessonDrafts.documentObjectKey,
+      })
+      .from(lessonAssets)
+      .innerJoin(lessons, eq(lessonAssets.lessonId, lessons.id))
+      .leftJoin(lessonDrafts, eq(lessonDrafts.lessonId, lessons.id))
+      .where(
+        and(
+          eq(lessonAssets.id, assetId),
+          eq(lessonAssets.lessonId, lessonId),
+        ),
+      )
+      .limit(1);
+    if (
+      !asset ||
+      (!draftPreview && (!asset.assetPublished || !asset.lessonPublished))
+    ) {
+      throw new NotFoundException('Lesson media not found');
+    }
+
+    const documentObjectKey = draftPreview
+      ? asset?.draftDocumentObjectKey
+      : asset?.documentObjectKey;
+    if (!asset || !documentObjectKey) {
+      throw new NotFoundException('Lesson media not found');
+    }
+
+    let document: Record<string, unknown>;
+    try {
+      document = JSON.parse(
+        await this.storage.getTextObject(documentObjectKey),
+      ) as Record<string, unknown>;
+    } catch {
+      throw new ServiceUnavailableException(
+        'The published lesson document is unreadable',
+      );
+    }
+    const referenced = (Array.isArray(document.blocks) ? document.blocks : [])
+      .some((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+        const block = raw as Record<string, unknown>;
+        return (
+          block.assetId === assetId || block.captionsAssetId === assetId
+        );
+      });
+    if (!referenced) throw new NotFoundException('Lesson media not found');
+
+    const stream = await this.storage.getObjectStream(asset.objectKey, range);
+    return {
+      body: stream.body,
+      statusCode: range ? 206 : 200,
+      contentType: stream.contentType ?? asset.contentType,
+      contentLength: stream.contentLength ?? asset.contentLength,
+      contentRange: stream.contentRange,
+    };
+  }
+
   async findAccessibleLesson(
     lessonId: string,
     _userId?: string,
@@ -1580,7 +1919,9 @@ export class ContentService {
       })
       .from(lessons)
       .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
-      .where(eq(lessons.id, lessonId))
+      .where(
+        and(eq(lessons.id, lessonId), eq(lessons.isPublished, true)),
+      )
       .limit(1);
     if (!rows[0]) return null;
     return rows[0];
@@ -1731,8 +2072,12 @@ export class ContentService {
 
   async deleteLesson(lessonId: string): Promise<void> {
     const [lessonRow] = await this.requireDb()
-      .select({ documentObjectKey: lessons.documentObjectKey })
+      .select({
+        documentObjectKey: lessons.documentObjectKey,
+        draftDocumentObjectKey: lessonDrafts.documentObjectKey,
+      })
       .from(lessons)
+      .leftJoin(lessonDrafts, eq(lessonDrafts.lessonId, lessons.id))
       .where(eq(lessons.id, lessonId))
       .limit(1);
     if (!lessonRow) {
@@ -1743,12 +2088,22 @@ export class ContentService {
       .select({ objectKey: lessonMaterials.objectKey })
       .from(lessonMaterials)
       .where(eq(lessonMaterials.lessonId, lessonId));
+    const assetRows = await this.requireDb()
+      .select({ objectKey: lessonAssets.objectKey })
+      .from(lessonAssets)
+      .where(eq(lessonAssets.lessonId, lessonId));
     for (const material of materialRows) {
       if (material.objectKey)
         await this.storage.deleteObject(material.objectKey);
     }
     if (lessonRow.documentObjectKey) {
       await this.storage.deleteObject(lessonRow.documentObjectKey);
+    }
+    if (lessonRow.draftDocumentObjectKey) {
+      await this.storage.deleteObject(lessonRow.draftDocumentObjectKey);
+    }
+    for (const asset of assetRows) {
+      await this.storage.deleteObject(asset.objectKey);
     }
 
     const deleted = await this.requireDb()

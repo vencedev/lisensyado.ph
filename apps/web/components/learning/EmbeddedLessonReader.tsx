@@ -13,6 +13,7 @@ import {
   MathText,
   type MathTextHighlight,
 } from "@/components/content/MathText";
+import type { components } from "@/lib/api.types";
 import { api } from "@/lib/api";
 
 type LessonBlock = Record<string, unknown> & {
@@ -37,6 +38,20 @@ type ViewerGesture =
       startScale: number;
       anchor: ViewerPoint;
     };
+
+function lessonAssetUrl(
+  lessonId: string,
+  assetId: string,
+  authoringPreview: boolean,
+): string {
+  const route = authoringPreview
+    ? `/content/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(assetId)}/preview`
+    : `/learning/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(assetId)}`;
+  return new URL(
+    route,
+    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000",
+  ).toString();
+}
 
 function ZoomableImageViewer({
   image,
@@ -269,6 +284,7 @@ function ZoomableImageViewer({
           <img
             src={image.url}
             alt={image.alt}
+            crossOrigin="use-credentials"
             draggable={false}
             className="block max-h-[calc(100vh-6rem)] max-w-[calc(100vw-2rem)] select-none object-contain"
             style={{
@@ -352,8 +368,59 @@ export function EmbeddedLessonReader({
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
   const contentsMenuRef = useRef<HTMLDetailsElement>(null);
   const notesMenuRef = useRef<HTMLDetailsElement>(null);
+  const [inlineAnswers, setInlineAnswers] = useState<Record<string, string>>({});
+  const [inlineResults, setInlineResults] = useState<
+    Record<string, components["schemas"]["PracticeResultDto"]>
+  >({});
+  const [flippedFlashcards, setFlippedFlashcards] = useState<
+    Record<string, boolean>
+  >({});
   const [previousLessonId, setPreviousLessonId] = useState(lessonId);
   const protectStudyContent = !authoringPreview;
+  const inlinePracticeQuery = useQuery({
+    queryKey: ["learning", "lesson-practice", lessonId],
+    enabled: Boolean(lessonId && !previewMode && !authoringPreview),
+    queryFn: async () => {
+      const res = await api.GET("/learning/lessons/{lessonId}/inline-questions", {
+        params: { path: { lessonId } },
+      });
+      if (res.error) throw new Error("Unable to load inline practice questions.");
+      return res.data;
+    },
+  });
+  const inlineFlashcardsQuery = useQuery({
+    queryKey: ["learning", "lesson-flashcards", lessonId],
+    enabled: Boolean(lessonId && !previewMode && !authoringPreview),
+    queryFn: async () => {
+      const res = await api.GET("/learning/lessons/{lessonId}/flashcards", {
+        params: { path: { lessonId } },
+      });
+      if (res.error) throw new Error("Unable to load lesson flashcards.");
+      return res.data ?? [];
+    },
+  });
+  const checkInlineAnswer = useMutation({
+    mutationFn: async ({
+      blockId,
+      questionId,
+      answer,
+    }: {
+      blockId: string;
+      questionId: string;
+      answer: string;
+    }) => {
+      const res = await api.POST("/learning/practice/check", {
+        body: { questionId, answer },
+      });
+      if (res.error || !res.data) {
+        throw new Error("Unable to check this answer.");
+      }
+      return { blockId, result: res.data };
+    },
+    onSuccess: ({ blockId, result }) => {
+      setInlineResults((current) => ({ ...current, [blockId]: result }));
+    },
+  });
 
   function preventLessonCopy(event: {
     preventDefault: () => void;
@@ -750,7 +817,9 @@ export function EmbeddedLessonReader({
       case "image":
         {
           const imageUrl =
-            typeof block.url === "string"
+            typeof block.assetId === "string"
+              ? lessonAssetUrl(lessonId, block.assetId, authoringPreview)
+              : typeof block.url === "string"
               ? block.url
               : typeof block.src === "string"
                 ? block.src
@@ -782,6 +851,7 @@ export function EmbeddedLessonReader({
               <img
                 src={imageUrl}
                 alt={typeof block.alt === "string" ? block.alt : ""}
+                crossOrigin="use-credentials"
                 className="block h-auto w-full"
               />
               <span className="absolute bottom-3 right-3 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-sm">
@@ -841,20 +911,56 @@ export function EmbeddedLessonReader({
           </div>
         );
       case "video":
-        return typeof block.url === "string" ? (
-          <div
-            {...common}
-            key={id || index}
-            className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)]`}
-          >
-            <iframe
-              key={id || `video-${index}`}
-              title={typeof block.title === "string" ? block.title : "Lesson video"}
-              src={block.url}
-              className="aspect-video w-full"
-            />
-          </div>
-        ) : null;
+        {
+          const assetId =
+            typeof block.assetId === "string" ? block.assetId : null;
+          const videoUrl = assetId
+            ? lessonAssetUrl(lessonId, assetId, authoringPreview)
+            : typeof block.url === "string"
+              ? block.url
+              : null;
+          if (!videoUrl) return null;
+          const captionsAssetId =
+            typeof block.captionsAssetId === "string"
+              ? block.captionsAssetId
+              : null;
+          return (
+            <div
+              {...common}
+              key={id || index}
+              className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)]`}
+            >
+              {assetId ? (
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  crossOrigin="use-credentials"
+                  aria-label={typeof block.title === "string" ? block.title : "Lesson video"}
+                  className="aspect-video w-full bg-black"
+                >
+                  <source src={videoUrl} type="video/mp4" />
+                  {captionsAssetId && (
+                    <track
+                      kind="captions"
+                      src={lessonAssetUrl(lessonId, captionsAssetId, authoringPreview)}
+                      srcLang="en"
+                      label="English captions"
+                      default
+                    />
+                  )}
+                </video>
+              ) : (
+                <iframe
+                  key={id || `video-${index}`}
+                  title={typeof block.title === "string" ? block.title : "Lesson video"}
+                  src={videoUrl}
+                  className="aspect-video w-full"
+                />
+              )}
+            </div>
+          );
+        }
       case "diagram":
         if (typeof block.svg !== "string") {
           const diagramId =
@@ -926,6 +1032,160 @@ export function EmbeddedLessonReader({
             ))}
           </div>
         );
+      case "question": {
+        const itemKey = typeof block.itemKey === "string" ? block.itemKey : "";
+        const questionId =
+          typeof block.questionId === "string"
+            ? block.questionId
+            : inlinePracticeQuery.data?.find(
+                (question) => question.sourceItemId === itemKey,
+              )?.id ?? "";
+        const question = inlinePracticeQuery.data?.find(
+          (item) => item.id === questionId,
+        );
+        const prompt =
+          question?.prompt ??
+          (previewMode ? (block.prompt as string | undefined) : undefined);
+        const choices =
+          question?.choices ??
+          (previewMode && Array.isArray(block.choices)
+            ? block.choices.filter(
+                (choice): choice is string => typeof choice === "string",
+              )
+            : []);
+        const answer = inlineAnswers[id] ?? "";
+        const result = inlineResults[id];
+        return (
+          <section
+            {...common}
+            key={id || index}
+            className={`${common.className} my-5 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 sm:p-5`}
+          >
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-800">
+              Practice question
+            </p>
+            <div className="text-sm leading-6 text-ink">
+              {prompt ? <MathText text={prompt} /> : <p>Loading question…</p>}
+            </div>
+            {question?.type === "mcq" || (previewMode && choices.length > 0) ? (
+              <div className="mt-3 space-y-2">
+                {choices.map((choice, choiceIndex) => (
+                  <button
+                    key={`${id}-${choiceIndex}`}
+                    type="button"
+                    aria-pressed={answer === choice}
+                    disabled={Boolean(result) || !questionId}
+                    onClick={() =>
+                      setInlineAnswers((current) => ({
+                        ...current,
+                        [id]: choice,
+                      }))
+                    }
+                    className={`block w-full rounded-xl border px-3 py-2 text-left text-sm ${
+                      answer === choice
+                        ? "border-indigo-500 bg-white"
+                        : "border-indigo-100 bg-white/70"
+                    }`}
+                  >
+                    <MathText text={choice} />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <label className="mt-3 block text-xs font-semibold text-slate-600">
+                Your answer
+                <input
+                  value={answer}
+                  disabled={Boolean(result) || !questionId}
+                  onChange={(event) =>
+                    setInlineAnswers((current) => ({
+                      ...current,
+                      [id]: event.target.value,
+                    }))
+                  }
+                  className="mt-1 w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm"
+                />
+              </label>
+            )}
+            {questionId && (
+              <button
+                type="button"
+                disabled={!answer.trim() || Boolean(result) || checkInlineAnswer.isPending}
+                onClick={() =>
+                  checkInlineAnswer.mutate({
+                    blockId: id,
+                    questionId,
+                    answer,
+                  })
+                }
+                className="mt-3 rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+              >
+                {checkInlineAnswer.isPending ? "Checking…" : "Check answer"}
+              </button>
+            )}
+            {result && (
+              <div
+                role="status"
+                className={`mt-3 rounded-xl p-3 text-sm ${
+                  result.correct
+                    ? "bg-emerald-100 text-emerald-900"
+                    : "bg-rose-100 text-rose-900"
+                }`}
+              >
+                <p className="font-bold">{result.correct ? "Correct" : "Try again next time"}</p>
+                <p className="mt-1"><MathText text={result.explanation} /></p>
+              </div>
+            )}
+            {checkInlineAnswer.isError && (
+              <p role="alert" className="mt-2 text-xs text-red-700">
+                {checkInlineAnswer.error.message}
+              </p>
+            )}
+          </section>
+        );
+      }
+      case "flashcard": {
+        const itemKey = typeof block.itemKey === "string" ? block.itemKey : "";
+        const cardId =
+          typeof block.flashcardId === "string"
+            ? block.flashcardId
+            : inlineFlashcardsQuery.data?.find(
+                (card) => card.sourceItemId === itemKey,
+              )?.id ?? "";
+        const card = inlineFlashcardsQuery.data?.find(
+          (item) => item.id === cardId,
+        );
+        const isFlipped = flippedFlashcards[id] ?? false;
+        const text = card
+          ? isFlipped
+            ? card.back
+            : card.front
+          : previewMode && typeof block.front === "string"
+            ? isFlipped && typeof block.back === "string"
+              ? block.back
+              : block.front
+            : "";
+        return (
+          <button
+            {...common}
+            key={id || index}
+            type="button"
+            disabled={!card && !previewMode}
+            onClick={() =>
+              setFlippedFlashcards((current) => ({
+                ...current,
+                [id]: !isFlipped,
+              }))
+            }
+            className={`${common.className} my-5 min-h-32 w-full rounded-2xl border border-amber-200 bg-amber-50 p-5 text-left text-base font-semibold text-amber-950 shadow-sm`}
+          >
+            <span className="mb-3 block text-xs font-bold uppercase tracking-wide text-amber-800">
+              Flashcard · {isFlipped ? "Back" : "Front"} · tap to flip
+            </span>
+            {text ? <MathText text={text} /> : "Loading flashcard…"}
+          </button>
+        );
+      }
       default:
         return null;
     }
