@@ -14,6 +14,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { usePrimaryProgram } from "@/hooks/usePrimaryProgram";
 import {
   storeActivePortal,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 import { MathText } from "@/components/content/MathText";
+import { TaskWalkthroughGuide } from "@/components/learning/TaskWalkthroughGuide";
 import { PageContentTransition } from "./PageTransition";
 import {
   Admin3DIcon,
@@ -38,7 +40,7 @@ import {
 } from "./NavIcons3D";
 import { THEMES } from "@/lib/theme";
 import { NotificationsMenu } from "./NotificationsMenu";
-import { ProfileMenu } from "./ProfileMenu";
+import { ProfileMenu, type ThemeToggleOrigin } from "./ProfileMenu";
 
 const subscribeToNoChanges = () => () => {};
 const getClientMountedSnapshot = () => true;
@@ -344,11 +346,54 @@ function WorkspaceShellInner({
     }
   }, [isCollapsed]);
 
-  function toggleDark() {
+  function toggleDark(origin?: ThemeToggleOrigin) {
     const next = !isDark;
-    setIsDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    window.localStorage.setItem("lisensyado_theme", next ? "dark" : "light");
+    const applyTheme = () => {
+      setIsDark(next);
+      document.documentElement.classList.toggle("dark", next);
+      window.localStorage.setItem("lisensyado_theme", next ? "dark" : "light");
+    };
+
+    const docWithTransition = document as Document & {
+      startViewTransition?: (callback: () => void) => {
+        ready: Promise<void>;
+      };
+    };
+
+    if (
+      !docWithTransition.startViewTransition ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      applyTheme();
+      return;
+    }
+
+    const x = origin?.x ?? window.innerWidth - 36;
+    const y = origin?.y ?? 36;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const transition = docWithTransition.startViewTransition(() => {
+      flushSync(applyTheme);
+    });
+
+    void transition.ready.then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 620,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          pseudoElement: "::view-transition-new(root)",
+        },
+      );
+    });
   }
 
   function onNavEnter(e: MouseEvent<HTMLElement>, isSelected: boolean) {
@@ -884,7 +929,10 @@ function WorkspaceShellInner({
             </div>
           </header>
 
-          <PageContentTransition>{children}</PageContentTransition>
+          <PageContentTransition>
+            <TaskWalkthroughGuide />
+            {children}
+          </PageContentTransition>
         </main>
       </div>
 

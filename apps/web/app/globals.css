@@ -179,6 +179,25 @@ html.dark {
   color-scheme: dark;
 }
 
+@keyframes mastery-ring-rush {
+  from {
+    stroke-dashoffset: 226.19;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.mastery-ring-rush {
+  animation: mastery-ring-rush 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mastery-ring-rush {
+    animation: none;
+  }
+}
+
 @keyframes profile-menu-wave {
   0% {
     transform: scale(1);
@@ -318,4 +337,19 @@ html.dark {
   .profile-menu-wave {
     opacity: 0.45;
   }
+}
+
+/* Smooth water-ripple View Transition for dark mode toggle */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
 }

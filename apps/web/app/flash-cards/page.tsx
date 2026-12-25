@@ -71,6 +71,9 @@ function FlashCardsPageContent() {
       void queryClient.invalidateQueries({
         queryKey: ["learning", "overview", programId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["planner"],
+      });
     },
   });
 

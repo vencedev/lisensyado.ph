@@ -30,7 +30,7 @@ function ModulesContent() {
         queryKey: ["learning", "notifications"],
       });
       void queryClient.invalidateQueries({
-        queryKey: ["planner", "today", programId],
+        queryKey: ["planner"],
       });
     },
   });

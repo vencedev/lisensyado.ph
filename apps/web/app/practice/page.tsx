@@ -679,6 +679,12 @@ function PracticeCenter() {
       void queryClient.invalidateQueries({
         queryKey: ["learning", "practice", "attempts", programId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "overview", programId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["planner"],
+      });
     },
   });
 
@@ -730,6 +736,12 @@ function PracticeCenter() {
       if (variables.leaveAfterSubmit) setSession(null);
       void queryClient.invalidateQueries({
         queryKey: ["learning", "practice", "attempts", programId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["learning", "overview", programId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["planner"],
       });
     },
     onSettled: () => setIsScoringTimed(false),
@@ -1668,7 +1680,7 @@ function PracticeCenter() {
                 );
               })}
             </div>
-            {currentSession.timed && !currentTimedSubmitted && (
+            {currentSession.timed && !currentTimedSubmitted ? (
               <div
                 role="group"
                 aria-label="Timed practice actions"
@@ -1683,6 +1695,25 @@ function PracticeCenter() {
                   {isScoringTimed ? "Scoring..." : "Finish & Score"}
                 </button>
               </div>
+            ) : (
+              !currentSession.readOnly && (
+                <div
+                  role="group"
+                  aria-label="Practice completion actions"
+                  className="flex justify-end border-t border-[var(--border-subtle)] pt-4"
+                >
+                  <button
+                    type="button"
+                    disabled={submitPracticeAttempt.isPending}
+                    onClick={leavePracticeSession}
+                    className="rounded-xl bg-accent px-4 py-2.5 text-xs font-bold text-white hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
+                  >
+                    {submitPracticeAttempt.isPending
+                      ? "Saving..."
+                      : "Finish & Save Practice"}
+                  </button>
+                </div>
+              )
             )}
           </div>
         )}

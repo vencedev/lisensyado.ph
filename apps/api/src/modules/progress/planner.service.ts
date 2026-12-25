@@ -8,7 +8,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import {
@@ -43,28 +43,52 @@ import type {
 } from './planner.dto.js';
 import { ProgressService } from './progress.service.js';
 
+export interface TaskCompletionContext {
+  submittedPracticeLessonIds?: ReadonlySet<string>;
+  submittedPracticeTopicIds?: ReadonlySet<string>;
+  reviewedFlashcardLessonIds?: ReadonlySet<string>;
+  reviewedFlashcardSubjectCodes?: ReadonlySet<string>;
+}
+
 export function resolveTaskHref(
   task: { subjectCode: string; title: string; itemType: string },
   lessons: Array<{
     id: string;
+    subjectId?: string;
     subjectCode: string;
     rootSubjectCode?: string;
     title: string;
     completed: boolean;
     locked: boolean;
+    practiceAttemptsCount?: number;
   }>,
+  completionContext?: TaskCompletionContext,
 ): { href: string; isCompletedLesson: boolean } {
   if (
     task.itemType === 'practice' &&
     task.title.startsWith('Topic Practice Problems: ')
   ) {
-    return { href: '/practice', isCompletedLesson: false };
+    const topicPracticeDone = Boolean(
+      lessons.some(
+        (l) =>
+          (l.subjectCode === task.subjectCode ||
+            l.rootSubjectCode === task.subjectCode) &&
+          ((l.practiceAttemptsCount ?? 0) > 0 ||
+            (l.subjectId &&
+              completionContext?.submittedPracticeTopicIds?.has(l.subjectId)) ||
+            completionContext?.submittedPracticeLessonIds?.has(l.id)),
+      ),
+    );
+    return { href: '/practice', isCompletedLesson: topicPracticeDone };
   }
   if (
     task.itemType === 'flashcards' &&
     task.title.startsWith('Topic Flashcards: ')
   ) {
-    return { href: '/flash-cards', isCompletedLesson: false };
+    const topicFlashcardsDone = Boolean(
+      completionContext?.reviewedFlashcardSubjectCodes?.has(task.subjectCode),
+    );
+    return { href: '/flash-cards', isCompletedLesson: topicFlashcardsDone };
   }
 
   const prefix = 'Study Lesson: ';
@@ -98,19 +122,30 @@ export function resolveTaskHref(
     };
   }
   if (task.itemType === 'practice') {
+    const isCompletedPractice = Boolean(
+      matchedByTitle &&
+        ((matchedByTitle.practiceAttemptsCount ?? 0) > 0 ||
+          completionContext?.submittedPracticeLessonIds?.has(
+            matchedByTitle.id,
+          )),
+    );
     return {
       href: targetLesson
         ? `/practice?lessonId=${encodeURIComponent(targetLesson.id)}`
         : '/practice',
-      isCompletedLesson: false,
+      isCompletedLesson: isCompletedPractice,
     };
   }
   if (task.itemType === 'flashcards') {
+    const isCompletedFlashcards = Boolean(
+      matchedByTitle &&
+        completionContext?.reviewedFlashcardLessonIds?.has(matchedByTitle.id),
+    );
     return {
       href: targetLesson
         ? `/flash-cards?lessonId=${encodeURIComponent(targetLesson.id)}`
         : '/flash-cards',
-      isCompletedLesson: false,
+      isCompletedLesson: isCompletedFlashcards,
     };
   }
   if (task.itemType === 'mock_exam') {
@@ -529,6 +564,129 @@ export class PlannerService implements OnModuleInit {
     return this.db;
   }
 
+  private async buildTaskCompletionInput(
+    userId: string,
+    programId: string,
+    overview: Awaited<ReturnType<LearningService['getProgramOverview']>>,
+  ): Promise<{
+    lessonsWithRootCode: Array<{
+      id: string;
+      subjectId: string;
+      subjectCode: string;
+      rootSubjectCode?: string;
+      title: string;
+      completed: boolean;
+      locked: boolean;
+      practiceAttemptsCount: number;
+    }>;
+    completionContext: TaskCompletionContext;
+  }> {
+    const rootCodeBySubjectId = mapSubjectToRootTopicCode(overview.topics);
+    const lessonsWithRootCode = overview.lessons.map((lesson) => ({
+      id: lesson.id,
+      subjectId: lesson.subjectId,
+      subjectCode: lesson.subjectCode,
+      rootSubjectCode: rootCodeBySubjectId.get(lesson.subjectId),
+      title: lesson.title,
+      completed: lesson.completed,
+      locked: lesson.locked,
+      practiceAttemptsCount: lesson.practiceAttemptsCount,
+    }));
+
+    const submittedSources =
+      typeof this.practiceAttemptService?.getSubmittedPracticeSources ===
+      'function'
+        ? await this.practiceAttemptService.getSubmittedPracticeSources(
+            userId,
+            programId,
+          )
+        : { lessonIds: new Set<string>(), topicIds: new Set<string>() };
+
+    const reviewedFlashcardLessonIds = new Set<string>();
+    const reviewedFlashcardSubjectCodes = new Set<string>();
+    for (const card of overview.flashcards ?? []) {
+      if (card.lastRating !== null) {
+        if (card.sourceLessonId) {
+          reviewedFlashcardLessonIds.add(card.sourceLessonId);
+        }
+        reviewedFlashcardSubjectCodes.add(card.subjectCode);
+        const rootCode = rootCodeBySubjectId.get(card.subjectId);
+        if (rootCode) {
+          reviewedFlashcardSubjectCodes.add(rootCode);
+        }
+      }
+    }
+
+    return {
+      lessonsWithRootCode,
+      completionContext: {
+        submittedPracticeLessonIds: submittedSources.lessonIds,
+        submittedPracticeTopicIds: submittedSources.topicIds,
+        reviewedFlashcardLessonIds,
+        reviewedFlashcardSubjectCodes,
+      },
+    };
+  }
+
+  private async syncCompletedLessonPlanItems(
+    userId: string,
+    programId: string,
+    rows: Array<typeof studyPlanItems.$inferSelect>,
+    now = new Date(),
+  ): Promise<Map<string, Date>> {
+    const completedOverrides = new Map<string, Date>();
+    if (
+      rows.length === 0 ||
+      typeof this.learningService?.getProgramOverview !== 'function'
+    ) {
+      return completedOverrides;
+    }
+
+    const pendingRows = rows.filter(
+      (row) =>
+        row.completedAt === null &&
+        (row.itemType === 'lesson' ||
+          row.itemType === 'practice' ||
+          row.itemType === 'flashcards'),
+    );
+    if (pendingRows.length === 0) {
+      return completedOverrides;
+    }
+
+    const overview = await this.learningService.getProgramOverview(
+      userId,
+      programId,
+    );
+    const { lessonsWithRootCode, completionContext } =
+      await this.buildTaskCompletionInput(userId, programId, overview);
+
+    const newlyCompletedIds: string[] = [];
+    for (const row of pendingRows) {
+      if (
+        resolveTaskHref(row, lessonsWithRootCode, completionContext)
+          .isCompletedLesson
+      ) {
+        newlyCompletedIds.push(row.id);
+        completedOverrides.set(row.id, now);
+      }
+    }
+
+    if (newlyCompletedIds.length > 0 && typeof this.db?.update === 'function') {
+      await this.db
+        .update(studyPlanItems)
+        .set({ completedAt: now })
+        .where(
+          and(
+            eq(studyPlanItems.userId, userId),
+            eq(studyPlanItems.programId, programId),
+            inArray(studyPlanItems.id, newlyCompletedIds),
+          ),
+        );
+    }
+
+    return completedOverrides;
+  }
+
   async getStudyPlanSchedule(
     userId: string,
     programId: string,
@@ -564,16 +722,30 @@ export class PlannerService implements OnModuleInit {
         asc(studyPlanItems.createdAt),
       );
 
-    return rows.map((row) => ({
-      id: row.id,
-      subjectCode: row.subjectCode,
-      title: row.title,
-      itemType: row.itemType,
-      scheduledDate: row.scheduledDate,
-      targetMinutes: row.targetMinutes,
-      completedAt: row.completedAt ? row.completedAt.toISOString() : null,
-      isAutoGenerated: row.isAutoGenerated,
-    }));
+    const now = new Date();
+    const completedOverrides = await this.syncCompletedLessonPlanItems(
+      userId,
+      programId,
+      rows,
+      now,
+    );
+
+    return rows.map((row) => {
+      const effectiveCompletedAt =
+        row.completedAt ?? completedOverrides.get(row.id) ?? null;
+      return {
+        id: row.id,
+        subjectCode: row.subjectCode,
+        title: row.title,
+        itemType: row.itemType,
+        scheduledDate: row.scheduledDate,
+        targetMinutes: row.targetMinutes,
+        completedAt: effectiveCompletedAt
+          ? effectiveCompletedAt.toISOString()
+          : null,
+        isAutoGenerated: row.isAutoGenerated,
+      };
+    });
   }
 
   async getStudyPlanner(
@@ -1004,13 +1176,13 @@ export class PlannerService implements OnModuleInit {
             eq(studyPlanItems.userId, userId),
             eq(studyPlanItems.programId, programId),
             gte(studyPlanItems.scheduledDate, todayDate),
-            lte(studyPlanItems.scheduledDate, visibleScheduleThrough),
           ),
         )
         .orderBy(
           asc(studyPlanItems.scheduledDate),
           asc(studyPlanItems.createdAt),
-        ),
+        )
+        .limit(50),
       this.practiceAttemptService.getLatestDiagnosticPerformance(
         userId,
         programId,
@@ -1022,19 +1194,17 @@ export class PlannerService implements OnModuleInit {
       setupRows.length > 0 ||
       anyPlanRows.length > 0 ||
       anyTargetRows.length > 0;
-    const rootCodeBySubjectId = mapSubjectToRootTopicCode(overview.topics);
-    const lessonsWithRootCode = overview.lessons.map((lesson) => ({
-      id: lesson.id,
-      subjectCode: lesson.subjectCode,
-      rootSubjectCode: rootCodeBySubjectId.get(lesson.subjectId),
-      title: lesson.title,
-      completed: lesson.completed,
-      locked: lesson.locked,
-    }));
+    const { lessonsWithRootCode, completionContext } =
+      await this.buildTaskCompletionInput(userId, programId, overview);
+
     const incompleteTasks = planRows
       .filter((r) => r.completedAt === null)
       .map((r) => {
-        const resolved = resolveTaskHref(r, lessonsWithRootCode);
+        const resolved = resolveTaskHref(
+          r,
+          lessonsWithRootCode,
+          completionContext,
+        );
         return {
           ...r,
           href: resolved.href,
@@ -1046,14 +1216,26 @@ export class PlannerService implements OnModuleInit {
       (r) => r.scheduledDate === todayDate && r.completedAt !== null,
     );
 
-    return buildTodayRecommendations({
+    const effectiveScheduleThrough =
+      incompleteTasks.length > 0 &&
+      incompleteTasks[Math.min(4, incompleteTasks.length - 1)].scheduledDate >
+        visibleScheduleThrough
+        ? incompleteTasks[Math.min(4, incompleteTasks.length - 1)]
+            .scheduledDate
+        : visibleScheduleThrough;
+
+    const result = buildTodayRecommendations({
       todayDate,
-      visibleScheduleThrough,
+      visibleScheduleThrough: effectiveScheduleThrough,
       plannerSetupCompleted,
       plannerDiagnosticCompleted: diagnostic !== null,
       incompleteScheduleTasks: incompleteTasks,
       hasCompletedTaskToday,
     });
+    return {
+      ...result,
+      items: result.items.slice(0, 5),
+    };
   }
 
   async upsertSubjectTarget(

@@ -18,6 +18,8 @@ const MODE_OPTIONS: Array<{ value: PresenceStatus; label: string }> = [
   { value: "offline", label: "Appear Offline" },
 ];
 
+export type ThemeToggleOrigin = { x: number; y: number };
+
 export function ProfileMenu({
   user,
   presenceStatus = "online",
@@ -34,7 +36,7 @@ export function ProfileMenu({
   isDark: boolean;
   isSigningOut: boolean;
   signOutError: string | null;
-  onToggleTheme: () => void;
+  onToggleTheme: (origin?: ThemeToggleOrigin) => void;
   onSignOut: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -178,7 +180,13 @@ export function ProfileMenu({
               role="switch"
               aria-checked={isDark}
               aria-label="Dark mode"
-              onClick={onToggleTheme}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                onToggleTheme({
+                  x: rect.left + rect.width / 2,
+                  y: rect.top + rect.height / 2,
+                });
+              }}
               className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-accent"
             >
               <span>Dark mode</span>

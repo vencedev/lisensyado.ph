@@ -119,6 +119,7 @@ export function StudyBentoGrid({
   }, [masteryPct]);
 
   const todayItems = todayRecommendations?.items ?? [];
+  const visibleTodayItems = todayItems.slice(0, 5);
   const todayStatus = todayRecommendations?.status ?? "empty";
   const todayDate = todayRecommendations?.todayDate ?? null;
 
@@ -172,7 +173,16 @@ export function StudyBentoGrid({
 
         <div className="flex items-center gap-4">
           <div className="relative w-[84px] h-[84px] shrink-0">
-            <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+            <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90 mastery-ring">
+              <defs>
+                <filter id="mastery-ring-glow" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="2.2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
               <circle
                 cx="44"
                 cy="44"
@@ -192,7 +202,24 @@ export function StudyBentoGrid({
                 strokeLinecap="round"
                 strokeDasharray="226.19"
                 strokeDashoffset="226.19"
+                filter="url(#mastery-ring-glow)"
               />
+              {masteryPct > 0 && (
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="36"
+                  fill="none"
+                  stroke="#d9f99d"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray="20 206.19"
+                  strokeDashoffset="0"
+                  className="mastery-ring-rush"
+                  filter="url(#mastery-ring-glow)"
+                  opacity="0.9"
+                />
+              )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-[19px] font-extrabold leading-none">
@@ -446,7 +473,7 @@ export function StudyBentoGrid({
               ? "Unavailable"
               : todayLoading
                 ? "Loading"
-                : `${todayItems.length} ${todayItems.length === 1 ? "Task" : "Tasks"}`}
+                : `${visibleTodayItems.length} ${visibleTodayItems.length === 1 ? "Task" : "Tasks"}`}
           </span>
         </div>
 
@@ -465,8 +492,8 @@ export function StudyBentoGrid({
             >
               Unable to load recommendations right now. You can still open your full planner.
             </div>
-          ) : todayItems.length > 0 ? (
-            todayItems.map((item) => (
+          ) : visibleTodayItems.length > 0 ? (
+            visibleTodayItems.map((item) => (
               <Link
                 key={item.id}
                 href={item.href}

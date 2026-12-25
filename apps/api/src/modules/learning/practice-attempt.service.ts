@@ -605,6 +605,61 @@ export class PracticeAttemptService {
     };
   }
 
+  async getSubmittedPracticeSources(
+    userId: string,
+    programId: string,
+  ): Promise<{ lessonIds: Set<string>; topicIds: Set<string> }> {
+    const db = this.requireDb();
+    const rows = await db
+      .select({
+        sourceType: practiceAttempts.sourceType,
+        sourceId: practiceAttempts.sourceId,
+        questionSnapshotJson: practiceAttempts.questionSnapshotJson,
+      })
+      .from(practiceAttempts)
+      .where(
+        and(
+          eq(practiceAttempts.userId, userId),
+          eq(practiceAttempts.programId, programId),
+          eq(practiceAttempts.status, 'submitted'),
+          inArray(practiceAttempts.sourceType, ['lesson', 'topic', 'random']),
+        ),
+      );
+
+    const lessonIds = new Set<string>();
+    const topicIds = new Set<string>();
+    const randomQuestionIds = new Set<string>();
+
+    for (const row of rows) {
+      if (row.sourceType === 'lesson') {
+        lessonIds.add(row.sourceId);
+      } else if (row.sourceType === 'topic') {
+        topicIds.add(row.sourceId);
+      } else if (row.sourceType === 'random') {
+        for (const item of row.questionSnapshotJson ?? []) {
+          if (item.questionId) randomQuestionIds.add(item.questionId);
+          if (item.subjectId) topicIds.add(item.subjectId);
+        }
+      }
+    }
+
+    if (randomQuestionIds.size > 0) {
+      const questionRows = await db
+        .select({
+          sourceLessonId: questions.sourceLessonId,
+          subjectId: questions.subjectId,
+        })
+        .from(questions)
+        .where(inArray(questions.id, Array.from(randomQuestionIds)));
+      for (const q of questionRows) {
+        if (q.sourceLessonId) lessonIds.add(q.sourceLessonId);
+        if (q.subjectId) topicIds.add(q.subjectId);
+      }
+    }
+
+    return { lessonIds, topicIds };
+  }
+
   async getAvailability(
     userId: string,
     sourceType: PracticeAvailabilitySourceType,

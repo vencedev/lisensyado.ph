@@ -446,6 +446,19 @@ export default function StudyPlannerPage() {
     },
   });
 
+  const togglePlanItem = useMutation({
+    mutationFn: async (itemId: string) => {
+      const res = await api.PATCH("/planner/items/{itemId}/toggle", {
+        params: { path: { itemId } },
+      });
+      if (res.error) throw new Error("Unable to update scheduled activity");
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["planner"] });
+    },
+  });
+
   const questionTopics = useMemo(
     () =>
       Array.from(new Set(attempt?.questions.map((q) => q.subjectCode) ?? [])),
@@ -1650,7 +1663,13 @@ export default function StudyPlannerPage() {
                                   key={item.id}
                                   aria-hidden="true"
                                   className={`h-1 w-1 rounded-full ${
-                                    isSelected ? "bg-white" : "bg-accent"
+                                    item.completedAt
+                                      ? isSelected
+                                        ? "bg-emerald-200"
+                                        : "bg-emerald-500"
+                                      : isSelected
+                                        ? "bg-white"
+                                        : "bg-accent"
                                   }`}
                                 />
                               ))}
@@ -1660,11 +1679,16 @@ export default function StudyPlannerPage() {
                                 <span
                                   key={item.id}
                                   className={`block truncate rounded px-1 py-0.5 text-left text-[9px] leading-tight ${
-                                    isSelected
-                                      ? "bg-white/15 text-white"
-                                      : "bg-accent/10 text-accent"
+                                    item.completedAt
+                                      ? isSelected
+                                        ? "bg-white/15 text-white/75 line-through"
+                                        : "bg-emerald-500/15 text-emerald-700 line-through dark:text-emerald-300"
+                                      : isSelected
+                                        ? "bg-white/15 text-white"
+                                        : "bg-accent/10 text-accent"
                                   }`}
                                 >
+                                  {item.completedAt ? "✓ " : ""}
                                   {item.title.replace(/^Study Lesson: /, "")}
                                 </span>
                               ))}
@@ -1724,8 +1748,10 @@ export default function StudyPlannerPage() {
                                 : item.itemType === "mock_exam"
                                   ? "Mock exam"
                                   : "Lesson";
-                          const color =
-                            topic && topic.accuracyPct < 60
+                          const isCompleted = Boolean(item.completedAt);
+                          const color = isCompleted
+                            ? "border-l-emerald-500 bg-emerald-500/10 opacity-85"
+                            : topic && topic.accuracyPct < 60
                               ? "border-l-red-500 bg-red-500/10"
                               : topic && topic.accuracyPct < 80
                                 ? "border-l-amber-500 bg-amber-500/10"
@@ -1736,22 +1762,43 @@ export default function StudyPlannerPage() {
                               className={`rounded-xl border border-[var(--border-subtle)] border-l-4 p-3 ${color}`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">
-                                  {activityLabel}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">
+                                    {activityLabel}
+                                  </span>
+                                  {isCompleted && (
+                                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+                                      ✓ Done
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="text-[10px] font-bold text-ink">
                                   {item.subjectCode}
                                 </span>
                               </div>
-                              <p className="mt-1 text-xs font-semibold text-ink">
+                              <p
+                                className={`mt-1 text-xs font-semibold text-ink ${
+                                  isCompleted ? "line-through opacity-75" : ""
+                                }`}
+                              >
                                 {item.title.replace(/^Study Lesson: /, "")}
                               </p>
-                              <p className="mt-1 text-[10px] text-ink-secondary">
-                                {item.targetMinutes} min ·{" "}
-                                {planner.studyTechnique === "normal"
-                                  ? "Normal mode"
-                                  : "Pomodoro"}
-                              </p>
+                              <div className="mt-2 flex items-center justify-between gap-2">
+                                <p className="text-[10px] text-ink-secondary">
+                                  {item.targetMinutes} min ·{" "}
+                                  {planner.studyTechnique === "normal"
+                                    ? "Normal mode"
+                                    : "Pomodoro"}
+                                </p>
+                                <button
+                                  type="button"
+                                  disabled={togglePlanItem.isPending}
+                                  onClick={() => togglePlanItem.mutate(item.id)}
+                                  className="rounded-lg border border-[var(--border-subtle)] bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink transition hover:border-accent cursor-pointer disabled:opacity-50"
+                                >
+                                  {isCompleted ? "Undo" : "Mark done"}
+                                </button>
+                              </div>
                             </article>
                           );
                         })}
