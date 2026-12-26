@@ -38,6 +38,7 @@ const ADMIN_NAVIGATION_ORDER = [
   "/admin/mock-exams",
   "/admin/users",
   "/admin/leaderboards",
+  "/admin/rewards",
   "/admin/roles",
 ];
 
@@ -46,7 +47,7 @@ function PortalIcon({ href, size }: { href: string; size: number }) {
   if (href.endsWith("/messages")) return <MailIcon size={size} />;
   if (href.endsWith("/content")) return <BookOpenIcon size={size} />;
   if (href.endsWith("/mock-exams")) return <BadgeCheckIcon size={size} />;
-  if (href.endsWith("/leaderboards")) return <AwardIcon size={size} />;
+  if (href.endsWith("/leaderboards") || href.endsWith("/rewards")) return <AwardIcon size={size} />;
   return <BadgeCheckIcon size={size} />;
 }
 
@@ -197,7 +198,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         ? [
             { href: "/admin", navigationLabel: "Overview" },
             ...(user?.role === "admin"
-              ? [{ href: "/admin/roles", navigationLabel: "Roles & Access" }]
+              ? [
+                  { href: "/admin/roles", navigationLabel: "Roles & Access" },
+                  { href: "/admin/rewards", navigationLabel: "Rewards" },
+                ]
               : []),
             ...(capabilities ?? [])
               .filter((capability) =>

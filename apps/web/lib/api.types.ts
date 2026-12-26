@@ -718,6 +718,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/programs/{programId}/xp-rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AdminController_updateXpRewards"];
+        trace?: never;
+    };
     "/admin/programs/{programId}/leaderboard-seasons": {
         parameters: {
             query?: never;
@@ -856,6 +872,38 @@ export interface paths {
         get: operations["ProgressController_getProgramProgress"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/programs/{programId}/xp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ProgressController_getSeasonXp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/progress/programs/{programId}/question-of-the-day/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ProgressController_checkQuestionOfTheDay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3104,6 +3152,13 @@ export interface components {
             name: string;
             registeredAt: string;
         };
+        XpRewardsDto: {
+            lesson: number;
+            flashcard: number;
+            checkin: number;
+            perCorrect: number;
+            questionOfDay: number;
+        };
         LeaderboardSeasonDto: {
             /** Format: uuid */
             id: string;
@@ -3124,6 +3179,7 @@ export interface components {
             xpAward: number;
         };
         AdminLeaderboardManagementDto: {
+            rewards: components["schemas"]["XpRewardsDto"];
             currentSeason: components["schemas"]["LeaderboardSeasonDto"] | null;
             exams: components["schemas"]["AdminExamClassificationDto"][];
         };
@@ -3247,6 +3303,37 @@ export interface components {
             subjects: components["schemas"]["SubjectProgressDto"][];
             recentExams: components["schemas"]["ExamScoreTrendDto"][];
         };
+        ExamRewardDto: {
+            examId: string;
+            award: number;
+            earned: number | null;
+        };
+        SeasonXpDto: {
+            lesson: number;
+            flashcard: number;
+            checkin: number;
+            perCorrect: number;
+            questionOfDay: number;
+            seasonId: string | null;
+            total: number;
+            lessonIds: string[];
+            completedOnlyIds: string[];
+            flashcardIds: string[];
+            checkedToday: boolean;
+            exams: components["schemas"]["ExamRewardDto"][];
+        };
+        CheckQuestionOfTheDayDto: {
+            /** Format: uuid */
+            questionId: string;
+            answer: string;
+        };
+        QuestionOfTheDayCheckResultDto: {
+            correct: boolean;
+            correctAnswer: string;
+            explanation: string;
+            firstTry: boolean;
+            xpAwarded: number;
+        };
         LeaderboardPersonalSummaryDto: {
             totalParticipants: number;
             xpRank: number | null;
@@ -3268,6 +3355,7 @@ export interface components {
             isCurrentUser: boolean;
         };
         ProgramLeaderboardsDto: {
+            rewards: components["schemas"]["XpRewardsDto"];
             /** Format: uuid */
             programId: string;
             programCode: string;
@@ -5688,6 +5776,31 @@ export interface operations {
             };
         };
     };
+    AdminController_updateXpRewards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["XpRewardsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["XpRewardsDto"];
+                };
+            };
+        };
+    };
     AdminController_createLeaderboardSeason: {
         parameters: {
             query?: never;
@@ -5918,6 +6031,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgramProgressDto"];
+                };
+            };
+        };
+    };
+    ProgressController_getSeasonXp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonXpDto"];
+                };
+            };
+        };
+    };
+    ProgressController_checkQuestionOfTheDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckQuestionOfTheDayDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionOfTheDayCheckResultDto"];
                 };
             };
         };

@@ -137,6 +137,7 @@ describe('ExaminationsService', () => {
         },
       ],
     });
+    await expect(service.getLeaderboardExamStats('program-1', ['reviewee-1'], new Date(), {perCorrect: 3})).resolves.toMatchObject({users: [{examXp: 124}]});
   });
 
   it('rejects saving an answer after the attempt is already finalized', async () => {

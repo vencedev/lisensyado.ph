@@ -9,7 +9,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
-import { programExamSeasons } from '../../db/schema.js';
+import { programExamSeasons, programXpRewards } from '../../db/schema.js';
 import {
   buildRootProjectionIndex,
   flattenTopicTreeNodes,
@@ -24,6 +24,8 @@ import { ExaminationsService } from '../examinations/examinations.service.js';
 import { LearningService } from '../learning/learning.service.js';
 import { UsersService } from '../users/users.service.js';
 import type {
+  XpRewardsDto,
+  SeasonXpDto,
   ExamScoreTrendDto,
   LeaderboardEntryDto,
   LeaderboardSeasonDto,
@@ -31,6 +33,30 @@ import type {
   ProgramProgressDto,
   SubjectProgressDto,
 } from './progress.dto.js';
+
+const defaultRewards = {
+  lesson: 20,
+  flashcard: 5,
+  checkin: 15,
+  perCorrect: EXAM_XP_PER_CORRECT_ANSWER,
+  questionOfDay: 5,
+};
+
+function activityXp(
+  rewards: XpRewardsDto,
+  mastered: number,
+  completedOnly: number,
+  cards: number,
+  days: number,
+  questionOfDayCount: number,
+) {
+  return (
+    (mastered + completedOnly / 2) * rewards.lesson +
+    cards * rewards.flashcard +
+    days * rewards.checkin +
+    questionOfDayCount * rewards.questionOfDay
+  );
+}
 
 const LEADERBOARD_LIMIT = 50;
 
@@ -211,6 +237,7 @@ const FAIR_PLAY_RULES = [
   'Only submitted Mock Board and Evaluation exam attempts count toward exam rankings.',
   'Multi-question exam attempts submitted in under 10 seconds are excluded by anti-cheating checks.',
   'Exam XP is deduplicated per exam (best score counts) so repeating the same exam cannot farm XP.',
+  'Question of the Day XP is awarded only for a correct first answer each day.',
   'All XP, scores, and readiness metrics are computed server-side from verified database records.',
 ];
 
@@ -441,6 +468,141 @@ export class ProgressService {
     });
   }
 
+  async getXpRewards(programId: string): Promise<XpRewardsDto> {
+    const [row] = await this.requireDb()
+      .select({
+        lesson: programXpRewards.lesson,
+        flashcard: programXpRewards.flashcard,
+        checkin: programXpRewards.checkin,
+        perCorrect: programXpRewards.perCorrect,
+        questionOfDay: programXpRewards.questionOfDay,
+      })
+      .from(programXpRewards)
+      .where(eq(programXpRewards.programId, programId))
+      .limit(1);
+    return row ?? defaultRewards;
+  }
+
+  async updateXpRewards(programId: string, dto: XpRewardsDto): Promise<XpRewardsDto> {
+    await this.requireActiveProgram(programId);
+    const { lesson, flashcard, checkin, perCorrect, questionOfDay } = dto;
+    const rewards = { lesson, flashcard, checkin, perCorrect, questionOfDay };
+    await this.requireDb().insert(programXpRewards)
+      .values({ programId, ...rewards })
+      .onConflictDoUpdate({ target: programXpRewards.programId, set: rewards });
+    return rewards;
+  }
+
+  async getSeasonXp(userId: string, programId: string): Promise<SeasonXpDto> {
+    await this.requireActiveProgram(programId);
+    if (!(await this.coursesService.isRegistered(userId, programId))) {
+      throw new ForbiddenException('Program registration required');
+    }
+    const [season, rewards] = await Promise.all([this.findCurrentSeason(programId), this.getXpRewards(programId)]);
+    if (!season) {
+      return {
+        ...rewards,
+        seasonId: null,
+        total: 0,
+        lessonIds: [],
+        completedOnlyIds: [],
+        flashcardIds: [],
+        checkedToday: false,
+        exams: [],
+      };
+    }
+    const [activity, stats, catalog] = await Promise.all([
+      this.learningService.getPersonalSeasonActivity(
+        programId,
+        userId,
+        season.startsAt,
+      ),
+      this.examinationsService.getLeaderboardExamStats(
+        programId,
+        [userId],
+        season.startsAt,
+        { perCorrect: rewards.perCorrect },
+      ),
+      this.examinationsService.listExamClassifications(programId),
+    ]);
+    const examStats = stats.users[0];
+    const {
+      lessonIds,
+      completedOnlyIds,
+      flashcardIds,
+      checkinDays,
+      checkedToday,
+      questionOfDayCount,
+    } = activity;
+    return {
+      ...rewards,
+      seasonId: season.id,
+      lessonIds,
+      completedOnlyIds,
+      flashcardIds,
+      checkedToday,
+      total:
+        activityXp(
+          rewards,
+          lessonIds.length,
+          completedOnlyIds.length,
+          flashcardIds.length,
+          checkinDays,
+          questionOfDayCount,
+        ) +
+        (examStats?.examXp ?? 0),
+      exams: catalog
+        .filter(
+          (exam) =>
+            exam.isPublished &&
+            (exam.examType === 'mock_board' || exam.examType === 'evaluation'),
+        )
+        .map(({ id, xpAward }) => {
+          const correct = examStats?.bestCorrectByExam.get(id);
+          return {
+            examId: id,
+            award: xpAward,
+            earned:
+              correct === undefined
+                ? null
+                : xpAward + correct * rewards.perCorrect,
+          };
+        }),
+    };
+  }
+
+  async checkQuestionOfTheDay(
+    userId: string,
+    programId: string,
+    questionId: string,
+    answer: string,
+  ) {
+    await this.requireActiveProgram(programId);
+    const result = await this.learningService.checkQuestionOfTheDay(
+      userId,
+      programId,
+      questionId,
+      answer,
+    );
+    const [season, rewards] = await Promise.all([
+      this.findCurrentSeason(programId),
+      this.getXpRewards(programId),
+    ]);
+    return {
+      correct: result.correct,
+      correctAnswer: result.correctAnswer,
+      explanation: result.explanation,
+      firstTry: result.firstTry,
+      xpAwarded:
+        result.correct &&
+        result.firstTry &&
+        season &&
+        result.answeredAt >= season.startsAt
+          ? rewards.questionOfDay
+          : 0,
+    };
+  }
+
   async getProgramLeaderboards(
     userId: string,
     programId: string,
@@ -465,7 +627,7 @@ export class ProgressService {
         : [];
     const subjectsList = getRootTopicCodes(topicTree);
 
-    const season = await this.findCurrentSeason(programId);
+    const [season, rewards] = await Promise.all([this.findCurrentSeason(programId), this.getXpRewards(programId)]);
     if (!season && period === 'season') {
       return {
         programId,
@@ -477,6 +639,7 @@ export class ProgressService {
         subjects: subjectsList,
         currentSeason: null,
         personalSummary: null,
+        rewards,
         fairPlayRules: FAIR_PLAY_RULES,
         xp: [],
         averageExamScore: [],
@@ -512,7 +675,7 @@ export class ProgressService {
             programId,
             participantIds,
             since,
-            { subjectCode, globalScope: scope === 'global' },
+            { subjectCode, perCorrect: rewards.perCorrect, globalScope: scope === 'global' },
           )
         : this.examinationsService
             .getProgramSeasonExamStats(programId, participantIds, since)
@@ -540,25 +703,35 @@ export class ProgressService {
       const lessonsCompleted = userActivity?.lessonsCompleted ?? 0;
       const flashcardsReviewed = userActivity?.flashcardsReviewed ?? 0;
       const checkinDays = userActivity?.checkinDays ?? 0;
+      const questionOfDayCount = userActivity?.questionOfDayCount ?? 0;
       const completedAttempts = userExams?.completedAttempts ?? 0;
       const averageExamPct = userExams?.averageExamPct ?? null;
       const uniqueExamsCompleted = userExams?.uniqueExamsCompleted ?? 0;
       const bestExamCorrectAnswers = userExams?.bestExamCorrectAnswers ?? 0;
 
       const xp =
-        lessonsCompleted * 20 +
-        flashcardsReviewed * 5 +
-        checkinDays * 15 +
+        activityXp(
+          rewards,
+          userActivity?.lessonsPerfected ?? 0,
+          userActivity?.lessonsCompletedOnly ?? 0,
+          flashcardsReviewed,
+          checkinDays,
+          questionOfDayCount,
+        ) +
         (userExams?.examXp ??
           uniqueExamsCompleted * DEFAULT_EXAM_XP_AWARD +
-            bestExamCorrectAnswers * EXAM_XP_PER_CORRECT_ANSWER);
+            bestExamCorrectAnswers * rewards.perCorrect);
 
       return {
         userId: profile.id,
         displayName: profile.displayName,
         avatarUrl: profile.avatarUrl,
         hasSeasonActivity:
-          lessonsCompleted + flashcardsReviewed + completedAttempts > 0,
+          lessonsCompleted +
+            flashcardsReviewed +
+            questionOfDayCount +
+            completedAttempts >
+          0,
         xp,
         averageExamPct,
         readiness: computeSeasonReadiness({
@@ -646,6 +819,7 @@ export class ProgressService {
         examActivityValue: me?.completedAttempts ?? 0,
         flaggedAttemptsExcluded: examStatsResult.flaggedAttemptsExcluded,
       },
+      rewards,
       fairPlayRules: FAIR_PLAY_RULES,
       xp: xpBoard,
       averageExamScore: averageExamScoreBoard,

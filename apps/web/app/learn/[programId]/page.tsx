@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -117,6 +118,7 @@ function LearnProgramInner() {
 
   return (
     <WorkspaceShell
+      xpProgramId={programId}
       title="Free-Preview Review"
       headerRight={
         <Link
@@ -275,6 +277,7 @@ function LearnProgramInner() {
                     <h2 className="mt-1 font-display text-base font-bold text-ink">
                       <MathText text={exam.title} />
                     </h2>
+                    <TaskXp kind="mock_exam" id={exam.id} />
                     <p className="mt-1 text-xs text-ink-secondary">
                       <MathText text={exam.description} />
                     </p>

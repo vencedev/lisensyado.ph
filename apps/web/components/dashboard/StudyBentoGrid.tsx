@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanXp } from "@/components/profile/SeasonXp";
 import { useQueryClient } from "@tanstack/react-query";
 import gsap from "gsap";
 import Link from "next/link";
@@ -47,6 +48,7 @@ export function StudyBentoGrid({
   recentTrail = [],
   subjectStats,
   practiceCount,
+  overview,
   flashcardCount,
   activeSubsCount,
   todayRecommendations,
@@ -74,6 +76,7 @@ export function StudyBentoGrid({
   }>;
   subjectStats: Array<{ code: string; pct: number }>;
   practiceCount: number;
+  overview?: import("@/lib/api.types").components["schemas"]["LearningOverviewDto"];
   flashcardCount: number;
   examCount: number;
   attemptCount: number;
@@ -590,6 +593,7 @@ export function StudyBentoGrid({
                   <div className="text-[10.5px] opacity-65 mt-0.5 truncate">
                     <MathText text={item.subtitle} />
                   </div>
+                  <PlanXp item={item} overview={overview} />
                 </div>
                 <span className="text-[10.5px] font-bold opacity-75 shrink-0">
                   {badgeForItem(item)}

@@ -61,7 +61,7 @@ import {
 } from './admin.dto.js';
 import { GrantSubscriptionDto } from '../payments/payments.dto.js';
 import { AdminReportService } from './admin-report.service.js';
-import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
+import { LeaderboardSeasonDto, XpRewardsDto } from '../progress/progress.dto.js';
 import { ProgressService } from '../progress/progress.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
@@ -410,11 +410,23 @@ export class AdminController {
   async getLeaderboardManagement(
     @Param('programId', ParseUUIDPipe) programId: string,
   ): Promise<AdminLeaderboardManagementDto> {
-    const [currentSeason, exams] = await Promise.all([
+    const [currentSeason, exams, rewards] = await Promise.all([
       this.progressService.getCurrentProgramSeason(programId),
       this.examinationsService.listExamClassifications(programId),
+      this.progressService.getXpRewards(programId),
     ]);
-    return { currentSeason, exams };
+    return { currentSeason, exams, rewards };
+  }
+
+  // route: PATCH /admin/programs/:programId/xp-rewards -> Admin -> replace program scoring rules
+  @Patch('programs/:programId/xp-rewards')
+  @RequireRoles('admin')
+  @ApiOkResponse({ type: XpRewardsDto })
+  updateXpRewards(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: XpRewardsDto,
+  ) {
+    return this.progressService.updateXpRewards(programId, dto);
   }
 
   // route: POST /admin/programs/:programId/leaderboard-seasons -> Admin role -> starts a new season

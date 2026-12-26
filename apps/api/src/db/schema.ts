@@ -354,6 +354,47 @@ export const programChangeRequests = pgTable(
   ],
 );
 
+export const programXpRewards = pgTable('program_xp_rewards', {
+  programId: uuid('program_id').primaryKey().references(() => programs.id, { onDelete: 'cascade' }),
+  lesson: integer('lesson').notNull(),
+  flashcard: integer('flashcard').notNull(),
+  checkin: integer('checkin').notNull(),
+  perCorrect: integer('per_correct').notNull(),
+  questionOfDay: integer('question_of_day').notNull().default(5),
+}, (table) => [
+  check('program_xp_rewards_nonnegative', sql`${table.lesson} >= 0 AND ${table.flashcard} >= 0 AND ${table.checkin} >= 0 AND ${table.perCorrect} >= 0 AND ${table.questionOfDay} >= 0`),
+]);
+
+export const questionOfDayAttempts = pgTable(
+  'question_of_day_attempts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    programId: uuid('program_id')
+      .notNull()
+      .references(() => programs.id, { onDelete: 'cascade' }),
+    questionId: uuid('question_id')
+      .notNull()
+      .references(() => questions.id, { onDelete: 'cascade' }),
+    answeredDate: text('answered_date').notNull(),
+    answeredAt: timestamp('answered_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    correct: boolean('correct').notNull(),
+  },
+  (table) => [
+    uniqueIndex('question_of_day_attempts_user_date_idx').on(
+      table.userId,
+      table.answeredDate,
+    ),
+    index('question_of_day_attempts_season_xp_idx')
+      .on(table.programId, table.userId, table.answeredAt)
+      .where(sql`${table.correct} = true`),
+  ],
+);
+
 export const programExamSeasons = pgTable(
   'program_exam_seasons',
   {
@@ -739,7 +780,11 @@ export const learningTrailEvents = pgTable('learning_trail_events', {
   createdAt: timestamp('created_at', { withTimezone: true })
     .defaultNow()
     .notNull(),
-});
+}, (table) => [
+  index('learning_trail_perfected_idx')
+    .on(table.userId, table.createdAt, table.lessonId)
+    .where(sql`${table.eventType} = 'practice_perfected'`),
+]);
 
 export const flashcardReviews = pgTable(
   'flashcard_reviews',

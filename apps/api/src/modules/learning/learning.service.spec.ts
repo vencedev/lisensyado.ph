@@ -10,6 +10,7 @@ import {
   computeStreak,
   LearningService,
   selectLessonPracticeQuestions,
+  groupLessonCredits,
 } from './learning.service.js';
 
 describe('gradeAnswer', () => {
@@ -23,6 +24,17 @@ describe('gradeAnswer', () => {
 });
 
 describe('LearningService', () => {
+  it('counts a completed and subsequently perfected lesson only at full value', () => {
+    const row = (id: string) => ({ userId: 'a', id });
+    const credits = groupLessonCredits(['a', 'b'],
+      [row('both'), row('perfect'), row('both')],
+      [row('both'), row('only'), {userId: 'b', id: 'both'}]);
+    expect(credits.get('a')).toEqual({
+      mastered: new Set(['both','perfect']), completedOnly: new Set(['only']), completed: 2,
+    });
+    expect(credits.get('b')?.completedOnly).toEqual(new Set(['both']));
+  });
+
   it('accepts up to three problem groups while keeping every grouped question together', () => {
     const availableQuestions = [
       { id: 'q1', sourceLessonId: 'lesson-1', groupKey: null },
@@ -40,6 +52,13 @@ describe('LearningService', () => {
         { questionId: 'q4', answer: 'D' },
       ]).map((question) => question.id),
     ).toEqual(['q1', 'q2', 'q3', 'q4']);
+  });
+
+  it('rejects a shortened mastery check even if every submitted answer is valid', () => {
+    const questions = ['a','b','c'].map(id => ({ id, sourceLessonId: 'lesson', groupKey: null }));
+    expect(() => selectLessonPracticeQuestions(questions, [
+      { questionId: 'a', answer: 'A' },
+    ])).toThrow('full Lesson Mastery Check');
   });
 
   it('rejects more than three problems, partial groups, and unavailable question ids', () => {
@@ -263,6 +282,72 @@ describe('LearningService', () => {
     await expect(
       service.checkPracticeAnswer('u1', 'q2', 'A'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('awards first-try status only to the first daily answer', async () => {
+    const returning = vi
+      .fn()
+      .mockResolvedValueOnce([{ id: 'attempt-1' }])
+      .mockResolvedValueOnce([]);
+    const db = {
+      insert: () => ({
+        values: () => ({
+          onConflictDoNothing: () => ({
+            returning,
+          }),
+        }),
+      }),
+    };
+    const contentService = {
+      listProgramQuestions: vi.fn().mockResolvedValue([
+        { id: 'q1', isFreePreview: true },
+      ]),
+      findQuestionAnswerKey: vi.fn().mockResolvedValue({
+        id: 'q1',
+        programId: 'p1',
+        type: 'mcq',
+        answerKey: 'A',
+        explanation: 'Because',
+        isFreePreview: true,
+      }),
+    };
+    const coursesService = {
+      isRegistered: vi.fn().mockResolvedValue(true),
+    };
+    const paymentsService = {
+      hasActiveEntitlement: vi.fn().mockResolvedValue(true),
+    };
+    const service = new LearningService(
+      db as never,
+      contentService as never,
+      coursesService as never,
+      paymentsService as never,
+    );
+
+    await expect(
+      service.checkQuestionOfTheDay('u1', 'p1', 'q1', 'A'),
+    ).resolves.toMatchObject({ correct: true, firstTry: true });
+    await expect(
+      service.checkQuestionOfTheDay('u1', 'p1', 'q1', 'A'),
+    ).resolves.toMatchObject({ correct: true, firstTry: false });
+  });
+
+  it("rejects a question that is not assigned as today's Question of the Day", async () => {
+    const contentService = {
+      listProgramQuestions: vi.fn().mockResolvedValue([
+        { id: 'today', isFreePreview: true },
+      ]),
+    };
+    const service = new LearningService(
+      {} as never,
+      contentService as never,
+      { isRegistered: vi.fn().mockResolvedValue(true) } as never,
+      { hasActiveEntitlement: vi.fn().mockResolvedValue(true) } as never,
+    );
+
+    await expect(
+      service.checkQuestionOfTheDay('u1', 'p1', 'other', 'A'),
+    ).rejects.toThrow("not today's Question of the Day");
   });
 
   it('excludes unactivated lesson-imported flashcards from program overview until activated', async () => {

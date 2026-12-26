@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import gsap from "gsap";
 import {
   ArrowLeftIcon,
@@ -8,7 +9,7 @@ import {
 } from "pulsoicon-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
@@ -188,6 +189,7 @@ export function SubjectsLessonsView({
   redirectQueryToPath?: boolean;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const theme = THEMES.light;
   const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -217,7 +219,13 @@ export function SubjectsLessonsView({
     lessonId: string;
     blockId: string;
     query: string;
-  } | null>(null);
+  } | null>(() => {
+    const query = searchParams.get("highlight");
+    const blockId = searchParams.get("block");
+    return initialLesson && query && blockId
+      ? { lessonId: initialLesson.id, blockId, query }
+      : null;
+  });
 
   useEffect(() => {
     const timeout = window.setTimeout(
@@ -460,16 +468,22 @@ export function SubjectsLessonsView({
     navigateToTopic(topic.id);
   }
 
-  function openLesson(lesson: LessonViewItem) {
+  function openLesson(lesson: LessonViewItem, match?: { blockId: string; query: string }) {
     const topic =
       findTopic(topicRoots, lesson.subjectId) ??
       findTopic(topicRoots, lesson.subjectCode);
     const nextTopicId = topic?.id ?? null;
     setSelectedTopicId(nextTopicId);
     setSelectedLessonId(lesson.id);
-    setSearchTarget(null);
+    setSearchTarget(match ? { lessonId: lesson.id, ...match } : null);
     if (!previewMode) {
-      router.push(buildModulePath(topicRoots, nextTopicId, lesson.id));
+      const path = buildModulePath(topicRoots, nextTopicId, lesson.id);
+      if (match) {
+        const params = new URLSearchParams({ block: match.blockId, highlight: match.query });
+        router.push(path + (path.includes("?") ? "&" : "?") + params, { scroll: false });
+      } else {
+        router.push(path);
+      }
     }
   }
 
@@ -586,10 +600,8 @@ export function SubjectsLessonsView({
                 type="button"
                 aria-label={`Content result: ${result.subjectCode}, ${result.title}`}
                 onClick={() => {
-                  if (lesson) openLesson(lesson);
                   if (lesson) {
-                    setSearchTarget({
-                      lessonId: result.lessonId,
+                    openLesson(lesson, {
                       blockId: result.blockId,
                       query: currentSearch,
                     });
@@ -884,6 +896,7 @@ export function SubjectsLessonsView({
             >
               ~{formatEstimatedMinutes(estMinutes)}
             </span>
+            {!lesson.locked && <TaskXp kind="lesson" id={lesson.id} questionCount={lesson.practiceQuestionCount} />}
             {lesson.completed ? (
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                 Done
@@ -1143,6 +1156,9 @@ export function SubjectsLessonsView({
                   <MathText text={activeLesson.summary} />
                 </p>
               </div>
+              {!previewMode && !activeLesson.locked && (
+                <TaskXp kind="lesson" id={activeLesson.id} questionCount={activeLesson.practiceQuestionCount} />
+              )}
               {!previewMode && !activeLesson.locked && (
                 <button
                   type="button"

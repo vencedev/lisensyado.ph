@@ -21,7 +21,7 @@ import {
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import type { components } from "@/lib/api.types";
 import { api } from "@/lib/api";
-import { LessonJsonImportDialog } from "./LessonJsonImportDialog";
+import { LessonJsonImportPage } from "./LessonJsonImportPage";
 
 type Draft = components["schemas"]["LessonDraftDto"];
 type DraftInput = components["schemas"]["SaveLessonDraftDto"];
@@ -974,9 +974,11 @@ function formatTopicPath(
 export default function LessonEditorClient({
   lessonId,
   programId,
+  importOnly = false,
 }: {
   lessonId: string;
   programId: string;
+  importOnly?: boolean;
 }) {
   const lockQuery = useQuery({
     queryKey: ["content", "lesson-lock", lessonId],
@@ -1056,6 +1058,7 @@ export default function LessonEditorClient({
       key={lessonId}
       lessonId={lessonId}
       programId={programId}
+      importOnly={importOnly}
       initialDraft={draftQuery.data}
       lockAcquired={lockAcquired}
       lockOwner={lockQuery.data?.lockOwner ?? draftQuery.data.lockOwner}
@@ -1067,6 +1070,7 @@ export default function LessonEditorClient({
 function LessonEditorForm({
   lessonId,
   programId,
+  importOnly,
   initialDraft,
   lockAcquired,
   lockOwner,
@@ -1074,6 +1078,7 @@ function LessonEditorForm({
 }: {
   lessonId: string;
   programId: string;
+  importOnly: boolean;
   initialDraft: Draft;
   lockAcquired: boolean;
   lockOwner: string | null;
@@ -1173,7 +1178,7 @@ function LessonEditorForm({
 
   const authoringQuery = useQuery({
     queryKey: ["content", "authoring", programId],
-    enabled: Boolean(programId),
+    enabled: Boolean(programId) && !importOnly,
     queryFn: async () => {
       const res = await api.GET("/content/programs/{programId}/authoring", {
         params: { path: { programId } },
@@ -1417,8 +1422,20 @@ function LessonEditorForm({
     return `/admin/content/${segments.join("/")}`;
   }, [authoringQuery.data?.subjects, programId, subjectId]);
 
-  async function leaveEditor() {
-    if ((blocked && lockAcquired) || publish.isPending || saveDraft.isPending) return;
+  const lessonEditorHref = `/admin/content/lessons/${encodeURIComponent(lessonId)}/edit${
+    programId ? `?programId=${encodeURIComponent(programId)}` : ""
+  }`;
+  const lessonImporterHref = `/admin/content/lessons/${encodeURIComponent(lessonId)}/edit/import${
+    programId ? `?programId=${encodeURIComponent(programId)}` : ""
+  }`;
+
+  async function leaveEditor(destination = backHref, allowBlocked = false) {
+    if (
+      (!allowBlocked && blocked && lockAcquired) ||
+      (!allowBlocked && (publish.isPending || saveDraft.isPending))
+    ) {
+      return;
+    }
     setLeaving(true);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     try {
@@ -1436,7 +1453,7 @@ function LessonEditorForm({
           queryClient.invalidateQueries({ queryKey: ["content", "lesson-lock", lessonId] }),
           queryClient.invalidateQueries({ queryKey: ["content", "lesson-draft", lessonId] }),
         ]);
-        router.push(backHref);
+        router.push(destination);
         return;
       }
       const released = await api.DELETE(
@@ -1448,7 +1465,7 @@ function LessonEditorForm({
         queryClient.invalidateQueries({ queryKey: ["content", "lesson-lock", lessonId] }),
         queryClient.invalidateQueries({ queryKey: ["content", "lesson-draft", lessonId] }),
       ]);
-      router.push(backHref);
+      router.push(destination);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to leave the editor safely.");
     } finally {
@@ -2169,6 +2186,27 @@ function LessonEditorForm({
     }
   }
 
+  if (importOnly) {
+    return (
+      <LessonJsonImportPage
+        lessonId={lessonId}
+        lessonTitle={title || "Lesson editor"}
+        disabled={
+          !lockAcquired ||
+          uploading ||
+          leaving ||
+          saveDraft.isPending ||
+          publish.isPending
+        }
+        navigationPending={leaving}
+        navigationMessage={message ?? lockMessage}
+        onBack={() => leaveEditor(lessonEditorHref, true)}
+        onImport={importEmbeddedDocument}
+        onImported={() => leaveEditor(lessonEditorHref, true)}
+      />
+    );
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 text-slate-950">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -2187,18 +2225,21 @@ function LessonEditorForm({
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <LessonJsonImportDialog
-              lessonId={lessonId}
-              lessonTitle={title || "Lesson editor"}
+            <button
+              type="button"
+              onClick={() => void leaveEditor(lessonImporterHref)}
               disabled={
                 !lockAcquired ||
+                (blocked && lockAcquired) ||
                 uploading ||
                 leaving ||
                 saveDraft.isPending ||
                 publish.isPending
               }
-              onImport={importEmbeddedDocument}
-            />
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Import JSON
+            </button>
             {savePaused && lockAcquired && !blocked && !saveDraft.isPending && (
               <button
                 type="button"

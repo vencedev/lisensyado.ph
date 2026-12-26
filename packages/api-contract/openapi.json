@@ -1743,6 +1743,54 @@
         ]
       }
     },
+    "/admin/programs/{programId}/xp-rewards": {
+      "patch": {
+        "operationId": "AdminController_updateXpRewards",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XpRewardsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XpRewardsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
     "/admin/programs/{programId}/leaderboard-seasons": {
       "post": {
         "operationId": "AdminController_createLeaderboardSeason",
@@ -2170,6 +2218,92 @@
         ],
         "tags": [
           "progress"
+        ]
+      }
+    },
+    "/progress/programs/{programId}/xp": {
+      "get": {
+        "operationId": "ProgressController_getSeasonXp",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonXpDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ],
+        "x-required-roles": [
+          "reviewee"
+        ]
+      }
+    },
+    "/progress/programs/{programId}/question-of-the-day/check": {
+      "post": {
+        "operationId": "ProgressController_checkQuestionOfTheDay",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckQuestionOfTheDayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionOfTheDayCheckResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "progress"
+        ],
+        "x-required-roles": [
+          "reviewee"
         ]
       }
     },
@@ -8560,6 +8694,43 @@
           "registeredAt"
         ]
       },
+      "XpRewardsDto": {
+        "type": "object",
+        "properties": {
+          "lesson": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "flashcard": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "checkin": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "perCorrect": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "questionOfDay": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "lesson",
+          "flashcard",
+          "checkin",
+          "perCorrect",
+          "questionOfDay"
+        ]
+      },
       "LeaderboardSeasonDto": {
         "type": "object",
         "properties": {
@@ -8627,6 +8798,9 @@
       "AdminLeaderboardManagementDto": {
         "type": "object",
         "properties": {
+          "rewards": {
+            "$ref": "#/components/schemas/XpRewardsDto"
+          },
           "currentSeason": {
             "nullable": true,
             "type": "object",
@@ -8644,6 +8818,7 @@
           }
         },
         "required": [
+          "rewards",
           "currentSeason",
           "exams"
         ]
@@ -9072,6 +9247,147 @@
           "recentExams"
         ]
       },
+      "ExamRewardDto": {
+        "type": "object",
+        "properties": {
+          "examId": {
+            "type": "string"
+          },
+          "award": {
+            "type": "number"
+          },
+          "earned": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "examId",
+          "award",
+          "earned"
+        ]
+      },
+      "SeasonXpDto": {
+        "type": "object",
+        "properties": {
+          "lesson": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "flashcard": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "checkin": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "perCorrect": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "questionOfDay": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "seasonId": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "number"
+          },
+          "lessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "completedOnlyIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flashcardIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checkedToday": {
+            "type": "boolean"
+          },
+          "exams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExamRewardDto"
+            }
+          }
+        },
+        "required": [
+          "lesson",
+          "flashcard",
+          "checkin",
+          "perCorrect",
+          "questionOfDay",
+          "seasonId",
+          "total",
+          "lessonIds",
+          "completedOnlyIds",
+          "flashcardIds",
+          "checkedToday",
+          "exams"
+        ]
+      },
+      "CheckQuestionOfTheDayDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ]
+      },
+      "QuestionOfTheDayCheckResultDto": {
+        "type": "object",
+        "properties": {
+          "correct": {
+            "type": "boolean"
+          },
+          "correctAnswer": {
+            "type": "string"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "firstTry": {
+            "type": "boolean"
+          },
+          "xpAwarded": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "correct",
+          "correctAnswer",
+          "explanation",
+          "firstTry",
+          "xpAwarded"
+        ]
+      },
       "LeaderboardPersonalSummaryDto": {
         "type": "object",
         "properties": {
@@ -9157,6 +9473,9 @@
       "ProgramLeaderboardsDto": {
         "type": "object",
         "properties": {
+          "rewards": {
+            "$ref": "#/components/schemas/XpRewardsDto"
+          },
           "programId": {
             "type": "string",
             "format": "uuid"
@@ -9242,6 +9561,7 @@
           }
         },
         "required": [
+          "rewards",
           "programId",
           "programCode",
           "programName",

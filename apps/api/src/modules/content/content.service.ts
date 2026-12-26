@@ -1087,7 +1087,7 @@ export class ContentService {
           ),
         ),
       )
-      .orderBy(asc(subjects.sortOrder));
+      .orderBy(asc(subjects.sortOrder), asc(questions.id));
 
     return rows.map((r) => ({
       id: r.id,

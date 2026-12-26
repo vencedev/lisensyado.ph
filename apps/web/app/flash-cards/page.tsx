@@ -78,7 +78,7 @@ function FlashCardsPageContent() {
   });
 
   return (
-    <WorkspaceShell title="Flash Cards">
+    <WorkspaceShell title="Flash Cards" xpProgramId={programId || undefined}>
       <div className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm">
         {isLoading && (
           <p className="text-sm text-ink-secondary">Loading flash cards...</p>

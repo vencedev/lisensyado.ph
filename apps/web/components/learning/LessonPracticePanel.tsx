@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import { practiceImageUrl } from "@/lib/lesson-asset";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -320,6 +321,7 @@ export function LessonPracticePanel({
             <h4 className="mt-0.5 text-base font-bold text-ink">
               Lesson Practice Problem Groups ({availableProblemCount} available)
             </h4>
+            <TaskXp kind="lesson" id={lessonId} />
             <p className="mt-0.5 text-xs text-ink-secondary">
               Each check randomly selects up to {maxProblems} problem groups
               linked to this lesson. Sub-questions in the same group stay
@@ -407,6 +409,7 @@ export function LessonPracticePanel({
                     Lesson Mastery Check ({activeProblems.length}{" "}
                     {activeProblemGroupLabel})
                   </h2>
+                  <TaskXp kind="lesson" id={lessonId} />
                   <p className="mt-0.5 text-xs text-ink-secondary">
                     Each check randomly selects up to {maxProblems} problem
                     groups linked to this lesson. Sub-questions in the same

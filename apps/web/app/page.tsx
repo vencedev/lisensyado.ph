@@ -33,6 +33,8 @@ export default function Home() {
     correct: boolean;
     correctAnswer: string;
     explanation: string;
+    firstTry: boolean;
+    xpAwarded: number;
   } | null>(null);
   const [countdown, setCountdown] = useState({
     days: "00",
@@ -255,19 +257,44 @@ export default function Home() {
 
   const checkQotd = useMutation({
     mutationFn: async ({
+      programId,
       questionId,
       answer,
     }: {
+      programId: string;
       questionId: string;
       answer: string;
     }) => {
-      const res = await api.POST("/learning/practice/check", {
-        body: { questionId, answer },
-      });
+      if (user?.role === "admin") {
+        const res = await api.POST("/learning/practice/check", {
+          body: { questionId, answer },
+        });
+        if (res.error || !res.data) throw new Error("Check failed");
+        return { ...res.data, firstTry: false, xpAwarded: 0 };
+      }
+
+      const res = await api.POST(
+        "/progress/programs/{programId}/question-of-the-day/check",
+        {
+          params: { path: { programId } },
+          body: { questionId, answer },
+        },
+      );
       if (res.error || !res.data) throw new Error("Check failed");
       return res.data;
     },
-    onSuccess: (res) => setQotdResult(res),
+    onSuccess: (result) => {
+      setQotdResult(result);
+      if (result.xpAwarded > 0) {
+        window.dispatchEvent(
+          new CustomEvent("lisensyado:xp", {
+            detail: {
+              path: "/progress/question-of-the-day/check",
+            },
+          }),
+        );
+      }
+    },
   });
 
   if (
@@ -497,6 +524,7 @@ export default function Home() {
           recentTrail={projectedTrail}
           subjectStats={subjectStats}
           practiceCount={overview?.practiceQuestions.length ?? 0}
+          overview={overview}
           flashcardCount={overview?.flashcards.length ?? 0}
           examCount={examsData?.exams.length ?? 0}
           attemptCount={examsData?.recentAttempts.length ?? 0}
@@ -515,9 +543,14 @@ export default function Home() {
             question={qotd}
             isPending={checkQotd.isPending}
             result={qotdResult}
-            onVerify={(answer) =>
-              checkQotd.mutate({ questionId: qotd.id, answer })
-            }
+            onVerify={(answer) => {
+              if (!primaryProgram) return;
+              checkQotd.mutate({
+                programId: primaryProgram.programId,
+                questionId: qotd.id,
+                answer,
+              });
+            }}
             onCardEnter={onCardEnter}
             onCardLeave={onCardLeave}
           />

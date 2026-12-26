@@ -20,7 +20,7 @@ import {
   EXAM_TYPES,
   type ExamType,
 } from '../examinations/examinations.constants.js';
-import { LeaderboardSeasonDto } from '../progress/progress.dto.js';
+import { LeaderboardSeasonDto, XpRewardsDto } from '../progress/progress.dto.js';
 
 export const ASSIGNABLE_ROLES = ['reviewee', 'admin'] as const;
 export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
@@ -121,6 +121,9 @@ export class AdminExamClassificationDto {
 }
 
 export class AdminLeaderboardManagementDto {
+  @ApiProperty({ type: XpRewardsDto })
+  rewards!: XpRewardsDto;
+
   @ApiProperty({ type: LeaderboardSeasonDto, nullable: true })
   currentSeason!: LeaderboardSeasonDto | null;
 

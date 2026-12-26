@@ -65,6 +65,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
   ];
   const submittedQuestionIds: string[][] = [];
   let attemptCount = 0;
+  let completed = false;
 
   const overview = {
     topics: [
@@ -105,6 +106,20 @@ test("lesson mastery selects three random problems and keeps groups together", a
 
   await page.route("http://localhost:4000/**", async (route) => {
     const { pathname } = new URL(route.request().url());
+    if (pathname === "/learning/lessons/lesson-1/complete") {
+      completed = true;
+      overview.lessons[0].completed = true;
+      return route.fulfill({status: 204});
+    }
+    if (pathname === "/progress/programs/program-1/xp") {
+      return route.fulfill({json: {
+        seasonId: "season", total: attemptCount ? 21 : completed ? 10.5 : 0,
+        lesson: 21, flashcard: 5, perCorrect: 5, checkin: 15,
+        lessonIds: attemptCount ? ["lesson-1"] : [],
+        completedOnlyIds: completed && !attemptCount ? ["lesson-1"] : [],
+        checkedToday: false, flashcardIds: [], exams: [],
+      }});
+    }
     if (
       pathname === "/learning/lessons/lesson-1/practice/submit" &&
       route.request().method() === "POST"
@@ -199,6 +214,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
   });
 
   await page.goto("/modules?lessonId=lesson-1");
+  await page.waitForURL("**/modules/topic-1/lesson-1");
 
   const summary = page.getByRole("region", {
     name: "Lesson practice problems summary",
@@ -213,6 +229,11 @@ test("lesson mastery selects three random problems and keeps groups together", a
   await expect(page.getByAltText("Individual beam")).toHaveCount(0);
   await expect(page.getByAltText("Shared beam")).toHaveCount(0);
   await expect(summary.getByText("Best: 0%")).toBeVisible();
+  await expect(summary).toContainText("21 XP total for 100% mastery");
+  await page.getByRole("button", { name: "Mark complete" }).click();
+  await expect(page.locator("[data-xp-target]:visible")).toHaveText("10.5 XP");
+  await expect(summary).toContainText("10.5 XP earned");
+
   await expect(
     page.getByText("What is the first measurement?", { exact: true }),
   ).toHaveCount(0);
@@ -262,6 +283,9 @@ test("lesson mastery selects three random problems and keeps groups together", a
   }
   await dialog.getByRole("button", { name: "Submit Practice Check" }).click();
   await expect(dialog.getByText("Perfect score! 4/4")).toBeVisible();
+  await expect(page.locator("[data-xp-target]:visible")).toHaveText("21 XP");
+  await expect(dialog).toContainText("21 XP earned");
+  await expect(page.getByText("10.5 XP earned. Season total 21 XP.")).toHaveCount(1);
   expect(submittedQuestionIds[0]).toEqual([
     "practice-question-1",
     "practice-question-2",

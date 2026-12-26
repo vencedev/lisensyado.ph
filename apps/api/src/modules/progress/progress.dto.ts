@@ -1,3 +1,4 @@
+import { IsInt, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SubjectProgressDto {
@@ -156,7 +157,70 @@ export class LeaderboardPersonalSummaryDto {
   flaggedAttemptsExcluded!: number;
 }
 
+export class XpRewardsDto {
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  lesson!: number;
+
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  flashcard!: number;
+
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  checkin!: number;
+
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  perCorrect!: number;
+
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  questionOfDay!: number;
+}
+
+export class CheckQuestionOfTheDayDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  questionId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  answer!: string;
+}
+
+export class QuestionOfTheDayCheckResultDto {
+  @ApiProperty()
+  correct!: boolean;
+
+  @ApiProperty()
+  correctAnswer!: string;
+
+  @ApiProperty()
+  explanation!: string;
+
+  @ApiProperty()
+  firstTry!: boolean;
+
+  @ApiProperty()
+  xpAwarded!: number;
+}
+
 export class ProgramLeaderboardsDto {
+  @ApiProperty({ type: XpRewardsDto })
+  rewards!: XpRewardsDto;
+
   @ApiProperty({ format: 'uuid' })
   programId!: string;
 
@@ -198,4 +262,38 @@ export class ProgramLeaderboardsDto {
 
   @ApiProperty({ type: [LeaderboardEntryDto] })
   examActivity!: LeaderboardEntryDto[];
+}
+
+export class ExamRewardDto {
+  @ApiProperty()
+  examId!: string;
+
+  @ApiProperty()
+  award!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  earned!: number | null;
+}
+
+export class SeasonXpDto extends XpRewardsDto {
+  @ApiProperty({ type: String, nullable: true })
+  seasonId!: string | null;
+
+  @ApiProperty()
+  total!: number;
+
+  @ApiProperty({ type: [String] })
+  lessonIds!: string[];
+
+  @ApiProperty({ type: [String] })
+  completedOnlyIds!: string[];
+
+  @ApiProperty({ type: [String] })
+  flashcardIds!: string[];
+
+  @ApiProperty()
+  checkedToday!: boolean;
+
+  @ApiProperty({ type: [ExamRewardDto] })
+  exams!: ExamRewardDto[];
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -117,13 +118,14 @@ function ExamAttemptInner() {
         {attempt && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-soft px-3 py-1 text-xs font-semibold text-accent">
                   <AlarmCheckIcon size={14} />
                   {attempt.status === "in_progress"
                     ? `Time left: ${formatRemaining(attempt.expiresAt, nowMs)}`
                     : `Status: ${attempt.status}`}
                 </span>
+                <TaskXp kind="mock_exam" id={attempt.examId} count={attempt.totalItems} finished={attempt.status !== "in_progress"} />
                 {attempt.status !== "in_progress" && attempt.score !== null && (
                   <span className="text-sm font-bold text-ink">
                     Score: {attempt.score} / {attempt.totalItems}

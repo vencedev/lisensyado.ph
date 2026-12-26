@@ -1,5 +1,6 @@
 "use client";
 
+import { SeasonXpProvider } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import gsap from "gsap";
 import Link from "next/link";
@@ -56,10 +57,12 @@ function getTimeGreeting() {
 function WorkspaceShellInner({
   title,
   headerRight,
+  xpProgramId,
   children,
 }: {
   title: string;
   headerRight?: ReactNode;
+  xpProgramId?: string;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -577,6 +580,10 @@ function WorkspaceShellInner({
         color: theme.textPrimary,
       }}
     >
+      <SeasonXpProvider
+        userId={user?.role === "reviewee" && !isPreviewMode ? user.id : undefined}
+        programId={xpProgramId ?? primaryProgram?.programId}
+      >
       {pendingLoginRequest && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
@@ -1025,6 +1032,7 @@ function WorkspaceShellInner({
           </button>
         </nav>
       </div>
+      </SeasonXpProvider>
     </div>
   );
 }
@@ -1032,6 +1040,7 @@ function WorkspaceShellInner({
 export function WorkspaceShell(props: {
   title: string;
   headerRight?: ReactNode;
+  xpProgramId?: string;
   children: ReactNode;
 }) {
   return (

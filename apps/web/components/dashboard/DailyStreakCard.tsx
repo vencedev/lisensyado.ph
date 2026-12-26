@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import gsap from "gsap";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ThemeTokens } from "@/lib/theme";
@@ -159,6 +160,7 @@ export function DailyStreakCard({
           <div className="text-[11px] font-bold uppercase tracking-wider opacity-60">
             Daily Review Streak
           </div>
+          <TaskXp kind="checkin" />
           <div className="flex items-baseline gap-1.5 mt-1">
             <span className="text-[32px] font-extrabold leading-none tracking-tight">
               {streakCount}

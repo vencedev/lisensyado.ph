@@ -403,6 +403,7 @@ test.describe("Lisensyado E2E journeys", () => {
     });
     await expect(topicResult).toBeVisible();
     await topicResult.click();
+    await page.waitForURL("**/modules/*");
 
     await search.fill("Truss Design");
     const suggestions = page.getByRole("region", {
@@ -419,6 +420,7 @@ test.describe("Lisensyado E2E journeys", () => {
     });
     await expect(lessonResult).toBeVisible();
     await lessonResult.click();
+    await page.waitForURL("**/modules/topic-structures/topic-trusses/*");
     await expect(
       page.getByRole("heading", { name: "Truss Design Fundamentals" }),
     ).toBeVisible();
@@ -434,17 +436,19 @@ test.describe("Lisensyado E2E journeys", () => {
     await expect(contentSuggestion.locator(".katex")).toBeVisible();
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(search).toHaveValue("moment");
-    await expect(page.getByRole("button", { name: "Clear" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear", exact: true })).toBeVisible();
     await expect(page.getByText("Search results for “moment”")).toBeVisible();
     const contentResult = page.getByRole("button", {
       name: "Content result: BM, Beam Design Fundamentals",
     });
     await expect(contentResult).toBeVisible();
     await contentResult.click();
+    await page.waitForURL("**/modules/topic-structures/topic-beams/lesson-1?**");
     await expect(
       page.getByRole("heading", { name: "Beam Design Fundamentals" }),
     ).toBeVisible();
-    const matchedBlock = page.locator('[data-block-id="block-1"]');
+    const matchedBlock = page.getByRole("region", { name: "Embedded lesson document" })
+      .locator('[data-block-id="block-1"]');
     await expect(matchedBlock.locator("mark")).toHaveText("Moment");
     await expect(matchedBlock).toBeInViewport();
     await expect
@@ -463,8 +467,9 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("status").filter({ hasText: "Questions filtered for" }),
     ).toContainText("Beam Design Fundamentals");
     await expect(
-      page.getByRole("button", { name: "Practice Lesson" }),
+      page.getByRole("spinbutton", { name: "Custom question count for Beam Design Fundamentals" }),
     ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Generate Random Practice (1)" })).toBeEnabled();
     await expect(page.getByText("Beam question")).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Truss Design Fundamentals" }),
@@ -501,6 +506,8 @@ test.describe("Lisensyado E2E journeys", () => {
     const secondOrder = await readDeckOrder();
     expect([...secondOrder].sort()).toEqual([...sourceOrder].sort());
     expect(secondOrder).not.toEqual(sourceOrder);
+    // Reading the deck leaves the last card visible. Wrap back to the first.
+    await page.getByRole("button", { name: "Next card" }).click();
 
     const filterButton = page.getByRole("button", {
       name: "Filter flash cards",
@@ -564,9 +571,13 @@ test.describe("Lisensyado E2E journeys", () => {
     await beamTopic.uncheck();
     await subtopicDialog.getByRole("button", { name: "Back" }).click();
     await expect(structuralSelectAll).toBeChecked();
-    await activeTopics
+    await structuralSelectAll.uncheck();
+    await structuralTopic.click();
+    await beamTopic.check();
+    await subtopicDialog
       .getByLabel(/Number of flashcards to show from BM/)
       .fill("1");
+    await subtopicDialog.getByRole("button", { name: "Back" }).click();
     await activeTopics
       .getByRole("checkbox", { name: /Other Topic/ })
       .check();
@@ -580,7 +591,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await filterDialog
       .getByRole("radiogroup", { name: "Review status" })
       .getByRole("radio", { name: "Again" })
-      .check();
+      .click();
     await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
     await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card one");
 
@@ -588,7 +599,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await filterDialog
       .getByRole("radiogroup", { name: "Review status" })
       .getByRole("radio", { name: "Not reviewed" })
-      .check();
+      .click();
     await expect(page.getByText(/Card 1 \/ 1/)).toBeVisible();
     await expect(page.locator(".flip-front-body h3")).toHaveText("Beam card two");
 
@@ -2333,6 +2344,14 @@ test.describe("Lisensyado E2E journeys", () => {
       page.getByRole("button", { name: "← Content" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "Import JSON" }).click();
+    await expect(page).toHaveURL(
+      /\/admin\/content\/lessons\/lesson-1\/edit\/import\?programId=program-1/,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Import embedded JSON" }),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("Add a block", { exact: true })).toBeHidden();
     await page.getByRole("button", { name: "Load saved JSON" }).click();
     await expect(page.getByLabel("Embedded lesson JSON")).toHaveValue(
       /Concrete Design/,
@@ -2379,11 +2398,9 @@ test.describe("Lisensyado E2E journeys", () => {
       jsonPreview.locator("iframe[title*='Staged HTML preview']"),
     ).toBeVisible();
     await page.getByRole("button", { name: "Import into draft" }).click();
-    await expect(
-      page.getByRole("status").filter({
-        hasText: "Imported JSON saved to the lesson draft.",
-      }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(
+      /\/admin\/content\/lessons\/lesson-1\/edit\?programId=program-1/,
+    );
     await page.goto("/admin/content/program-1/subject-1");
     await page
       .getByRole("button", { name: /Concrete Design/ })
@@ -2423,7 +2440,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await editLessonDialog
       .getByRole("button", { name: "Save changes" })
       .click();
-    await expect(page.getByRole("status")).toContainText("Lesson updated.");
+    await expect(page.getByText("Lesson updated.", { exact: true })).toBeVisible();
     await expect(programs).toContainText("Concrete Design Revised");
     expect(updateLessonRequest).toEqual({
       title: "Concrete Design Revised",
@@ -2533,7 +2550,7 @@ test.describe("Lisensyado E2E journeys", () => {
     await xpHelpButton.click();
     const xpDetails = page.getByRole("region", { name: "How XP is earned" });
     await expect(xpHelpButton).toHaveAttribute("aria-expanded", "true");
-    await expect(xpDetails).toContainText("20 XP for each completed lesson");
+    await expect(xpDetails).toContainText("20 XP for a perfect Lesson Mastery Check");
     await expect(xpDetails).toContainText("5 XP for each flashcard");
     await expect(xpDetails).toContainText("15 XP for each daily check-in");
     await expect(xpDetails).toContainText("50 XP per eligible exam");
@@ -3498,7 +3515,11 @@ test.describe("Lisensyado E2E journeys", () => {
       name: "Open profile menu for PT",
     });
     await expect(profileTrigger).toBeVisible();
-    await profileTrigger.dispatchEvent("click");
+    await page.addLocatorHandler(
+      page.getByRole("button", { name: "Close prayer" }),
+      button => button.click(),
+    );
+    await profileTrigger.click();
     const menu = page.getByRole("dialog", { name: "Profile menu" });
     await expect(menu.getByText("PT").first()).toBeVisible();
     await expect(menu.getByText("Profile Test", { exact: true })).toHaveCount(
@@ -4921,9 +4942,37 @@ test.describe("Lisensyado E2E journeys", () => {
     page,
   }) => {
     let plannerGenerated = false;
+    let submitted = false;
+    const scheduledDate = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Manila",
+    });
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
-      if (pathname === "/planner/programs/prog-ce/generate") {
+      if (pathname === "/learning/practice/attempts/diagnostic/submit") submitted = true;
+      if (pathname === "/learning/practice/diagnostics/latest" ||
+          pathname === "/learning/practice/attempts/diagnostic/submit") {
+        return route.fulfill({ json: {
+          id: "diagnostic",
+          status: submitted ? "submitted" : "in_progress",
+          questionCount: 1,
+          questions: [{ questionId: "q", type: "mcq", choices: ["A", "B"],
+            subjectCode: "ST", prompt: "Select a response", isCorrect: false }],
+        } });
+      }
+      if (pathname === "/progress/programs/prog-ce/xp") {
+        return route.fulfill({ json: {
+          seasonId: "season", total: 240, lesson: 20, checkin: 15, flashcard: 5,
+          perCorrect: 5, lessonIds: [], flashcardIds: [], exams: [], checkedToday: false,
+        } });
+      }
+      if (pathname === "/planner/programs/prog-ce/schedule") {
+        return route.fulfill({ json: plannerGenerated ? [{
+          id: "plan-1", subjectCode: "ST", title: "Study Lesson: Beam Shear & Moment",
+          itemType: "lesson", scheduledDate, targetMinutes: 60, completedAt: null,
+          isAutoGenerated: true,
+        }] : [] });
+      }
+      if (pathname === "/planner/programs/prog-ce/setup") {
         plannerGenerated = true;
         await route.fulfill({
           status: 200,
@@ -5133,16 +5182,12 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toBeVisible();
 
     await page.goto("/planner");
-    await expect(page.getByText("125d")).toBeVisible();
-    await expect(
-      page.getByText(/high priority · 28%/i),
-    ).toBeVisible();
     await page
-      .getByRole("button", { name: "Generate Adaptive 7-Day Plan" })
+      .getByRole("button", { name: "Submit with Skipped Questions" })
       .click();
-    await expect(
-      page.getByText("Study Lesson: Beam Shear & Moment"),
-    ).toBeVisible();
+    await expect(page.getByText(/0% · High/)).toBeVisible();
+    const task = page.getByRole("article").filter({ hasText: "Beam Shear & Moment" });
+    await expect(task.getByText(/10 XP for completion .*20 XP total for 100% mastery/)).toBeVisible();
   });
 
   test("guided Subjects & Lessons displays estimated learning time and step-by-step navigation", async ({

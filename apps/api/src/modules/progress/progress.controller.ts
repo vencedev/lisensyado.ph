@@ -1,8 +1,12 @@
 import {
+  Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -18,7 +22,13 @@ import {
   type AuthenticatedRequest,
   SessionGuard,
 } from '../auth/session.guard.js';
-import { ProgramLeaderboardsDto, ProgramProgressDto } from './progress.dto.js';
+import {
+  CheckQuestionOfTheDayDto,
+  ProgramLeaderboardsDto,
+  ProgramProgressDto,
+  QuestionOfTheDayCheckResultDto,
+  SeasonXpDto,
+} from './progress.dto.js';
 import { ProgressService } from './progress.service.js';
 
 @ApiTags('progress')
@@ -36,6 +46,36 @@ export class ProgressController {
     @Param('programId') programId: string,
   ): Promise<ProgramProgressDto> {
     return this.progressService.getProgramProgress(req.user.id, programId);
+  }
+
+  // route: GET /progress/programs/:programId/xp -> registered reviewee -> own season rewards
+  @Get('programs/:programId/xp')
+  @UseGuards(RolesGuard)
+  @RequireRoles('reviewee')
+  @ApiOkResponse({ type: SeasonXpDto })
+  getSeasonXp(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+  ): Promise<SeasonXpDto> {
+    return this.progressService.getSeasonXp(req.user.id, programId);
+  }
+
+  @Post('programs/:programId/question-of-the-day/check')
+  @UseGuards(RolesGuard)
+  @RequireRoles('reviewee')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: QuestionOfTheDayCheckResultDto })
+  checkQuestionOfTheDay(
+    @Req() req: AuthenticatedRequest,
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: CheckQuestionOfTheDayDto,
+  ): Promise<QuestionOfTheDayCheckResultDto> {
+    return this.progressService.checkQuestionOfTheDay(
+      req.user.id,
+      programId,
+      dto.questionId,
+      dto.answer,
+    );
   }
 
   // route: GET /progress/programs/:programId/leaderboards/current -> SessionGuard + RolesGuard('reviewee') -> verify registration -> 200 ProgramLeaderboardsDto

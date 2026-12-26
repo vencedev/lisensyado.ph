@@ -17,6 +17,8 @@ import {
   lessonPracticeProgress,
   lessonAnnotations,
   lessons,
+  questionOfDayAttempts,
+  questions,
   subjects,
   studyCheckins,
   userActivatedFlashcards,
@@ -57,14 +59,45 @@ export type ProgramSeasonActivity = {
   users: Array<{
     userId: string;
     lessonsCompleted: number;
+    lessonsPerfected: number;
+    lessonsCompletedOnly: number;
     flashcardsReviewed: number;
     checkinDays?: number;
+    questionOfDayCount?: number;
   }>;
 };
+
+export function groupLessonCredits(
+  users: string[],
+  perfected: { userId: string; id: string }[],
+  completed: { userId: string; id: string }[],
+) {
+  const credits = new Map(users.map(id => [id, {
+    mastered: new Set<string>(),
+    completedOnly: new Set<string>(),
+    completed: 0,
+  }]));
+  for (const row of perfected) credits.get(row.userId)?.mastered.add(row.id);
+  for (const row of completed) {
+    const user = credits.get(row.userId);
+    if (!user) continue;
+    user.completed++;
+    if (!user.mastered.has(row.id)) user.completedOnly.add(row.id);
+  }
+  return credits;
+}
 
 export function toManilaDateStr(date = new Date()): string {
   const manilaMs = date.getTime() + 8 * 60 * 60 * 1000;
   return new Date(manilaMs).toISOString().slice(0, 10);
+}
+
+function getUtcDayOfYear(date: Date): number {
+  return Math.floor(
+    (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) -
+      Date.UTC(date.getUTCFullYear(), 0, 0)) /
+      86_400_000,
+  );
 }
 
 export function computeStreak(
@@ -159,6 +192,10 @@ export function selectLessonPracticeQuestions<
     }
   }
 
+  const required = Math.min(LESSON_MASTERY_PROBLEM_LIMIT, new Set(availableQuestions.map(problemKey)).size);
+  if (selectedProblemKeys.size !== required) {
+    throw new BadRequestException('Submit the full Lesson Mastery Check');
+  }
   return selectedQuestions;
 }
 
@@ -364,6 +401,145 @@ export class LearningService {
     };
   }
 
+  async checkQuestionOfTheDay(
+    userId: string,
+    programId: string,
+    questionId: string,
+    answer: string,
+  ) {
+    if (!(await this.coursesService.isRegistered(userId, programId))) {
+      throw new ForbiddenException('Program registration required');
+    }
+
+    const now = new Date();
+    const [entitled, programQuestions] = await Promise.all([
+      this.paymentsService.hasActiveEntitlement(userId, programId),
+      this.contentService.listProgramQuestions(programId),
+    ]);
+    const availableQuestions = programQuestions.filter(
+      (question) => question.isFreePreview || entitled,
+    );
+    const question =
+      availableQuestions[getUtcDayOfYear(now) % availableQuestions.length];
+    if (!question || question.id !== questionId) {
+      throw new BadRequestException(
+        "Question is not today's Question of the Day",
+      );
+    }
+
+    const result = await this.checkPracticeAnswer(userId, questionId, answer);
+    const [attempt] = await this.requireDb()
+      .insert(questionOfDayAttempts)
+      .values({
+        userId,
+        programId,
+        questionId,
+        answeredDate: now.toISOString().slice(0, 10),
+        answeredAt: now,
+        correct: result.correct,
+      })
+      .onConflictDoNothing()
+      .returning({ id: questionOfDayAttempts.id });
+
+    return {
+      correct: result.correct,
+      correctAnswer: result.correctAnswer,
+      explanation: result.explanation,
+      detailedSolution: result.detailedSolution,
+      firstTry: Boolean(attempt),
+      answeredAt: now,
+    };
+  }
+
+  // Combine the two actions by lesson before scoring. Completion still drives readiness.
+  private async lessonCredits(
+    programId: string,
+    userIds: string[],
+    since: Date,
+    options?: { subjectCode?: string; globalScope?: boolean },
+  ) {
+    const db = this.requireDb();
+    const scope = [
+      options?.globalScope ? undefined : eq(subjects.programId, programId),
+      options?.subjectCode ? eq(subjects.code, options.subjectCode) : undefined,
+    ];
+    const [perfected, completed] = await Promise.all([
+      db.selectDistinct({ userId: learningTrailEvents.userId, id: lessons.id })
+        .from(learningTrailEvents)
+        .innerJoin(lessons, eq(learningTrailEvents.lessonId, lessons.id))
+        .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+        .where(and(
+          eq(learningTrailEvents.eventType, 'practice_perfected'),
+          inArray(learningTrailEvents.userId, userIds),
+          gte(learningTrailEvents.createdAt, since),
+          options?.globalScope ? undefined : eq(learningTrailEvents.programId, programId),
+          ...scope,
+        )),
+      db.select({ userId: lessonCompletions.userId, id: lessons.id })
+        .from(lessonCompletions)
+        .innerJoin(lessons, eq(lessonCompletions.lessonId, lessons.id))
+        .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
+        .where(and(
+          inArray(lessonCompletions.userId, userIds),
+          gte(lessonCompletions.completedAt, since),
+          ...scope,
+        )),
+    ]);
+    return groupLessonCredits(userIds, perfected, completed);
+  }
+
+  async getPersonalSeasonActivity(
+    programId: string,
+    userId: string,
+    since: Date,
+  ) {
+    const db = this.requireDb();
+    const [credits, reviewed, checkins, questionOfDay] = await Promise.all([
+      this.lessonCredits(programId, [userId], since),
+      db
+        .select({ id: flashcardReviews.flashcardId })
+        .from(flashcardReviews)
+        .innerJoin(flashcards, eq(flashcardReviews.flashcardId, flashcards.id))
+        .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
+        .where(
+          and(
+            eq(flashcardReviews.userId, userId),
+            eq(subjects.programId, programId),
+            gte(flashcardReviews.reviewedAt, since),
+          ),
+        ),
+      db
+        .select({ day: studyCheckins.checkinDate })
+        .from(studyCheckins)
+        .where(
+          and(
+            eq(studyCheckins.userId, userId),
+            gte(studyCheckins.checkinDate, toManilaDateStr(since)),
+          ),
+        ),
+      db
+        .select({ id: questionOfDayAttempts.id })
+        .from(questionOfDayAttempts)
+        .where(
+          and(
+            eq(questionOfDayAttempts.userId, userId),
+            eq(questionOfDayAttempts.programId, programId),
+            eq(questionOfDayAttempts.correct, true),
+            gte(questionOfDayAttempts.answeredAt, since),
+          ),
+        ),
+    ]);
+    const today = toManilaDateStr();
+    return {
+      lessonIds: [...(credits.get(userId)?.mastered ?? [])],
+      completedOnlyIds: [...(credits.get(userId)?.completedOnly ?? [])],
+      flashcardIds: reviewed.map((row) => row.id),
+      checkinDays: checkins.length,
+      checkedToday: checkins.some((row) => row.day === today),
+      questionOfDayCount: questionOfDay.length,
+    };
+  }
+
   async getProgramSeasonActivity(
     programId: string,
     userIds: string[],
@@ -391,17 +567,6 @@ export class LearningService {
     }
 
     const db = this.requireDb();
-    const lessonFilters = [
-      inArray(lessonCompletions.userId, userIds),
-      gte(lessonCompletions.completedAt, startedAt),
-    ];
-    if (!options?.globalScope) {
-      lessonFilters.push(eq(subjects.programId, programId));
-    }
-    if (options?.subjectCode) {
-      lessonFilters.push(eq(subjects.code, options.subjectCode));
-    }
-
     const cardFilters = [
       inArray(flashcardReviews.userId, userIds),
       gte(flashcardReviews.reviewedAt, startedAt),
@@ -415,50 +580,68 @@ export class LearningService {
 
     const sinceDateStr = toManilaDateStr(startedAt);
 
-    const [lessonCounts, flashcardCounts, checkinCounts] = await Promise.all([
-      db
-        .select({
-          userId: lessonCompletions.userId,
-          count: count(),
-        })
-        .from(lessonCompletions)
-        .innerJoin(lessons, eq(lessonCompletions.lessonId, lessons.id))
-        .innerJoin(subjects, eq(lessons.subjectId, subjects.id))
-        .where(and(...lessonFilters))
-        .groupBy(lessonCompletions.userId),
-      db
-        .select({
-          userId: flashcardReviews.userId,
-          count: count(),
-        })
-        .from(flashcardReviews)
-        .innerJoin(flashcards, eq(flashcardReviews.flashcardId, flashcards.id))
-        .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
-        .where(and(...cardFilters))
-        .groupBy(flashcardReviews.userId),
-      db
-        .select({
-          userId: studyCheckins.userId,
-          count: count(),
-        })
-        .from(studyCheckins)
-        .where(
-          and(
-            inArray(studyCheckins.userId, userIds),
-            gte(studyCheckins.checkinDate, sinceDateStr),
-          ),
-        )
-        .groupBy(studyCheckins.userId),
-    ]);
+    const [credits, flashcardCounts, checkinCounts, questionOfDayCounts] =
+      await Promise.all([
+        this.lessonCredits(programId, userIds, startedAt, options),
+        db
+          .select({
+            userId: flashcardReviews.userId,
+            count: count(),
+          })
+          .from(flashcardReviews)
+          .innerJoin(
+            flashcards,
+            eq(flashcardReviews.flashcardId, flashcards.id),
+          )
+          .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
+          .where(and(...cardFilters))
+          .groupBy(flashcardReviews.userId),
+        db
+          .select({
+            userId: studyCheckins.userId,
+            count: count(),
+          })
+          .from(studyCheckins)
+          .where(
+            and(
+              inArray(studyCheckins.userId, userIds),
+              gte(studyCheckins.checkinDate, sinceDateStr),
+            ),
+          )
+          .groupBy(studyCheckins.userId),
+        db
+          .select({
+            userId: questionOfDayAttempts.userId,
+            count: count(),
+          })
+          .from(questionOfDayAttempts)
+          .innerJoin(
+            questions,
+            eq(questionOfDayAttempts.questionId, questions.id),
+          )
+          .innerJoin(subjects, eq(questions.subjectId, subjects.id))
+          .where(
+            and(
+              inArray(questionOfDayAttempts.userId, userIds),
+              eq(questionOfDayAttempts.programId, programId),
+              eq(questionOfDayAttempts.correct, true),
+              gte(questionOfDayAttempts.answeredAt, startedAt),
+              options?.subjectCode
+                ? eq(subjects.code, options.subjectCode)
+                : undefined,
+            ),
+          )
+          .groupBy(questionOfDayAttempts.userId),
+      ]);
 
-    const completedByUser = new Map(
-      lessonCounts.map((row) => [row.userId, row.count]),
-    );
     const reviewedByUser = new Map(
       flashcardCounts.map((row) => [row.userId, row.count]),
     );
     const checkinsByUser = new Map(
       checkinCounts.map((row) => [row.userId, row.count]),
+    );
+    const questionOfDayByUser = new Map(
+      questionOfDayCounts.map((row) => [row.userId, row.count]),
     );
 
     return {
@@ -466,9 +649,12 @@ export class LearningService {
       flashcardTotal: filteredCards.length,
       users: userIds.map((userId) => ({
         userId,
-        lessonsCompleted: completedByUser.get(userId) ?? 0,
+        lessonsPerfected: credits.get(userId)?.mastered.size ?? 0,
+        lessonsCompletedOnly: credits.get(userId)?.completedOnly.size ?? 0,
+        lessonsCompleted: credits.get(userId)?.completed ?? 0,
         flashcardsReviewed: reviewedByUser.get(userId) ?? 0,
         checkinDays: checkinsByUser.get(userId) ?? 0,
+        questionOfDayCount: questionOfDayByUser.get(userId) ?? 0,
       })),
     };
   }
@@ -981,47 +1167,49 @@ export class LearningService {
       perfected: Boolean(existing?.perfected || perfected),
     };
 
-    await db
-      .insert(lessonPracticeProgress)
-      .values({
-        userId,
-        lessonId,
-        attemptsCount: nextProgress.attemptsCount,
-        bestScore: nextProgress.bestScore,
-        totalQuestions: nextProgress.totalQuestions,
-        bestPercentage: nextProgress.bestPercentage,
-        perfected: nextProgress.perfected,
-        lastAttemptAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [
-          lessonPracticeProgress.userId,
-          lessonPracticeProgress.lessonId,
-        ],
-        set: {
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(lessonPracticeProgress)
+        .values({
+          userId,
+          lessonId,
           attemptsCount: nextProgress.attemptsCount,
           bestScore: nextProgress.bestScore,
           totalQuestions: nextProgress.totalQuestions,
           bestPercentage: nextProgress.bestPercentage,
           perfected: nextProgress.perfected,
           lastAttemptAt: new Date(),
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [
+            lessonPracticeProgress.userId,
+            lessonPracticeProgress.lessonId,
+          ],
+          set: {
+            attemptsCount: nextProgress.attemptsCount,
+            bestScore: nextProgress.bestScore,
+            totalQuestions: nextProgress.totalQuestions,
+            bestPercentage: nextProgress.bestPercentage,
+            perfected: nextProgress.perfected,
+            lastAttemptAt: new Date(),
+          },
+        });
 
-    await db.insert(learningTrailEvents).values({
-      userId,
-      programId: practiceSet.programId,
-      lessonId: practiceSet.lessonId,
-      subjectCode: practiceSet.subjectCode,
-      lessonTitle: practiceSet.lessonTitle,
-      eventType: perfected ? 'practice_perfected' : 'practice_submitted',
-      title: perfected
-        ? 'Lesson practice perfected!'
-        : 'Practice score updated',
-      message: perfected
-        ? `Scored 100% on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`
-        : `Scored ${percentage}% (${score}/${totalQuestions}) on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`,
-      isRead: false,
+      await tx.insert(learningTrailEvents).values({
+        userId,
+        programId: practiceSet.programId,
+        lessonId: practiceSet.lessonId,
+        subjectCode: practiceSet.subjectCode,
+        lessonTitle: practiceSet.lessonTitle,
+        eventType: perfected ? 'practice_perfected' : 'practice_submitted',
+        title: perfected
+          ? 'Lesson practice perfected!'
+          : 'Practice score updated',
+        message: perfected
+          ? `Scored 100% on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`
+          : `Scored ${percentage}% (${score}/${totalQuestions}) on ${practiceSet.subjectCode} · ${practiceSet.lessonTitle}`,
+        isRead: false,
+      });
     });
 
     return {

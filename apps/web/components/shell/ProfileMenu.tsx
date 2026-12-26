@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileXp } from "@/components/profile/SeasonXp";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/api.types";
@@ -95,6 +96,7 @@ export function ProfileMenu({
           </>
         )}
         <ProfileAvatar name={displayName} imageUrl={user.avatarUrl} />
+        <ProfileXp compact />
         <PresenceBadge
           status={presenceStatus}
           className="absolute -bottom-0.5 -right-0.5"
@@ -106,7 +108,7 @@ export function ProfileMenu({
           id="profile-menu"
           role="dialog"
           aria-label="Profile menu"
-          className="absolute right-0 top-[calc(100%+0.65rem)] z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-surface text-ink shadow-xl"
+          className="absolute right-0 top-[calc(100%+1.15rem)] z-50 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-surface text-ink shadow-xl"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border-subtle)] p-4">
             <ProfileAvatar
@@ -119,6 +121,7 @@ export function ProfileMenu({
                 {displayName}
               </p>
               <p className="truncate text-xs text-ink-secondary">{user.email}</p>
+              <ProfileXp />
               <div className="mt-1 flex items-center gap-2">
                 <p className="text-[10px] font-semibold capitalize text-ink-muted">
                   {user.role}

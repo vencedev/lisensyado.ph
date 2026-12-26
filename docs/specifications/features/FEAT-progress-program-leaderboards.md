@@ -64,7 +64,8 @@ same Program during the current board-exam season.
 - Custom roles and per-feature permission assignment.
 - A composite score that combines all three boards.
 - Using each Reviewee's personal target exam date as a season boundary.
-- Ranking Practice answers; answers are not currently stored.
+- Ranking general Practice answers; Question-of-the-Day XP is the only
+  exception.
 - A public, unauthenticated leaderboard.
 
 ## 4. User flows
@@ -91,11 +92,34 @@ same Program during the current board-exam season.
 - The page offers independent Average Score, Readiness, and Exam Activity
   rankings. No implicit weights combine the metrics.
 - The XP ranking provides an accessible disclosure explaining its point
-  weights, eligible exam rules, and selected time window: 20 XP per lesson
-  completion, 5 XP per flashcard reviewed in the period, 15 XP per daily
+  weights, eligible exam rules, and selected time window. Default rewards are
+  20 XP per perfect Lesson Mastery Check, 5 XP per flashcard reviewed in the period, 15 XP per daily
   check-in, and the Admin-configured XP award (50 XP by default) per distinct
   eligible exam plus 5 XP per correct answer in that exam's best submitted
-  attempt. Check-ins are account-wide.
+  attempt. Check-ins are account-wide. A Question of the Day earns its
+  Admin-configured reward (5 XP by default) only when the Reviewee's first
+  answer that day is correct.
+- Completion alone earns half the configured lesson reward, including half points
+  for odd amounts. A perfect check earns the full reward, replacing completion
+  credit for the same lesson in that window. Order and retries do not increase
+  the cap. Completion still drives readiness independently of XP.
+- Admins manage rewards by Program at `/admin/rewards` through
+  `PATCH /admin/programs/{programId}/xp-rewards`. Nonnegative integer amounts
+  for mastery, flashcard review, daily check-in and best exam correct answers
+  and correct first-try Questions of the Day apply to existing and new
+  activity. Exam base awards remain per exam.
+- A registered Reviewee can submit the current Question of the Day through
+  `POST /progress/programs/{programId}/question-of-the-day/check`. The server
+  verifies the assigned daily question and stores one first answer per
+  Reviewee per day; only a correct first answer earns the configured XP.
+- Registered Reviewees can read their own current Program season rewards through
+  `GET /progress/programs/{programId}/xp`. The profile and task labels use the
+  same scoring rules as the unfiltered Program season board. Flashcard sets show
+  credited and remaining XP. Practice answers other than the Question of the
+  Day and planner setup have no XP award.
+  A successful action animates only a positive change confirmed by the server.
+  Reduced motion keeps the total and accessible announcement without travel.
+  With no active season, the response has a null season ID and no task credits.
 - Admins with exam-classification access can set a non-negative integer XP
   award for each Mock Board or Evaluation exam. The award is granted once per
   eligible exam based on the best submitted attempt; the correct-answer bonus
@@ -137,7 +161,7 @@ same Program during the current board-exam season.
   - Courses verifies Program registration through its public interface.
   - Examinations owns exam types and authoritative attempts/scores.
   - Learning supplies durable lesson and flashcard activity through its public
-    interface.
+    interface, including Question-of-the-Day answers.
   - Users supplies display names and temporary profile-image URLs through a
     public profile interface.
   - Admin manages per-Program exam schedules through the Progress public
@@ -153,6 +177,9 @@ implementation:
   season metadata and the three metric datasets. Each entry contains an
   optional temporary `avatarUrl`. Requires authentication and Program
   registration.
+- `POST /progress/programs/{programId}/question-of-the-day/check` verifies and
+  records the registered Reviewee's first answer for the current Question of
+  the Day, and returns any XP awarded.
 - `POST /admin/programs/{programId}/leaderboard-seasons` creates a new
   Admin-managed board-exam schedule and season; `PATCH
   /admin/programs/{programId}/leaderboard-seasons/current` corrects its date
@@ -184,6 +211,9 @@ the contract is approved.
   counting distinct cards reviewed during a season, not total review events.
 - Leaderboard projections are derived from PostgreSQL source records and must
   be rebuildable. Redis is not authoritative.
+- Question-of-the-Day first answers are stored durably, with a database
+  uniqueness constraint limiting each Reviewee to one recorded attempt per
+  day.
 - Prior seasons are retained as durable records; whether prior-season results
   are visible in the UI is an open decision.
 

@@ -367,17 +367,17 @@ export default function LeaderboardsPage() {
                     className="mt-3 space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary"
                   >
                     <ul className="list-disc space-y-1 pl-5">
-                      <li>20 XP for each completed lesson.</li>
+                      <li>{data?.rewards?.lesson ?? 20} XP for a perfect Lesson Mastery Check, once per lesson in the selected period. Completion alone earns {(data?.rewards?.lesson ?? 20) / 2} XP. A perfect check brings the lesson to the full reward.</li>
                       <li>
-                        5 XP for each flashcard with a review recorded in the
+                        {data?.rewards?.flashcard ?? 5} XP for each flashcard with a review recorded in the
                         selected period. Reviewing a card again updates its
                         record; it does not add another entry.
                       </li>
-                      <li>15 XP for each daily check-in.</li>
+                      <li>{data?.rewards?.checkin ?? 15} XP for each daily check-in.</li>
                       <li>
-                        The Admin-configured XP award (50 XP by default) per
-                        eligible exam, plus 5 XP for each correct answer in
-                        your best submitted attempt for that exam.
+                        The default award is 50 XP per eligible exam. Admins can
+                        change this amount. Each correct answer on your best
+                        submitted attempt adds {data?.rewards?.perCorrect ?? 5} XP.
                       </li>
                     </ul>
                     <p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanXp } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1723,6 +1724,11 @@ export default function StudyPlannerPage() {
                           : "activities"}
                       </span>
                     </div>
+                    {selectedDaySchedule.length > 0 && (
+                      <p className="text-xs text-ink-secondary">
+                        Complete the study activity to earn XP. Mark done only updates your schedule.
+                      </p>
+                    )}
                     {togglePlanItem.isError && (
                       <p
                         role="alert"
@@ -1777,10 +1783,11 @@ export default function StudyPlannerPage() {
                               className={`rounded-xl border border-[var(--border-subtle)] border-l-4 p-3 ${color}`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[9px] font-semibold text-ink-secondary">
                                     {activityLabel}
                                   </span>
+                                  <PlanXp item={item} overview={overview} />
                                   {isCompleted && (
                                     <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
                                       ✓ Done

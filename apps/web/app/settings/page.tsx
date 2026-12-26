@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileXp } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
@@ -269,6 +270,7 @@ export default function SettingsPage() {
               <h2 className="font-display text-lg font-bold text-ink">
                 Profile photo
               </h2>
+              <ProfileXp />
               <p className="mt-1 text-sm text-ink-secondary">
                 Use a PNG, JPEG, or WebP image up to 5 MB.
               </p>

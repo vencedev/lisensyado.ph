@@ -103,6 +103,7 @@ export function computeBestExamXpByUser(
     xpAward: number;
     correct: number;
   }>,
+  perCorrect = EXAM_XP_PER_CORRECT_ANSWER,
 ): Map<string, number> {
   const bestByUser = new Map<
     string,
@@ -125,7 +126,7 @@ export function computeBestExamXpByUser(
   for (const [userId, bestByExam] of bestByUser) {
     let total = 0;
     for (const best of bestByExam.values()) {
-      total += best.xpAward + best.correct * EXAM_XP_PER_CORRECT_ANSWER;
+      total += best.xpAward + best.correct * perCorrect;
     }
     xpByUser.set(userId, total);
   }
@@ -392,7 +393,7 @@ export class ExaminationsService implements OnModuleInit {
     programId: string,
     userIds: string[],
     since: Date,
-    options?: { subjectCode?: string; globalScope?: boolean },
+    options?: { subjectCode?: string; globalScope?: boolean; perCorrect?: number },
   ): Promise<{
     users: Array<{
       userId: string;
@@ -401,6 +402,7 @@ export class ExaminationsService implements OnModuleInit {
       uniqueExamsCompleted: number;
       bestExamCorrectAnswers: number;
       examXp: number;
+      bestCorrectByExam: Map<string, number>;
     }>;
     flaggedAttemptsExcluded: number;
   }> {
@@ -514,8 +516,9 @@ export class ExaminationsService implements OnModuleInit {
       uniqueExamsCompleted: number;
       bestExamCorrectAnswers: number;
       examXp: number;
+      bestCorrectByExam: Map<string, number>;
     }> = [];
-    const examXpByUser = computeBestExamXpByUser(validAttemptXpRows);
+    const examXpByUser = computeBestExamXpByUser(validAttemptXpRows, options?.perCorrect);
 
     for (const [uid, entry] of byUser.entries()) {
       let bestCorrectSum = 0;
@@ -531,6 +534,7 @@ export class ExaminationsService implements OnModuleInit {
             : null,
         uniqueExamsCompleted: entry.bestCorrectByExam.size,
         bestExamCorrectAnswers: bestCorrectSum,
+        bestCorrectByExam: entry.bestCorrectByExam,
         examXp: examXpByUser.get(uid) ?? 0,
       });
     }

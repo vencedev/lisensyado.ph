@@ -35,6 +35,8 @@ export function QuestionOfTheDayCard({
     correct: boolean;
     correctAnswer: string;
     explanation: string;
+    firstTry: boolean;
+    xpAwarded: number;
   } | null;
   onVerify: (answer: string) => void;
   onCardEnter: (e: MouseEvent<HTMLElement>) => void;
@@ -120,6 +122,22 @@ export function QuestionOfTheDayCard({
               <span>
                 <MathText text={result.explanation} />
               </span>
+              {result.xpAwarded > 0 && (
+                <strong className="mt-2 block text-amber-700">
+                  +{result.xpAwarded} XP earned for a correct first try.
+                </strong>
+              )}
+              {result.correct && result.firstTry && result.xpAwarded === 0 && (
+                <strong className="mt-2 block">
+                  Correct on your first try.
+                </strong>
+              )}
+              {result.correct && !result.firstTry && (
+                <strong className="mt-2 block">
+                  Correct, but first-try XP was already decided by your earlier
+                  answer.
+                </strong>
+              )}
             </div>
           )}
         </div>

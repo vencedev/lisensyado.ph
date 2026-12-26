@@ -24,18 +24,25 @@ function parseDocument(sourceJson: string): Record<string, unknown> {
   return document;
 }
 
-export function LessonJsonImportDialog({
+export function LessonJsonImportPage({
   lessonId,
   lessonTitle,
   disabled = false,
+  navigationPending,
+  navigationMessage,
+  onBack,
   onImport,
+  onImported,
 }: {
   lessonId: string;
   lessonTitle: string;
   disabled?: boolean;
+  navigationPending: boolean;
+  navigationMessage: string | null;
+  onBack: () => Promise<void>;
   onImport: (document: Record<string, unknown>) => Promise<void>;
+  onImported: () => Promise<void>;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
   const [sourceJson, setSourceJson] = useState("");
   const [fileName, setFileName] = useState("");
   const [showPrompt, setShowPrompt] = useState(false);
@@ -92,14 +99,14 @@ export function LessonJsonImportDialog({
       }
       await onImport(parseDocument(sourceJson));
     },
-    onSuccess: () => {
-      setIsOpen(false);
+    onSuccess: async () => {
       setSourceJson("");
       setFileName("");
       setShowPrompt(false);
       setPromptMessage(null);
       setInputError(null);
       previewImport.reset();
+      await onImported();
     },
   });
   const currentPreview =
@@ -142,62 +149,44 @@ export function LessonJsonImportDialog({
   }
 
   return (
-    <>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setIsOpen(true)}
-        className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-950 sm:px-6">
+      <section
+        aria-labelledby="lesson-json-import-title"
+        className="mx-auto max-w-5xl space-y-4"
       >
-        Import JSON
-      </button>
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-3 sm:p-4"
-          onMouseDown={(event) => {
-            if (
-              event.target === event.currentTarget &&
-              !importDocument.isPending
-            ) {
-              setIsOpen(false);
-            }
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lesson-json-import-title"
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:max-h-[calc(100dvh-2rem)] sm:p-6"
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-indigo-600">
+              <MathText text={lessonTitle} />
+            </p>
+            <h1
+              id="lesson-json-import-title"
+              className="mt-1 text-xl font-bold text-slate-950"
+            >
+              Import embedded JSON
+            </h1>
+            <p className="mt-1 text-xs text-slate-600">
+              Preview before importing. This replaces the embedded document in
+              the current draft; lesson metadata stays unchanged. Items omitted
+              from later JSON are not automatically deleted.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={importDocument.isPending || navigationPending}
+            onClick={() => void onBack()}
+            className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-indigo-600">
-                  <MathText text={lessonTitle} />
-                </p>
-                <h2
-                  id="lesson-json-import-title"
-                  className="mt-1 text-lg font-bold text-slate-950"
-                >
-                  Import embedded JSON
-                </h2>
-                <p className="mt-1 text-xs text-slate-600">
-                  Preview before importing. This replaces the embedded
-                  document in the current draft; lesson metadata stays
-                  unchanged. Items omitted from later JSON are not
-                  automatically deleted.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={importDocument.isPending}
-                onClick={() => setIsOpen(false)}
-                aria-label="Close JSON import"
-                className="rounded-lg px-2 py-1 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
-              >
-                Close
-              </button>
-            </div>
+            ← Back to editor
+          </button>
+        </header>
+        {navigationMessage && (
+          <p role="status" className="text-sm text-slate-600">
+            {navigationMessage}
+          </p>
+        )}
 
+        <div className="space-y-4">
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
               <label
                 htmlFor="lesson-json-import-file"
@@ -271,6 +260,7 @@ export function LessonJsonImportDialog({
                   type="button"
                   onClick={() => importDocument.mutate()}
                   disabled={
+                    disabled ||
                     !currentPreview ||
                     previewImport.isPending ||
                     importDocument.isPending
@@ -398,9 +388,8 @@ export function LessonJsonImportDialog({
                 </div>
               )}
             </section>
-          </section>
         </div>
-      )}
-    </>
+      </section>
+    </main>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import gsap from "gsap";
 import Link from "next/link";
 import {
@@ -796,6 +797,7 @@ export function FlashCardsDeck({
               >
                 {card.subjectCode}
               </span>
+              <TaskXp kind="flashcards" id={card.id} />
               {card.lastRating && (
                 <span
                   className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold capitalize"

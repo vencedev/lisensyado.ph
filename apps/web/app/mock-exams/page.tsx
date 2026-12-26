@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskXp } from "@/components/profile/SeasonXp";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -155,6 +156,7 @@ export default function MockExamsPage() {
                     <h3 className="mt-1 text-base font-bold text-ink">
                       <MathText text={exam.title} />
                     </h3>
+                    <TaskXp kind="mock_exam" id={exam.id} />
                     <p className="mt-1 text-xs text-ink-secondary">
                       <MathText text={exam.description} />
                     </p>
