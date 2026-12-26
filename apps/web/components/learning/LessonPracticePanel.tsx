@@ -481,11 +481,15 @@ export function LessonPracticePanel({
                     key={problem.key}
                     role="group"
                     aria-label={`Problem ${problemIndex + 1}`}
-                    className="space-y-3"
+                    className="space-y-3 rounded-2xl border p-4"
+                    style={{
+                      backgroundColor: theme.sidebar,
+                      borderColor: theme.border,
+                    }}
                   >
                     {problem.groupId &&
                       (problem.group ? (
-                        <div className="space-y-3 rounded-2xl border p-4">
+                        <div className="space-y-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-white">
                               <MathText text={problem.group.label} />
@@ -493,6 +497,13 @@ export function LessonPracticePanel({
                             {problem.group.answerSource && (
                               <span className="rounded-full border px-2.5 py-1 text-[11px] font-semibold text-ink-secondary">
                                 <MathText text={problem.group.answerSource} />
+                              </span>
+                            )}
+                            {problem.group.pastBoardExamLabel && (
+                              <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                                <MathText
+                                  text={`Past Board Exam · ${problem.group.pastBoardExamLabel}`}
+                                />
                               </span>
                             )}
                             <span className="text-[11px] font-semibold text-ink-muted">
@@ -606,15 +617,12 @@ export function LessonPracticePanel({
                       return (
                         <div
                           key={question.id}
-                          className="space-y-3 rounded-2xl border p-4"
-                          style={{
-                            backgroundColor: theme.sidebar,
-                            borderColor: itemResult
-                              ? itemResult.correct
-                                ? "#16A34A"
-                                : "#DC2626"
-                              : theme.border,
-                          }}
+                          className={`space-y-3 ${problem.groupId ? "border-t pt-4" : ""}`}
+                          style={
+                            problem.groupId
+                              ? { borderColor: theme.border }
+                              : undefined
+                          }
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
@@ -623,6 +631,16 @@ export function LessonPracticePanel({
                                   ? `Part ${partIndex + 1}`
                                   : `Problem ${problemIndex + 1}`}
                               </span>
+                              {(question.tags ?? [])
+                                .filter((tag) => /past board/i.test(tag))
+                                .map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                                  >
+                                    <MathText text={tag} />
+                                  </span>
+                                ))}
                               <span
                                 className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${difficultyMeta.className}`}
                               >

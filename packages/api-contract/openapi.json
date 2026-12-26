@@ -1887,6 +1887,54 @@
         ]
       }
     },
+    "/admin/exams/{examId}/xp-award": {
+      "patch": {
+        "operationId": "AdminController_updateExamXpAward",
+        "parameters": [
+          {
+            "name": "examId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExamXpAwardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamClassificationDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "x-required-capabilities": [
+          "exams.manage_classifications"
+        ]
+      }
+    },
     "/admin/programs/{programId}/exams": {
       "post": {
         "operationId": "AdminController_createProgramExam",
@@ -3107,6 +3155,47 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "programs"
+        ],
+        "x-required-capabilities": [
+          "courses.manage_topics"
+        ]
+      }
+    },
+    "/programs/{programId}/subjects/order": {
+      "patch": {
+        "operationId": "CoursesController_reorderSubjects",
+        "parameters": [
+          {
+            "name": "programId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderSubjectsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
           }
         },
         "security": [
@@ -4825,6 +4914,50 @@
           "content.manage",
           "courses.manage_topics",
           "courses.manage_programs"
+        ],
+        "x-required-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/content/subjects/{subjectId}/lessons/order": {
+      "patch": {
+        "operationId": "ContentController_reorderTopicLessons",
+        "parameters": [
+          {
+            "name": "subjectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderTopicLessonsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "content"
+        ],
+        "x-required-capabilities": [
+          "content.manage"
         ],
         "x-required-roles": [
           "admin"
@@ -8476,13 +8609,19 @@
           },
           "isPublished": {
             "type": "boolean"
+          },
+          "xpAward": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
           }
         },
         "required": [
           "id",
           "title",
           "examType",
-          "isPublished"
+          "isPublished",
+          "xpAward"
         ]
       },
       "AdminLeaderboardManagementDto": {
@@ -8539,6 +8678,19 @@
           "examType"
         ]
       },
+      "UpdateExamXpAwardDto": {
+        "type": "object",
+        "properties": {
+          "xpAward": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "xpAward"
+        ]
+      },
       "CreateAdminExamDto": {
         "type": "object",
         "properties": {
@@ -8553,6 +8705,12 @@
             "type": "number",
             "minimum": 5,
             "maximum": 600
+          },
+          "xpAward": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "default": 50
           },
           "examType": {
             "type": "string",
@@ -10259,6 +10417,26 @@
           "description"
         ]
       },
+      "ReorderSubjectsDto": {
+        "type": "object",
+        "properties": {
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "subjectIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "subjectIds"
+        ]
+      },
       "UpdateSubjectDto": {
         "type": "object",
         "properties": {
@@ -10556,6 +10734,9 @@
             "type": "string"
           },
           "answerSource": {
+            "type": "string"
+          },
+          "pastBoardExamLabel": {
             "type": "string"
           },
           "stem": {
@@ -11001,6 +11182,12 @@
               "hard"
             ]
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "prompt": {
             "type": "string"
           },
@@ -11038,6 +11225,7 @@
           "sourceLessonId",
           "type",
           "difficulty",
+          "tags",
           "prompt",
           "diagramSvg",
           "choices",
@@ -12353,6 +12541,22 @@
           "lessons",
           "questions",
           "flashcards"
+        ]
+      },
+      "ReorderTopicLessonsDto": {
+        "type": "object",
+        "properties": {
+          "lessonIds": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "lessonIds"
         ]
       },
       "CreateLessonDraftDto": {

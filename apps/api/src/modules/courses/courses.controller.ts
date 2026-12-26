@@ -15,6 +15,7 @@ import {
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -32,6 +33,7 @@ import {
   OnboardingDto,
   ProgramDto,
   ProgramRegistrationDto,
+  ReorderSubjectsDto,
   RegisterProgramDto,
   SubjectDto,
   UpdateProgramExamInfoDto,
@@ -97,6 +99,23 @@ export class CoursesController {
     @Body() dto: CreateSubjectDto,
   ): Promise<SubjectDto> {
     return this.coursesService.createSubject(programId, dto);
+  }
+
+  @Patch(':programId/subjects/order')
+  @UseGuards(SessionGuard, RolesGuard)
+  @RequireCapabilities('courses.manage_topics')
+  @ApiCookieAuth('session')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  reorderSubjects(
+    @Param('programId', ParseUUIDPipe) programId: string,
+    @Body() dto: ReorderSubjectsDto,
+  ): Promise<void> {
+    return this.coursesService.reorderSubjects(
+      programId,
+      dto.parentId ?? null,
+      dto.subjectIds,
+    );
   }
 
   // route: PATCH /programs/:programId/subjects/:subjectId -> Admin -> update Topic details -> 200 SubjectDto

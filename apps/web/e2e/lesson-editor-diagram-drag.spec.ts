@@ -76,6 +76,20 @@ test.beforeEach(async ({ page }) => {
         lockOwner: null,
         lockExpiresAt: null,
       };
+    } else if (
+      pathname ===
+        "/content/lessons/lesson-1/embedded-document/preview" &&
+      request.method() === "POST"
+    ) {
+      const input = request.postDataJSON() as {
+        document: Record<string, unknown>;
+      };
+      body = {
+        document: input.document,
+        warnings: [],
+        questionCount: 1,
+        flashcardCount: 1,
+      };
     } else if (pathname === "/content/lessons/lesson-1/draft") {
       body = {
         lesson,
@@ -112,6 +126,51 @@ test.beforeEach(async ({ page }) => {
   });
 
   await page.goto("/admin/content/lessons/lesson-1/edit?programId=program-1");
+});
+
+test("authors preview and import JSON from the editor", async ({ page }) => {
+  const imported = {
+    title: "Diagram test",
+    blocks: [
+      {
+        id: "imported-heading",
+        type: "heading",
+        level: 2,
+        text: "Imported section",
+      },
+    ],
+    questions: [],
+    flashcards: [],
+  };
+  await expect(
+    page.getByRole("button", { name: "← Content" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Import JSON" }).click();
+  await page.getByLabel("Embedded lesson JSON").fill(JSON.stringify(imported));
+  await page.getByRole("button", { name: "Preview JSON" }).click();
+  const preview = page.getByRole("region", {
+    name: "Imported JSON preview",
+  });
+  await expect(preview.locator("iframe")).toHaveAttribute(
+    "srcdoc",
+    /Imported section/,
+  );
+  await expect(preview).toContainText("1 Question Bank/Practice question");
+  await expect(preview).toContainText("1 Flash Card");
+  const saveRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      request.url().endsWith("/lesson-1/draft"),
+  );
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  expect((await saveRequest).postDataJSON().document).toEqual(imported);
+  await expect(
+    page.getByRole("status").filter({
+      hasText: "Imported JSON saved to the lesson draft.",
+    }),
+  ).toContainText(
+    "Imported JSON saved to the lesson draft.",
+  );
 });
 
 test("flashcard authors see the formula and save delimited LaTeX", async ({
@@ -257,7 +316,7 @@ test("invalid table edits pause autosave, publishing and exit until repaired", a
   );
   await expect(publish).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: /Content$/ }).first(),
+    page.getByRole("button", { name: "Close editor" }),
   ).toBeDisabled();
   await page.getByLabel("Lesson title").fill("Edited title");
   await table.fill('{"headers":["x"],"rows":[[]]}');
@@ -285,10 +344,7 @@ test("leaving freezes edits until the final draft save completes", async ({
   });
   await title.fill("Final version");
   const put = page.waitForRequest((r) => r.method() === "PUT");
-  await page
-    .getByRole("button", { name: /Content$/ })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Close editor" }).click();
   expect((await put).postDataJSON().title).toBe("Final version");
   await expect(title).toBeDisabled();
   resume();
@@ -330,6 +386,9 @@ test("problem and group uploads block publish and survive preview", async ({
   await question.click();
   await page.getByPlaceholder("e.g. G1").fill("G1");
   await page.getByLabel(/Shared group stem/).fill("Given F_x = 0");
+  await page
+    .getByLabel("Past board exam label (optional)")
+    .fill("November 2024 CELE · Problem 12");
   await expect(publish).toBeEnabled();
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NkYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg==",
@@ -385,11 +444,36 @@ test("problem and group uploads block publish and survive preview", async ({
   const doc = (await saving).postDataJSON().document;
   expect(doc.questionGroups[0].questionIds).toHaveLength(2);
   expect(doc.questionGroups[0].stem).toBe("Given \\(F_x = 0\\)");
+  expect(doc.questionGroups[0].pastBoardExamLabel).toBe(
+    "November 2024 CELE · Problem 12",
+  );
   expect(doc.questionGroups[0].image.assetId).toBe("asset-1");
   expect(doc.blocks[1].assetId).toBe("asset-2");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.locator('img[src*="/assets/asset-1/"]')).toHaveCount(2);
   await expect(page.locator('img[src*="/assets/asset-2/"]')).toHaveCount(1);
+});
+
+test("authors can label a standalone past board question", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "+ question", exact: true }).click();
+  const label = page.getByLabel("Past board exam label (optional)");
+  const saving = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      request.url().endsWith("/draft") &&
+      request
+        .postDataJSON()
+        .document.blocks.at(-1)
+        .tags?.includes("Past Board Exam · November 2024 CELE · Problem 12"),
+  );
+
+  await label.fill("November 2024 CELE · Problem 12");
+  const saved = await saving;
+  expect(saved.postDataJSON().document.blocks.at(-1).tags).toEqual([
+    "Past Board Exam · November 2024 CELE · Problem 12",
+  ]);
 });
 
 test("orphaned MCQ reference exposes choices for repair", async ({ page }) => {

@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { RolesGuard } from '../auth/roles.guard.js';
 import {
   flashcards,
+  lessonDrafts,
+  lessonEditorLocks,
   lessons,
   questions,
   subjects,
@@ -33,6 +35,7 @@ import {
 import {
   ImportEmbeddedLessonDocumentDto,
   LessonMaterialUploadRequestDto,
+  ReorderTopicLessonsDto,
 } from './content.dto.js';
 
 function subjectContentTransaction(contentTables: unknown[] = []) {
@@ -54,14 +57,152 @@ function subjectContentTransaction(contentTables: unknown[] = []) {
   return { select: selectBuilder } as never;
 }
 
+function lessonOrderDatabase(
+  editorLocks: Array<{ lessonId: string }> = [],
+) {
+  const lessonRows = [
+    { id: 'lesson-1', sortOrder: 0 },
+    { id: 'lesson-2', sortOrder: 1 },
+  ];
+  const draftRows = [
+    { lessonId: 'lesson-1', sortOrder: 0 },
+    { lessonId: 'lesson-2', sortOrder: 1 },
+  ];
+  const updates: Array<{ table: unknown; values: Record<string, unknown> }> =
+    [];
+  const transaction = {
+    select() {
+      let table: unknown;
+      const rowsForTable = () => {
+        if (table === subjects) return [{ id: 'subject-1' }];
+        if (table === lessons) return lessonRows;
+        if (table === lessonDrafts) return draftRows;
+        if (table === lessonEditorLocks) return editorLocks;
+        return [];
+      };
+      const builder = {
+        from(value: unknown) {
+          table = value;
+          return builder;
+        },
+        where() {
+          return table === lessonEditorLocks
+            ? Promise.resolve(rowsForTable())
+            : builder;
+        },
+        orderBy() {
+          return builder;
+        },
+        for() {
+          return Promise.resolve(rowsForTable());
+        },
+      };
+      return builder;
+    },
+    update(table: unknown) {
+      return {
+        set(values: Record<string, unknown>) {
+          return {
+            where: async () => {
+              updates.push({ table, values });
+            },
+          };
+        },
+      };
+    },
+  };
+  return {
+    db: {
+      transaction: async (
+        callback: (tx: typeof transaction) => Promise<void>,
+      ) => callback(transaction),
+    },
+    updates,
+  };
+}
+
 describe('ContentService & ContentController', () => {
   it('accepts and retains an embedded lesson document object', () => {
     const dto = plainToInstance(ImportEmbeddedLessonDocumentDto, {
       document: { title: 'Beam basics', blocks: [] },
     });
-
     expect(validateSync(dto)).toEqual([]);
     expect(dto.document).toEqual({ title: 'Beam basics', blocks: [] });
+  });
+
+  it('validates a unique, non-empty Topic lesson order', () => {
+    const valid = plainToInstance(ReorderTopicLessonsDto, {
+      lessonIds: [
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222',
+      ],
+    });
+    expect(validateSync(valid)).toEqual([]);
+
+    for (const lessonIds of [
+      [],
+      [
+        '11111111-1111-4111-8111-111111111111',
+        '11111111-1111-4111-8111-111111111111',
+      ],
+      ['not-a-uuid'],
+    ]) {
+      const invalid = plainToInstance(ReorderTopicLessonsDto, { lessonIds });
+      expect(validateSync(invalid).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('reorders a Topic transactionally and updates any existing lesson drafts', async () => {
+    const { db, updates } = lessonOrderDatabase();
+    const service = new ContentService(db as never, {} as never);
+
+    await service.reorderTopicLessons(
+      'subject-1',
+      ['lesson-2', 'lesson-1'],
+      'admin-1',
+    );
+
+    expect(updates).toHaveLength(4);
+    expect(
+      updates
+        .filter((update) => update.table === lessons)
+        .map((update) => update.values.sortOrder),
+    ).toEqual([0, 1]);
+    const draftUpdates = updates.filter(
+      (update) => update.table === lessonDrafts,
+    );
+    expect(draftUpdates.map((update) => update.values.sortOrder)).toEqual([
+      0, 1,
+    ]);
+    expect(draftUpdates[0]?.values.updatedBy).toBe('admin-1');
+    expect(draftUpdates[0]?.values.version).toBeDefined();
+  });
+
+  it('rejects stale lesson lists and active editors without updating order', async () => {
+    const staleOrder = lessonOrderDatabase();
+    const staleService = new ContentService(staleOrder.db as never, {} as never);
+    await expect(
+      staleService.reorderTopicLessons(
+        'subject-1',
+        ['lesson-1', 'lesson-2', 'lesson-3'],
+        'admin-1',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(staleOrder.updates).toHaveLength(0);
+
+    const lockedOrder = lessonOrderDatabase([{ lessonId: 'lesson-1' }]);
+    const lockedService = new ContentService(
+      lockedOrder.db as never,
+      {} as never,
+    );
+    await expect(
+      lockedService.reorderTopicLessons(
+        'subject-1',
+        ['lesson-2', 'lesson-1'],
+        'admin-1',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(lockedOrder.updates).toHaveLength(0);
   });
 
   it('keeps a Lesson mastery set isolated from sibling Lesson questions', async () => {
@@ -83,6 +224,7 @@ describe('ContentService & ContentController', () => {
       groupJson: null,
       type: 'mcq',
       difficulty: 'easy',
+      tagsJson: '["Past Board Exam · November 2024 CELE · Problem 12"]',
       prompt: 'Question for this Lesson',
       diagramSvg: null,
       choicesJson: '["A","B"]',
@@ -128,6 +270,9 @@ describe('ContentService & ContentController', () => {
 
     expect(practiceSet?.questions.map((question) => question.id)).toEqual([
       'lesson-question',
+    ]);
+    expect(practiceSet?.questions[0]?.tags).toEqual([
+      'Past Board Exam · November 2024 CELE · Problem 12',
     ]);
   });
 
@@ -1046,6 +1191,7 @@ describe('lesson editor media and navigation', () => {
           label: 'Case 1',
           stem: 'Given a beam',
           answerSource: 'Private notes',
+          pastBoardExamLabel: 'November 2024 CELE · Problem 12',
           image: { assetId: 'shared', alt: 'Group diagram', caption: 'Shared' },
         },
         { id: 'unused', stem: 'Hidden', image: { assetId: 'not-linked' } },
@@ -1070,6 +1216,7 @@ describe('lesson editor media and navigation', () => {
         id: 'G1',
         label: 'Case 1',
         stem: 'Given a beam',
+        pastBoardExamLabel: 'November 2024 CELE · Problem 12',
         image: { assetId: 'shared', alt: 'Group diagram', caption: 'Shared' },
       },
     ]);

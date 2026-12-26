@@ -889,6 +889,7 @@ export class LearningService {
         sourceItemId: q.sourceItemId,
         type: q.type,
         difficulty: q.difficulty,
+        tags: q.tags,
         prompt: q.prompt,
         diagramSvg: q.diagramSvg,
         choices: q.choices,

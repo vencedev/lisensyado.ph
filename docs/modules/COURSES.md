@@ -17,6 +17,7 @@ Dependencies are through public module interfaces, not private repositories/enti
 
 - Program-scoped root and child Subject creation for Admins, with unique
   Subject codes and persisted descriptions.
+- Admin reordering of sibling Topics without changing their parent.
 - Admin editing of Subject code, name, and description without changing its
   Program, parent, or sort order.
 - course create/update/publish/archive
@@ -42,6 +43,9 @@ Dependencies are through public module interfaces, not private repositories/enti
 - `PATCH /programs/{programId}/subjects/{subjectId}` updates a Subject's code,
   name, and description. The operation is restricted to Admins and preserves
   its parent and sort order.
+- `PATCH /programs/{programId}/subjects/order` reorders a complete sibling
+  group of Topics transactionally; the nullable parent ID selects root or
+  child Topics.
 - `PATCH /admin/users/{userId}/program` replaces all of a Reviewee's Program
   registrations and requires a new target exam date. Any pending Program
   change request is rejected as superseded in the same transaction.

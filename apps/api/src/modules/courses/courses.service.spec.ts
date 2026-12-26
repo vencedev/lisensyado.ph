@@ -7,7 +7,11 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { CAPABILITIES_KEY, RolesGuard } from '../auth/roles.guard.js';
 import { CoursesController } from './courses.controller.js';
-import { buildSubjectTree, CoursesService } from './courses.service.js';
+import {
+  buildSubjectTree,
+  buildSubjectReorderUpdates,
+  CoursesService,
+} from './courses.service.js';
 
 function createSubjectDb(selectResults: unknown[][]) {
   let selectCall = 0;
@@ -75,6 +79,81 @@ function createUpdateSubjectDb(selectResults: unknown[][]) {
 }
 
 describe('CoursesService', () => {
+  it('persists a sibling Topic reorder in the owning Program transaction', async () => {
+    const updates: Record<string, unknown>[] = [];
+    const queryResults = [
+      [{ id: 'program-1' }],
+      [{ id: 'parent-topic' }],
+      [
+        { id: 'topic-a', sortOrder: 0 },
+        { id: 'topic-b', sortOrder: 1 },
+      ],
+    ];
+    let selectCall = 0;
+    const fakeDb = {
+      transaction: (callback: (tx: typeof fakeDb) => Promise<unknown>) =>
+        callback(fakeDb),
+      select: () => {
+        const result = queryResults[selectCall++] ?? [];
+        const orderedQuery = {
+          for: () => Promise.resolve(result),
+        };
+        const query = {
+          from: () => query,
+          where: () => query,
+          for: () => query,
+          limit: () => Promise.resolve(result),
+          orderBy: () => orderedQuery,
+        };
+        return query;
+      },
+      update: () => ({
+        set: (values: Record<string, unknown>) => ({
+          where: () => {
+            updates.push(values);
+            return Promise.resolve();
+          },
+        }),
+      }),
+    };
+    const service = new CoursesService(fakeDb as never, {} as never);
+
+    await service.reorderSubjects("program-1", "parent-topic", [
+      "topic-b",
+      "topic-a",
+    ]);
+
+    expect(selectCall).toBe(3);
+    expect(updates).toEqual([{ sortOrder: 0 }, { sortOrder: 1 }]);
+  });
+
+  it('creates order updates only for the requested current Topic siblings', () => {
+    expect(
+      buildSubjectReorderUpdates(
+        [
+          { id: 'topic-a', sortOrder: 0 },
+          { id: 'topic-b', sortOrder: 1 },
+        ],
+        ['topic-b', 'topic-a'],
+      ),
+    ).toEqual([
+      { id: 'topic-b', sortOrder: 0 },
+      { id: 'topic-a', sortOrder: 1 },
+    ]);
+  });
+
+  it('rejects stale Topic sibling lists', () => {
+    expect(() =>
+      buildSubjectReorderUpdates(
+        [
+          { id: 'topic-a', sortOrder: 0 },
+          { id: 'topic-b', sortOrder: 1 },
+        ],
+        ['topic-b'],
+      ),
+    ).toThrow(ConflictException);
+  });
+
   it('creates a Subject with normalized code and appended sort order', async () => {
     const fakeDb = createSubjectDb([
       [{ id: 'p1' }],

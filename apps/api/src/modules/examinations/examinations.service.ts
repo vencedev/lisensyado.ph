@@ -14,7 +14,12 @@ import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database } from '../../db/index.js';
 import { examAttemptItems, examAttempts, examQuestions, exams } from '../../db/schema.js';
 import { QueuesService } from '../../infra/redis/queues.service.js';
-import { EXAM_TYPES, type ExamType } from './examinations.constants.js';
+import {
+  DEFAULT_EXAM_XP_AWARD,
+  EXAM_TYPES,
+  EXAM_XP_PER_CORRECT_ANSWER,
+  type ExamType,
+} from './examinations.constants.js';
 import {
   ContentService,
   parseDetailedSolutionJson,
@@ -89,6 +94,42 @@ export function aggregateProgramSeasonExamStats(
         ? value.scorePctTotal / value.scoredAttempts
         : null,
   }));
+}
+
+export function computeBestExamXpByUser(
+  attempts: Array<{
+    userId: string;
+    examId: string;
+    xpAward: number;
+    correct: number;
+  }>,
+): Map<string, number> {
+  const bestByUser = new Map<
+    string,
+    Map<string, { xpAward: number; correct: number }>
+  >();
+
+  for (const attempt of attempts) {
+    const bestByExam = bestByUser.get(attempt.userId) ?? new Map();
+    const best = bestByExam.get(attempt.examId);
+    if (!best || attempt.correct > best.correct) {
+      bestByExam.set(attempt.examId, {
+        xpAward: attempt.xpAward,
+        correct: attempt.correct,
+      });
+    }
+    bestByUser.set(attempt.userId, bestByExam);
+  }
+
+  const xpByUser = new Map<string, number>();
+  for (const [userId, bestByExam] of bestByUser) {
+    let total = 0;
+    for (const best of bestByExam.values()) {
+      total += best.xpAward + best.correct * EXAM_XP_PER_CORRECT_ANSWER;
+    }
+    xpByUser.set(userId, total);
+  }
+  return xpByUser;
 }
 
 export function scoreAttemptItems(
@@ -228,6 +269,7 @@ export class ExaminationsService implements OnModuleInit {
       title: string;
       examType: ExamType;
       isPublished: boolean;
+      xpAward: number;
     }>
   > {
     const rows = await this.requireDb()
@@ -236,6 +278,7 @@ export class ExaminationsService implements OnModuleInit {
         title: exams.title,
         examType: exams.examType,
         isPublished: exams.isPublished,
+        xpAward: exams.xpAward,
       })
       .from(exams)
       .where(eq(exams.programId, programId))
@@ -254,6 +297,7 @@ export class ExaminationsService implements OnModuleInit {
     title: string;
     examType: ExamType;
     isPublished: boolean;
+    xpAward: number;
   }> {
     const [updated] = await this.requireDb()
       .update(exams)
@@ -264,8 +308,52 @@ export class ExaminationsService implements OnModuleInit {
         title: exams.title,
         examType: exams.examType,
         isPublished: exams.isPublished,
+        xpAward: exams.xpAward,
       });
     if (!updated) throw new NotFoundException('Exam not found');
+    return {
+      ...updated,
+      examType: EXAM_TYPES.find((type) => type === updated.examType) ?? 'other',
+    };
+  }
+
+  async setExamXpAward(
+    examId: string,
+    xpAward: number,
+  ): Promise<{
+    id: string;
+    title: string;
+    examType: ExamType;
+    isPublished: boolean;
+    xpAward: number;
+  }> {
+    const db = this.requireDb();
+    const [updated] = await db
+      .update(exams)
+      .set({ xpAward })
+      .where(
+        and(
+          eq(exams.id, examId),
+          inArray(exams.examType, ['mock_board', 'evaluation']),
+        ),
+      )
+      .returning({
+        id: exams.id,
+        title: exams.title,
+        examType: exams.examType,
+        isPublished: exams.isPublished,
+        xpAward: exams.xpAward,
+      });
+    if (!updated) {
+      const [exam] = await db
+        .select({ id: exams.id })
+        .from(exams)
+        .where(eq(exams.id, examId));
+      if (!exam) throw new NotFoundException('Exam not found');
+      throw new BadRequestException(
+        'XP awards can only be configured for Mock Board or Evaluation exams',
+      );
+    }
     return {
       ...updated,
       examType: EXAM_TYPES.find((type) => type === updated.examType) ?? 'other',
@@ -312,6 +400,7 @@ export class ExaminationsService implements OnModuleInit {
       averageExamPct: number | null;
       uniqueExamsCompleted: number;
       bestExamCorrectAnswers: number;
+      examXp: number;
     }>;
     flaggedAttemptsExcluded: number;
   }> {
@@ -334,6 +423,7 @@ export class ExaminationsService implements OnModuleInit {
         examId: examAttempts.examId,
         score: examAttempts.score,
         totalItems: examAttempts.totalItems,
+        xpAward: exams.xpAward,
         startedAt: examAttempts.startedAt,
         submittedAt: examAttempts.submittedAt,
         subjectBreakdownJson: examAttempts.subjectBreakdownJson,
@@ -345,6 +435,12 @@ export class ExaminationsService implements OnModuleInit {
 
     const MIN_VALID_DURATION_MS = 10_000;
     let flaggedAttemptsExcluded = 0;
+    const validAttemptXpRows: Array<{
+      userId: string;
+      examId: string;
+      xpAward: number;
+      correct: number;
+    }> = [];
     const byUser = new Map<
       string,
       {
@@ -396,6 +492,12 @@ export class ExaminationsService implements OnModuleInit {
       };
       entry.pctSum += pct;
       entry.completedAttempts += 1;
+      validAttemptXpRows.push({
+        userId: row.userId,
+        examId: row.examId,
+        xpAward: row.xpAward,
+        correct,
+      });
       const prevBest = entry.bestCorrectByExam.get(row.examId) ?? 0;
       if (correct > prevBest) {
         entry.bestCorrectByExam.set(row.examId, correct);
@@ -411,7 +513,9 @@ export class ExaminationsService implements OnModuleInit {
       averageExamPct: number | null;
       uniqueExamsCompleted: number;
       bestExamCorrectAnswers: number;
+      examXp: number;
     }> = [];
+    const examXpByUser = computeBestExamXpByUser(validAttemptXpRows);
 
     for (const [uid, entry] of byUser.entries()) {
       let bestCorrectSum = 0;
@@ -427,6 +531,7 @@ export class ExaminationsService implements OnModuleInit {
             : null,
         uniqueExamsCompleted: entry.bestCorrectByExam.size,
         bestExamCorrectAnswers: bestCorrectSum,
+        examXp: examXpByUser.get(uid) ?? 0,
       });
     }
 
@@ -711,6 +816,7 @@ export class ExaminationsService implements OnModuleInit {
       description: string;
       durationMinutes: number;
       examType: ExamType;
+      xpAward?: number;
       isFreePreview?: boolean;
       isPublished?: boolean;
       questionIds?: string[];
@@ -720,6 +826,7 @@ export class ExaminationsService implements OnModuleInit {
     title: string;
     examType: ExamType;
     isPublished: boolean;
+    xpAward: number;
   }> {
     const db = this.requireDb();
     const selectedQuestionIds = [...new Set(input.questionIds ?? [])];
@@ -744,6 +851,7 @@ export class ExaminationsService implements OnModuleInit {
           description: input.description.trim(),
           durationMinutes: input.durationMinutes,
           examType: input.examType,
+          xpAward: input.xpAward ?? DEFAULT_EXAM_XP_AWARD,
           isFreePreview: input.isFreePreview ?? false,
           isPublished: input.isPublished ?? true,
         })
@@ -752,6 +860,7 @@ export class ExaminationsService implements OnModuleInit {
           title: exams.title,
           examType: exams.examType,
           isPublished: exams.isPublished,
+          xpAward: exams.xpAward,
         });
 
       if (selectedQuestionIds.length > 0) {
@@ -771,6 +880,7 @@ export class ExaminationsService implements OnModuleInit {
       title: created.title,
       examType: EXAM_TYPES.find((type) => type === created.examType) ?? 'other',
       isPublished: created.isPublished,
+      xpAward: created.xpAward,
     };
   }
 

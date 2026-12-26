@@ -191,6 +191,9 @@ export class PracticeQuestionGroupDto {
   @ApiPropertyOptional()
   answerSource?: string;
 
+  @ApiPropertyOptional()
+  pastBoardExamLabel?: string;
+
   @ApiProperty()
   stem!: string;
 
@@ -469,6 +472,9 @@ export class LessonPracticeQuestionDto {
 
   @ApiProperty({ enum: ['easy', 'medium', 'hard'] })
   difficulty!: 'easy' | 'medium' | 'hard';
+
+  @ApiProperty({ type: [String] })
+  tags!: string[];
 
   @ApiProperty()
   prompt!: string;

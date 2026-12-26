@@ -21,6 +21,7 @@ import {
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import type { components } from "@/lib/api.types";
 import { api } from "@/lib/api";
+import { LessonJsonImportDialog } from "./LessonJsonImportDialog";
 
 type Draft = components["schemas"]["LessonDraftDto"];
 type DraftInput = components["schemas"]["SaveLessonDraftDto"];
@@ -127,6 +128,7 @@ type QuestionGroupDraft = {
   label: string;
   stem: string;
   questionIds: string[];
+  pastBoardExamLabel?: string;
   image?: {
     assetId?: string;
     url?: string;
@@ -134,6 +136,24 @@ type QuestionGroupDraft = {
     caption?: string;
   };
 };
+
+function isLessonEditorBlock(value: unknown): value is Block {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) &&
+    typeof (value as Record<string, unknown>).id === "string" &&
+    typeof (value as Record<string, unknown>).type === "string";
+}
+
+function isQuestionGroupDraft(value: unknown): value is QuestionGroupDraft {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const group = value as Record<string, unknown>;
+  return (
+    typeof group.id === "string" &&
+    typeof group.label === "string" &&
+    typeof group.stem === "string" &&
+    Array.isArray(group.questionIds) &&
+    group.questionIds.every((id) => typeof id === "string")
+  );
+}
 
 function collectQuestionGroups(
   blocks: Block[],
@@ -960,6 +980,8 @@ export default function LessonEditorClient({
 }) {
   const lockQuery = useQuery({
     queryKey: ["content", "lesson-lock", lessonId],
+    gcTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       const res = await api.POST("/content/lessons/{lessonId}/editor-lock", {
         params: { path: { lessonId } },
@@ -972,6 +994,8 @@ export default function LessonEditorClient({
   const draftQuery = useQuery({
     queryKey: ["content", "lesson-draft", lessonId],
     enabled: lockQuery.isSuccess,
+    gcTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => {
       const res = await api.GET("/content/lessons/{lessonId}/draft", {
         params: { path: { lessonId } },
@@ -1070,7 +1094,7 @@ function LessonEditorForm({
       ? (initialDraft.document.blocks as Block[])
       : [],
   );
-  const [originalBlocks] = useState(() => new Set(blocks));
+  const [originalBlocks, setOriginalBlocks] = useState(() => new Set(blocks));
   const [questionGroups, setQuestionGroups] = useState<QuestionGroupDraft[]>(
     Array.isArray(
       (initialDraft.document as Record<string, unknown>).questionGroups,
@@ -1182,8 +1206,8 @@ function LessonEditorForm({
       sortOrder,
       document: {
         title: savedTitle.trim(),
-        ...(initialDraft.document.metadata
-          ? { metadata: initialDraft.document.metadata }
+        ...(draft.document.metadata
+          ? { metadata: draft.document.metadata }
           : {}),
         questionGroups: document.questionGroups.map((group) => ({
           ...group,
@@ -1208,7 +1232,6 @@ function LessonEditorForm({
     document,
     draft,
     originalBlocks,
-    initialDraft.document.metadata,
     estimatedMinutes,
     isFreePreview,
     sortOrder,
@@ -1251,6 +1274,52 @@ function LessonEditorForm({
       setMessage(error instanceof Error ? error.message : "Autosave failed.");
     },
   });
+
+  async function importEmbeddedDocument(document: Record<string, unknown>) {
+    if (!lockAcquired) {
+      throw new Error("The lesson edit lock is unavailable. Reload before importing.");
+    }
+    if (saveDraft.isPending || publish.isPending || leaving || uploading) {
+      throw new Error("Wait for the current lesson operation to finish before importing.");
+    }
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    const revision = editRevisionRef.current + 1;
+    editRevisionRef.current = revision;
+    const saved = await saveDraft.mutateAsync({
+      input: { ...getDraftInput(), document },
+      revision,
+    });
+    if (
+      !Array.isArray(saved.document.blocks) ||
+      !saved.document.blocks.every(isLessonEditorBlock)
+    ) {
+      throw new Error(
+        "The imported draft was saved, but its blocks could not be loaded. Reload the editor before continuing.",
+      );
+    }
+    const nextBlocks = saved.document.blocks;
+    const rawGroups = saved.document.questionGroups;
+    if (
+      rawGroups !== undefined &&
+      (!Array.isArray(rawGroups) || !rawGroups.every(isQuestionGroupDraft))
+    ) {
+      throw new Error(
+        "The imported draft was saved, but its question groups could not be loaded. Reload the editor before continuing.",
+      );
+    }
+    setBlocks(nextBlocks);
+    setOriginalBlocks(new Set(nextBlocks));
+    setQuestionGroups(
+      Array.isArray(rawGroups) ? rawGroups.filter(isQuestionGroupDraft) : [],
+    );
+    setActiveBlockId(null);
+    setTableDrafts({});
+    setPreviewOpen(false);
+    setMessage("Imported JSON saved to the lesson draft.");
+  }
 
   useEffect(() => {
     if (blocked || !dirty || !draft || !lockAcquired || saveDraft.isPending || savePaused) return;
@@ -1362,16 +1431,28 @@ function LessonEditorForm({
           revision: editRevisionRef.current,
         });
       }
-      if (!lockAcquired) { router.push(backHref); return; }
+      if (!lockAcquired) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["content", "lesson-lock", lessonId] }),
+          queryClient.invalidateQueries({ queryKey: ["content", "lesson-draft", lessonId] }),
+        ]);
+        router.push(backHref);
+        return;
+      }
       const released = await api.DELETE(
         "/content/lessons/{lessonId}/editor-lock",
         { params: { path: { lessonId } } },
       );
       if (released.error) throw new Error("Unable to release the edit lock.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["content", "lesson-lock", lessonId] }),
+        queryClient.invalidateQueries({ queryKey: ["content", "lesson-draft", lessonId] }),
+      ]);
       router.push(backHref);
     } catch (error) {
-      setLeaving(false);
       setMessage(error instanceof Error ? error.message : "Unable to leave the editor safely.");
+    } finally {
+      setLeaving(false);
     }
   }
 
@@ -1789,6 +1870,17 @@ function LessonEditorForm({
         const choicesList = Array.isArray(block.choices)
           ? block.choices.filter((c): c is string => typeof c === "string")
           : [];
+        const tagsList = Array.isArray(block.tags)
+          ? block.tags.filter((tag): tag is string => typeof tag === "string")
+          : [];
+        const pastBoardExamTag = tagsList.find((tag) =>
+          /^past board exam(?:\s*[·:]|$)/i.test(tag),
+        );
+        const singleQuestionBoardExamLabel =
+          pastBoardExamTag?.replace(
+            /^past board exam(?:\s*[·:]\s*)?/i,
+            "",
+          ) ?? "";
         return (
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-3">
@@ -1857,6 +1949,20 @@ function LessonEditorForm({
                   </label>}
                 </div>
                 <label className="block text-xs font-semibold text-slate-600">
+                  Past board exam label (optional)
+                  <input
+                    value={activeGroup?.pastBoardExamLabel ?? ""}
+                    onChange={(event) =>
+                      upsertQuestionGroup(groupId, (g) => ({
+                        ...g,
+                        pastBoardExamLabel: event.target.value,
+                      }))
+                    }
+                    placeholder="November 2024 CELE · Problem 12"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-600">
                   Shared group stem / situation (LaTeX supported)
                   <textarea
                     rows={2}
@@ -1915,6 +2021,27 @@ function LessonEditorForm({
                   {groupImgUrl && <button type="button" className="text-xs text-red-700" onClick={()=>upsertQuestionGroup(groupId, g=>({...g, image:undefined}))}>Remove shared image</button>}
                 </div>
               </div>
+            )}
+
+            {!groupId && (
+              <label className="block text-xs font-semibold text-slate-600">
+                Past board exam label (optional)
+                <input
+                  value={singleQuestionBoardExamLabel}
+                  onChange={(event) => {
+                    const nextTags = tagsList.filter(
+                      (tag) => !/^past board exam(?:\s*[·:]|$)/i.test(tag),
+                    );
+                    const label = event.target.value.trim();
+                    if (label) {
+                      nextTags.push(`Past Board Exam · ${label}`);
+                    }
+                    updateBlock(block.id, "tags", nextTags);
+                  }}
+                  placeholder="November 2024 CELE · Problem 12"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-normal"
+                />
+              </label>
             )}
 
             {field("prompt", "Problem", true)}
@@ -2047,9 +2174,6 @@ function LessonEditorForm({
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <button type="button" disabled={(blocked && lockAcquired) || publish.isPending || saveDraft.isPending} onClick={() => void leaveEditor()} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40">
-              ← Content
-            </button>
             <div>
               <p className="text-sm font-bold"><MathText text={title || "Lesson editor"} /></p>
               <p className="text-xs text-slate-500">
@@ -2062,7 +2186,19 @@ function LessonEditorForm({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <LessonJsonImportDialog
+              lessonId={lessonId}
+              lessonTitle={title || "Lesson editor"}
+              disabled={
+                !lockAcquired ||
+                uploading ||
+                leaving ||
+                saveDraft.isPending ||
+                publish.isPending
+              }
+              onImport={importEmbeddedDocument}
+            />
             {savePaused && lockAcquired && !blocked && !saveDraft.isPending && (
               <button
                 type="button"

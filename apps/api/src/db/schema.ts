@@ -519,6 +519,7 @@ export type QuestionGroupSnapshot = {
   id: string;
   label: string;
   answerSource?: string;
+  pastBoardExamLabel?: string;
   stem: string;
   diagram?: { svg: string; alt: string; caption?: string };
   image?: { assetId?: string; url: string; alt: string; caption?: string };
@@ -775,6 +776,7 @@ export const exams = pgTable(
     description: text('description').notNull(),
     durationMinutes: integer('duration_minutes').notNull(),
     examType: text('exam_type').notNull().default('other'),
+    xpAward: integer('xp_award').notNull().default(50),
     isFreePreview: boolean('is_free_preview').notNull().default(false),
     isPublished: boolean('is_published').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true })

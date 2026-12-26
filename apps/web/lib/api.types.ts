@@ -766,6 +766,22 @@ export interface paths {
         patch: operations["AdminController_updateExamType"];
         trace?: never;
     };
+    "/admin/exams/{examId}/xp-award": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["AdminController_updateExamXpAward"];
+        trace?: never;
+    };
     "/admin/programs/{programId}/exams": {
         parameters: {
             query?: never;
@@ -1212,6 +1228,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/programs/{programId}/subjects/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["CoursesController_reorderSubjects"];
         trace?: never;
     };
     "/programs/{programId}/subjects/{subjectId}": {
@@ -1884,6 +1916,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/content/subjects/{subjectId}/lessons/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["ContentController_reorderTopicLessons"];
         trace?: never;
     };
     "/content/lessons": {
@@ -3073,6 +3121,7 @@ export interface components {
             /** @enum {string} */
             examType: "other" | "mock_board" | "evaluation" | "readiness_check";
             isPublished: boolean;
+            xpAward: number;
         };
         AdminLeaderboardManagementDto: {
             currentSeason: components["schemas"]["LeaderboardSeasonDto"] | null;
@@ -3089,10 +3138,15 @@ export interface components {
             /** @enum {string} */
             examType: "other" | "mock_board" | "evaluation" | "readiness_check";
         };
+        UpdateExamXpAwardDto: {
+            xpAward: number;
+        };
         CreateAdminExamDto: {
             title: string;
             description: string;
             durationMinutes: number;
+            /** @default 50 */
+            xpAward: number;
             /**
              * @default mock_board
              * @enum {string}
@@ -3549,6 +3603,11 @@ export interface components {
             name: string;
             description: string;
         };
+        ReorderSubjectsDto: {
+            /** Format: uuid */
+            parentId?: string | null;
+            subjectIds: string[];
+        };
         UpdateSubjectDto: {
             code: string;
             name: string;
@@ -3636,6 +3695,7 @@ export interface components {
             id: string;
             label: string;
             answerSource?: string;
+            pastBoardExamLabel?: string;
             stem: string;
             diagram?: components["schemas"]["PracticeQuestionGroupDiagramDto"];
             image?: components["schemas"]["PracticeQuestionGroupImageDto"];
@@ -3750,6 +3810,7 @@ export interface components {
             type: string;
             /** @enum {string} */
             difficulty: "easy" | "medium" | "hard";
+            tags: string[];
             prompt: string;
             diagramSvg: string | null;
             choices: string[];
@@ -4089,6 +4150,9 @@ export interface components {
             lessons: components["schemas"]["AuthoringLessonDto"][];
             questions: components["schemas"]["AuthoringQuestionDto"][];
             flashcards: components["schemas"]["AuthoringFlashcardDto"][];
+        };
+        ReorderTopicLessonsDto: {
+            lessonIds: string[];
         };
         CreateLessonDraftDto: {
             subjectId: string;
@@ -5699,6 +5763,31 @@ export interface operations {
             };
         };
     };
+    AdminController_updateExamXpAward: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                examId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExamXpAwardDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminExamClassificationDto"];
+                };
+            };
+        };
+    };
     AdminController_createProgramExam: {
         parameters: {
             query?: never;
@@ -6376,6 +6465,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SubjectDto"];
                 };
+            };
+        };
+    };
+    CoursesController_reorderSubjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                programId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderSubjectsDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7363,6 +7475,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProgramAuthoringDto"];
                 };
+            };
+        };
+    };
+    ContentController_reorderTopicLessons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderTopicLessonsDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

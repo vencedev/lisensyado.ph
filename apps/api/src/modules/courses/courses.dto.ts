@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsDateString,
   IsObject,
@@ -86,6 +87,20 @@ export class UpdateSubjectDto {
   @IsOptional()
   @IsUUID()
   parentId?: string | null;
+}
+
+export class ReorderSubjectsDto {
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @IsUUID()
+  parentId?: string | null;
+
+  @ApiProperty({ type: [String], format: 'uuid' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  subjectIds!: string[];
 }
 
 export class ProgramDto {

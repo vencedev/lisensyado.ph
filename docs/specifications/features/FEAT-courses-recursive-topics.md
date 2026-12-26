@@ -28,6 +28,8 @@ open lessons within the selected Topic.
 - Give a Subject an optional parent Subject in the same Program.
 - Preserve existing Subjects as root Topics.
 - Allow an Admin to create a child Topic or a lesson from a selected Topic.
+- Allow an Admin to reorder sibling Topics by dragging their cards.
+- Allow an Admin to reorder lessons within a Topic by dragging lesson cards.
 - Allow root Topic creation from the root Add new card tile.
 - Allow an Admin to edit a Topic's code, title, and description without
   changing its Program or parent.
@@ -52,6 +54,9 @@ open lessons within the selected Topic.
 3. From the root Topic list, Add new card opens the root Topic creation flow.
 4. Opening any Topic shows its immediate child Topics and its lessons. The
    Admin can repeat this flow at any depth.
+   Topic cards can be drag-reordered among siblings at the current level.
+   Lesson cards can be drag-reordered within that Topic; selecting a lesson
+   opens its actions dialog. Moving a lesson to another Topic remains separate.
 5. A Reviewee opens a root Topic, navigates through child Topics, and selects
    a lesson. Back navigation returns to the parent Topic.
 6. Deleting a Topic is unavailable while it has lessons, questions, flashcards,
@@ -72,6 +77,10 @@ open lessons within the selected Topic.
   authoring flows.
 - Admin hierarchy navigation shows only the selected Topic's immediate
   children and lessons, and offers child Topic and lesson creation actions.
+- Admins can reorder root Topics or child Topics within their current sibling
+  list; reordering does not change their parent.
+- Admin lesson cards reorder by drag and drop within their current Topic;
+  lesson edit and delete actions are in the selected lesson's dialog.
 - An Add new card tile appears in the Admin root Topic list and within every
   selected Topic's child list, including when that list is empty.
 - Clicking an existing Topic navigates to it without opening the creation
@@ -114,6 +123,13 @@ Proposed operations and response changes:
 - `GET /content/programs/{programId}/authoring` returns Subject `parentId`
   alongside its current flat Subject array; the Admin constructs its
   navigation tree from that array.
+- `PATCH /content/subjects/{subjectId}/lessons/order` accepts the complete
+  ordered lesson ID list for one Topic. It updates published and draft order
+  atomically, rejects stale lists, and requires affected lesson editors to be
+  closed.
+- `PATCH /programs/{programId}/subjects/order` accepts an optional nullable
+  `parentId` and the complete ordered Subject ID list for that sibling group.
+  It updates order transactionally and rejects stale or cross-parent lists.
 - `GET /learning/programs/{programId}/overview` returns a recursive Topic tree
   and adds `subjectId` to lesson summaries, while retaining current lesson,
   practice, and flashcard fields.
@@ -179,7 +195,7 @@ are required.
 - OpenAPI generation and generated-client synchronization.
 - Focused E2E coverage for root and nested navigation, child creation, lesson
   selection, and absence of Add new card and delete actions in the Reviewee
-  view.
+  view, plus drag-reordering of root and child Topics in Admin.
 
 ## 14. Risks and open decisions
 

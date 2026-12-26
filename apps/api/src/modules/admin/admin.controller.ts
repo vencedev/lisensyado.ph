@@ -55,6 +55,7 @@ import {
   SetBoardExamDateDto,
   UpdateMultipleSessionLoginDto,
   UpdateExamTypeDto,
+  UpdateExamXpAwardDto,
   UpdateUserRoleDto,
   UpdateUserStatusDto,
 } from './admin.dto.js';
@@ -457,6 +458,16 @@ export class AdminController {
     return this.examinationsService.setExamType(examId, dto.examType);
   }
 
+  @Patch('exams/:examId/xp-award')
+  @RequireCapabilities('exams.manage_classifications')
+  @ApiOkResponse({ type: AdminExamClassificationDto })
+  updateExamXpAward(
+    @Param('examId', ParseUUIDPipe) examId: string,
+    @Body() dto: UpdateExamXpAwardDto,
+  ) {
+    return this.examinationsService.setExamXpAward(examId, dto.xpAward);
+  }
+
   // route: POST /admin/programs/:programId/exams -> Admin or assigned role -> creates a mock board / evaluation exam
   @Post('programs/:programId/exams')
   @RequireAnyCapabilities(
@@ -473,6 +484,7 @@ export class AdminController {
       description: dto.description,
       durationMinutes: dto.durationMinutes,
       examType: dto.examType ?? 'mock_board',
+      xpAward: dto.xpAward,
       isFreePreview: dto.isFreePreview,
       isPublished: dto.isPublished,
       questionIds: dto.questionIds,

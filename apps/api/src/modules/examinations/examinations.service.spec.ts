@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregateProgramSeasonExamStats,
   classifyDiagnosticBand,
+  computeBestExamXpByUser,
   EXAM_GRACE_MS,
   ExaminationsService,
   scoreAttemptItems,
@@ -27,6 +28,25 @@ describe('aggregateProgramSeasonExamStats', () => {
       completedAttempts: 1,
       averageExamPct: null,
     });
+  });
+});
+
+describe('computeBestExamXpByUser', () => {
+  it('awards each eligible exam once using its best result and configured XP', () => {
+    expect(
+      computeBestExamXpByUser([
+        { userId: 'reviewee-1', examId: 'exam-1', xpAward: 100, correct: 6 },
+        { userId: 'reviewee-1', examId: 'exam-1', xpAward: 100, correct: 8 },
+        { userId: 'reviewee-1', examId: 'exam-1', xpAward: 100, correct: 7 },
+        { userId: 'reviewee-1', examId: 'exam-2', xpAward: 25, correct: 3 },
+        { userId: 'reviewee-2', examId: 'exam-1', xpAward: 100, correct: 2 },
+      ]),
+    ).toEqual(
+      new Map([
+        ['reviewee-1', 180],
+        ['reviewee-2', 110],
+      ]),
+    );
   });
 });
 
@@ -65,6 +85,60 @@ describe('scoreAttemptItems', () => {
 });
 
 describe('ExaminationsService', () => {
+  it('returns configured exam XP from the best submitted attempt', async () => {
+    const attempts = [
+      {
+        userId: 'reviewee-1',
+        examId: 'exam-1',
+        score: 6,
+        totalItems: 10,
+        xpAward: 100,
+        startedAt: new Date('2026-01-01T00:00:00.000Z'),
+        submittedAt: new Date('2026-01-01T00:10:00.000Z'),
+        subjectBreakdownJson: null,
+      },
+      {
+        userId: 'reviewee-1',
+        examId: 'exam-1',
+        score: 8,
+        totalItems: 10,
+        xpAward: 100,
+        startedAt: new Date('2026-01-02T00:00:00.000Z'),
+        submittedAt: new Date('2026-01-02T00:10:00.000Z'),
+        subjectBreakdownJson: null,
+      },
+    ];
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({
+              orderBy: () => Promise.resolve(attempts),
+            }),
+          }),
+        }),
+      }),
+    };
+    const service = new ExaminationsService(
+      fakeDb as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.getLeaderboardExamStats('program-1', ['reviewee-1'], new Date()),
+    ).resolves.toMatchObject({
+      users: [
+        {
+          userId: 'reviewee-1',
+          uniqueExamsCompleted: 1,
+          bestExamCorrectAnswers: 8,
+          examXp: 140,
+        },
+      ],
+    });
+  });
+
   it('rejects saving an answer after the attempt is already finalized', async () => {
     const fakeDb = {
       select: () => ({

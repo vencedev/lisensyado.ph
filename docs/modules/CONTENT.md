@@ -29,8 +29,15 @@ text remains plain text.
 
 ## Lesson editor
 
+- The editor's **Import JSON** dialog previews the document before replacing
+  the current draft document. It uses the editor's existing lock and draft
+  version; lesson metadata remains unchanged. Editing and deleting a Lesson are
+  available from its actions dialog, and Lessons can be reordered within a
+  Topic by drag and drop. Moving a Lesson to another Topic remains a separate
+  action.
 - Add a **Table of Contents** block anywhere in the lesson. Its links follow the current heading order and levels, including after a heading is edited or moved.
 - Upload a PNG, JPEG or WebP in a question for a problem-specific diagram. To share a situation and image, use the same Group ID on each related question. The group stem, image, alternative text and caption are shared. Individual images stay on their respective question blocks.
+- Question blocks can include an optional past board exam label, including standalone questions. For grouped problems, use the shared group label; for a single question, use its question-level label. Learners see the label in Practice and Lesson Mastery, and the existing Past Board Exams Only filter includes tagged questions. Answer-key provenance remains separate.
 - Video blocks accept a managed MP4 upload or an HTTPS YouTube, Vimeo, MP4, WebM or Ogg URL. Direct media plays in the browser. Only YouTube and Vimeo use embedded players. External videos depend on provider availability and embedding permissions.
 - Use **Pointer** to move diagram objects, **Rectangle select** or **Freeform select** to move several, and **Pen** to draw a freehand path. Delete selection removes selected objects.
 - Table JSON needs text headers and a rows array with matching column counts. Invalid edits pause autosave and publication. Wait for pending uploads and the draft save before leaving.
@@ -61,12 +68,15 @@ Managed media is checked against the lesson on save and verified before publicat
 - Content authoring and material upload routes are documented in the generated
   OpenAPI contract. The Admin Review Materials page previews lessons with the
   same `SubjectsLessonsView` used by Reviewees.
-- `PATCH /content/lessons/{lessonId}` updates only a lesson's title, summary,
-  and Markdown body in place. It preserves the Subject, free-preview setting,
-  attachments, and Embedded Lesson Document.
+- `PATCH /content/lessons/{lessonId}` stages lesson metadata changes and
+  requires the lesson's active editor lock; publication is a separate action.
 - The authoring Subject list includes each Subject's `parentId` so Admin
   navigation can show its child Topics and direct lessons. Content remains
   attached to the Subject ID; Courses owns the hierarchy.
+- `PATCH /content/subjects/{subjectId}/lessons/order` accepts the complete,
+  ordered lesson ID list for one Topic. It updates published and draft ordering
+  in one transaction, rejects stale lists, and refuses to reorder lessons with
+  active editors.
 - Admin/Instructor previews fetch Embedded Lesson Documents through the
   role-protected Content API; Reviewee reads remain entitlement-checked through
   the Learning API.

@@ -94,6 +94,7 @@ export default function LeaderboardsPage() {
   const [period, setPeriod] = useState<PeriodKey>("season");
   const [scope, setScope] = useState<ScopeKey>("program");
   const [subjectCode, setSubjectCode] = useState<string>("");
+  const [showXpEarnings, setShowXpEarnings] = useState(false);
 
   const { primaryProgram, programId, isLoading: progLoading } =
     usePrimaryProgram();
@@ -346,6 +347,56 @@ export default function LeaderboardsPage() {
                 </button>
               ))}
             </div>
+
+            {selectedBoard === "xp" && (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={showXpEarnings}
+                  aria-controls="leaderboard-xp-earnings"
+                  onClick={() => setShowXpEarnings((shown) => !shown)}
+                  className="rounded-lg border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  How XP is earned
+                </button>
+                {showXpEarnings && (
+                  <section
+                    id="leaderboard-xp-earnings"
+                    role="region"
+                    aria-label="How XP is earned"
+                    className="mt-3 space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4 text-xs text-ink-secondary"
+                  >
+                    <ul className="list-disc space-y-1 pl-5">
+                      <li>20 XP for each completed lesson.</li>
+                      <li>
+                        5 XP for each flashcard with a review recorded in the
+                        selected period. Reviewing a card again updates its
+                        record; it does not add another entry.
+                      </li>
+                      <li>15 XP for each daily check-in.</li>
+                      <li>
+                        The Admin-configured XP award (50 XP by default) per
+                        eligible exam, plus 5 XP for each correct answer in
+                        your best submitted attempt for that exam.
+                      </li>
+                    </ul>
+                    <p>
+                      Only submitted Mock Board and Evaluation exams count.
+                      Multi-question attempts submitted in under 10 seconds
+                      are excluded; repeating an exam counts only its best
+                      result.
+                    </p>
+                    <p>
+                      XP uses the selected period: Full Season starts at the
+                      current season&apos;s start, Monthly covers the current
+                      calendar month, and Weekly covers the last 7 days.
+                      Program/Global and Subject filters apply to learning and
+                      exam activity; daily check-ins are account-wide.
+                    </p>
+                  </section>
+                )}
+              </div>
+            )}
 
             <LeaderboardRows entries={entries} board={selectedBoard} />
           </section>

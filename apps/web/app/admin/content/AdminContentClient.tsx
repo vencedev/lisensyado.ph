@@ -6,7 +6,6 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { components } from "@/lib/api.types";
 import {
-  AI_MASTER_PROMPT,
   EXAM_PROGRAM_AI_PROMPT,
 } from "@/lib/ai-master-prompt";
 import { buildEmbeddedLessonHtml } from "@/lib/embedded-lesson-html";
@@ -18,18 +17,7 @@ import { api } from "@/lib/api";
 
 type AuthoringSubject = components["schemas"]["AuthoringSubjectDto"];
 type AuthoringLesson = components["schemas"]["AuthoringLessonDto"];
-type EmbeddedLessonImportPreview =
-  components["schemas"]["EmbeddedLessonDocumentPreviewDto"];
-type EmbeddedLessonImportPreviewState = {
-  lessonId: string;
-  sourceJson: string;
-  result: EmbeddedLessonImportPreview;
-};
 type TopicNode = AuthoringSubject & { children: TopicNode[] };
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
 
 function buildTopicTree(subjects: AuthoringSubject[]): TopicNode[] {
   const nodes: TopicNode[] = subjects.map((subject) => ({
@@ -66,6 +54,23 @@ function findTopicPath(topics: TopicNode[], topicId: string): TopicNode[] {
     topic = topic.parentId ? topicsById.get(topic.parentId) : undefined;
   }
   return path;
+}
+
+function reorderCards<T extends { id: string }>(
+  items: T[],
+  sourceId: string,
+  targetId: string,
+  placement: "before" | "after",
+): T[] | null {
+  if (sourceId === targetId) return null;
+  const reordered = [...items];
+  const sourceIndex = reordered.findIndex((item) => item.id === sourceId);
+  if (sourceIndex < 0) return null;
+  const [moved] = reordered.splice(sourceIndex, 1);
+  const targetIndex = reordered.findIndex((item) => item.id === targetId);
+  if (!moved || targetIndex < 0) return null;
+  reordered.splice(targetIndex + (placement === "after" ? 1 : 0), 0, moved);
+  return reordered;
 }
 
 function buildAdminContentPath(
@@ -108,6 +113,10 @@ export default function AdminContentClient({
   const [topicToDeleteId, setTopicToDeleteId] = useState<string | null>(null);
   const [movingLesson, setMovingLesson] = useState<AuthoringLesson | null>(null);
   const [moveTargetSubjectId, setMoveTargetSubjectId] = useState("");
+  const [draggedLessonId, setDraggedLessonId] = useState<string | null>(null);
+  const [dragOverLessonId, setDragOverLessonId] = useState<string | null>(null);
+  const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
+  const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
   const [topicCode, setTopicCode] = useState("");
   const [topicTitle, setTopicTitle] = useState("");
   const [topicDescription, setTopicDescription] = useState("");
@@ -118,14 +127,9 @@ export default function AdminContentClient({
   const [lessonEstimatedMinutes, setLessonEstimatedMinutes] = useState("20");
   const [createLessonJsonText, setCreateLessonJsonText] = useState("");
   const [createLessonJsonFileName, setCreateLessonJsonFileName] = useState("");
-  const [lessonDocumentJson, setLessonDocumentJson] = useState("");
-  const [lessonJsonFileName, setLessonJsonFileName] = useState("");
   const [lessonActionLesson, setLessonActionLesson] =
     useState<AuthoringLesson | null>(null);
   const [isLessonPreviewOpen, setIsLessonPreviewOpen] = useState(false);
-  const [previewDocument, setPreviewDocument] =
-    useState<EmbeddedLessonImportPreviewState | null>(null);
-  const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [showExamProgramPrompt, setShowExamProgramPrompt] = useState(false);
   const [isFreePreview, setIsFreePreview] = useState(false);
   const [isAddProgramOpen, setIsAddProgramOpen] = useState(false);
@@ -174,8 +178,6 @@ export default function AdminContentClient({
   const canManageContent = capabilities.includes("content.manage");
   const canViewContent =
     canManageContent || capabilities.includes("content.view");
-
-  const aiMasterPrompt = AI_MASTER_PROMPT;
 
   const { data: programs = [], isLoading: programsLoading } = useQuery({
     queryKey: ["programs"],
@@ -374,12 +376,6 @@ export default function AdminContentClient({
     router.push(buildAdminContentPath(programId, nextPath));
   }
 
-  function navigateToLesson(lesson: AuthoringLesson) {
-    setSelectedSubjectId(lesson.subjectId);
-    setSelectedLessonId(lesson.id);
-    const nextPath = findTopicPath(topicTree, lesson.subjectId);
-    router.push(buildAdminContentPath(programId, nextPath, lesson.id));
-  }
   const isEditingLesson = editingLessonId !== null;
   const refreshAuthoring = () =>
     queryClient.invalidateQueries({
@@ -422,36 +418,6 @@ export default function AdminContentClient({
     router.push(
       `/admin/content/lessons/${lesson.id}/edit?programId=${encodeURIComponent(programId)}`,
     );
-  }
-
-  async function handleLessonJsonFile(file: File | undefined) {
-    if (!file) return;
-    if (
-      file.type &&
-      file.type !== "application/json" &&
-      file.type !== "text/json"
-    ) {
-      setFeedback("Select a JSON file.");
-      return;
-    }
-    if (!file.name.toLowerCase().endsWith(".json")) {
-      setFeedback("Select a file with a .json extension.");
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setFeedback("JSON files must be 5 MB or smaller.");
-      return;
-    }
-    try {
-      const text = await file.text();
-      JSON.parse(text);
-      setLessonDocumentJson(text);
-      setLessonJsonFileName(file.name);
-      setPreviewDocument(null);
-      setFeedback(`Loaded ${file.name}. Review and import it.`);
-    } catch {
-      setFeedback("The selected file is not valid JSON.");
-    }
   }
 
   function applyDirectLessonJson(rawText: string) {
@@ -666,40 +632,28 @@ export default function AdminContentClient({
 
   const moveLessonOrder = useMutation({
     mutationFn: async ({
-      lessonId,
-      direction,
+      subjectId,
+      lessonIds,
     }: {
-      lessonId: string;
-      direction: -1 | 1;
+      subjectId: string;
+      lessonIds: string[];
     }) => {
-      const idx = topicLessons.findIndex((l) => l.id === lessonId);
-      const targetIdx = idx + direction;
-      if (idx < 0 || targetIdx < 0 || targetIdx >= topicLessons.length) {
-        return;
-      }
-      const reordered = [...topicLessons];
-      const [moved] = reordered.splice(idx, 1);
-      if (!moved) return;
-      reordered.splice(targetIdx, 0, moved);
-
-      await Promise.all(
-        reordered.map(async (item, sortOrder) => {
-          if (item.sortOrder === sortOrder) return;
-          const res = await api.PATCH("/content/lessons/{lessonId}", {
-            params: { path: { lessonId: item.id } },
-            body: {
-              title: item.title,
-              summary: item.summary,
-              bodyMarkdown: item.bodyMarkdown,
-              estimatedMinutes: item.estimatedMinutes ?? 20,
-              sortOrder,
-            },
-          });
-          if (res.error) {
-            throw new Error("Unable to reorder lessons.");
-          }
-        }),
+      const res = await api.PATCH(
+        "/content/subjects/{subjectId}/lessons/order",
+        {
+          params: { path: { subjectId } },
+          body: { lessonIds },
+        },
       );
+      if (res.error) {
+        const rawRes = res as unknown as {
+          error?: { message?: string | string[] };
+        };
+        const message = Array.isArray(rawRes.error?.message)
+          ? rawRes.error.message.join(" ")
+          : rawRes.error?.message;
+        throw new Error(message || "Unable to reorder lessons.");
+      }
     },
     onSuccess: () => {
       setFeedback("Lesson order updated.");
@@ -712,173 +666,40 @@ export default function AdminContentClient({
     },
   });
 
-  const importDocument = useMutation({
-    mutationFn: async () => {
-      if (!activeLesson) throw new Error("Select a lesson first.");
-      if (
-        !previewDocument ||
-        previewDocument.lessonId !== activeLesson.id ||
-        previewDocument.sourceJson !== lessonDocumentJson
-      ) {
-        throw new Error("Preview this Lesson's current JSON before saving it as a draft.");
-      }
-      let document: unknown;
-      try {
-        document = JSON.parse(lessonDocumentJson);
-      } catch {
-        throw new Error("JSON could not be parsed.");
-      }
-      if (!isJsonObject(document)) {
-        throw new Error("The imported JSON must be an object.");
-      }
-      const lock = await api.POST(
-        "/content/lessons/{lessonId}/editor-lock",
-        {
-          params: { path: { lessonId: activeLesson.id } },
-        },
-      );
-      if (lock.error || !lock.data?.acquired) {
-        throw new Error(
-          lock.data?.lockOwner
-            ? `This lesson is being edited by ${lock.data.lockOwner}.`
-            : "Unable to acquire the lesson edit lock.",
-        );
-      }
-      const loaded = await api.GET("/content/lessons/{lessonId}/draft", {
-        params: { path: { lessonId: activeLesson.id } },
-      });
-      if (loaded.error || !loaded.data) {
-        throw new Error("Unable to load the lesson draft before importing JSON.");
-      }
-      const saved = await api.PUT("/content/lessons/{lessonId}/draft", {
-        params: { path: { lessonId: activeLesson.id } },
-        body: {
-          version: loaded.data.version,
-          subjectId: loaded.data.lesson.subjectId,
-          title: loaded.data.lesson.title,
-          summary: loaded.data.lesson.summary,
-          bodyMarkdown: loaded.data.lesson.bodyMarkdown,
-          isFreePreview: loaded.data.lesson.isFreePreview,
-          estimatedMinutes: loaded.data.lesson.estimatedMinutes,
-          sortOrder: loaded.data.lesson.sortOrder,
-          document: document as Record<string, unknown>,
-        },
-      });
-      if (saved.error || !saved.data) {
-        const responseError = (saved as unknown as {
-          error?: { message?: string | string[] };
-        }).error;
-        const message = Array.isArray(responseError?.message)
-          ? responseError.message.join(" ")
-          : responseError?.message;
-        throw new Error(
-          message || "Unable to save the imported JSON as a draft.",
-        );
-      }
-      return saved.data.lesson.id;
-    },
-    onSuccess: (lessonId) => {
-      setFeedback("JSON saved to the lesson draft. Review and publish it in the editor.");
-      void refreshAuthoring();
-      router.push(
-        `/admin/content/lessons/${lessonId}/edit?programId=${encodeURIComponent(programId)}`,
-      );
-    },
-    onError: (error) =>
-      setFeedback(
-        error instanceof Error
-          ? error.message
-          : "Unable to import document.",
-      ),
-  });
-
-  const previewImport = useMutation({
+  const reorderTopics = useMutation({
     mutationFn: async ({
-      lessonId,
-      sourceJson,
+      parentId,
+      subjectIds,
     }: {
-      lessonId: string;
-      sourceJson: string;
+      parentId: string | null;
+      subjectIds: string[];
     }) => {
-      let document: unknown;
-      try {
-        document = JSON.parse(sourceJson);
-      } catch {
-        throw new Error("The selected text is not valid JSON.");
-      }
-      if (!isJsonObject(document)) {
-        throw new Error("The imported JSON must be an object.");
-      }
-      const res = await api.POST(
-        "/content/lessons/{lessonId}/embedded-document/preview",
+      const res = await api.PATCH(
+        "/programs/{programId}/subjects/order",
         {
-          params: { path: { lessonId } },
-          body: { document },
+          params: { path: { programId } },
+          body: { parentId, subjectIds },
         },
       );
-      if (res.error || !res.data) {
-        const responseError = (res as unknown as {
+      if (res.error) {
+        const rawRes = res as unknown as {
           error?: { message?: string | string[] };
-        }).error;
-        const message = Array.isArray(responseError?.message)
-          ? responseError.message.join(" ")
-          : responseError?.message;
-        throw new Error(message || "Unable to preview the embedded lesson document.");
+        };
+        const message = Array.isArray(rawRes.error?.message)
+          ? rawRes.error.message.join(" ")
+          : rawRes.error?.message;
+        throw new Error(message || "Unable to reorder Topics.");
       }
-      return { lessonId, sourceJson, result: res.data };
     },
-    onSuccess: (preview) => {
-      setPreviewDocument(preview);
-      setFeedback(
-        `Preview ready. ${preview.result.questionCount} question${preview.result.questionCount === 1 ? "" : "s"} and ${preview.result.flashcardCount} flashcard${preview.result.flashcardCount === 1 ? "" : "s"} will be distributed.`,
-      );
+    onSuccess: () => {
+      setFeedback("Topic order updated.");
+      void refreshAuthoring();
     },
     onError: (error) =>
       setFeedback(
-        error instanceof Error ? error.message : "Unable to preview import.",
+        error instanceof Error ? error.message : "Unable to reorder Topics.",
       ),
   });
-
-  const loadSavedDocument = useMutation({
-    mutationFn: async (lessonId: string) => {
-      const res = await api.GET(
-        "/content/lessons/{lessonId}/embedded-document",
-        { params: { path: { lessonId } } },
-      );
-      if (res.error || !res.data) {
-        throw new Error("Unable to load the saved lesson document.");
-      }
-      const json = JSON.stringify(res.data, null, 2);
-      if (!json) throw new Error("The saved lesson document is unreadable.");
-      return json;
-    },
-    onSuccess: (json) => {
-      setLessonDocumentJson(json);
-      setLessonJsonFileName("");
-      setPreviewDocument(null);
-      setFeedback(
-        "Loaded the saved JSON. Use the AI Master Prompt to draft source-grounded flashcards, then save the draft and publish from the editor.",
-      );
-    },
-    onError: (error) =>
-      setFeedback(
-        error instanceof Error
-          ? error.message
-          : "Unable to load the saved lesson document.",
-      ),
-  });
-
-  function previewLessonJson() {
-    if (!activeLesson) {
-      setFeedback("Select a lesson first.");
-      return;
-    }
-    setPreviewDocument(null);
-    previewImport.mutate({
-      lessonId: activeLesson.id,
-      sourceJson: lessonDocumentJson,
-    });
-  }
 
   const deleteLesson = useMutation({
     mutationFn: async (lessonId: string) => {
@@ -889,6 +710,7 @@ export default function AdminContentClient({
     },
     onSuccess: () => {
       setSelectedLessonId("");
+      setLessonActionLesson(null);
       setFeedback("Lesson deleted.");
       void refreshAuthoring();
       if (isDedicatedLessonView) {
@@ -1047,13 +869,49 @@ export default function AdminContentClient({
     null;
 
   const topicLessonCards = activeSubject && canViewContent
-    ? topicLessons.map((lesson, lessonIndex) => (
-        <div key={lesson.id} className="relative min-h-36">
+    ? topicLessons.map((lesson) => (
+        <div
+          key={lesson.id}
+          className={`relative min-h-36 rounded-2xl transition-shadow ${
+            dragOverLessonId === lesson.id ? "ring-2 ring-accent" : ""
+          }`}
+          onDragOver={(event) => {
+            if (!canManageContent) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            setDragOverLessonId(lesson.id);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            const sourceId =
+              draggedLessonId || event.dataTransfer.getData("text/plain");
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const placement =
+              event.clientY > bounds.top + bounds.height / 2
+                ? "after"
+                : "before";
+            const reordered = sourceId
+              ? reorderCards(topicLessons, sourceId, lesson.id, placement)
+              : null;
+            if (reordered) {
+              moveLessonOrder.mutate({
+                subjectId: activeSubject.id,
+                lessonIds: reordered.map((item) => item.id),
+              });
+            }
+            setDraggedLessonId(null);
+            setDragOverLessonId(null);
+          }}
+        >
           <button
             type="button"
-            onClick={() => navigateToLesson(lesson)}
+            onClick={() => {
+              setSelectedLessonId(lesson.id);
+              setLessonActionLesson(lesson);
+            }}
             aria-pressed={activeLesson?.id === lesson.id}
-            className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border p-4 pt-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+            aria-haspopup="dialog"
+            className={`relative flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border p-4 pt-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
               activeLesson?.id === lesson.id
                 ? "border-accent bg-surface-soft shadow-sm"
                 : "border-[var(--border-subtle)] bg-surface hover:border-accent/60 hover:bg-surface-soft/60"
@@ -1067,90 +925,35 @@ export default function AdminContentClient({
               <MathText text={lesson.title} />
             </span>
           </button>
-          {canManageContent && <div className="absolute right-2 top-2 flex items-center gap-1">
-            {topicLessons.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label={`Move ${lesson.title} earlier`}
-                  title="Move earlier"
-                  disabled={lessonIndex === 0 || moveLessonOrder.isPending}
-                  onClick={() =>
-                    moveLessonOrder.mutate({
-                      lessonId: lesson.id,
-                      direction: -1,
-                    })
-                  }
-                  className="rounded-lg px-1.5 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-35 cursor-pointer"
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Move ${lesson.title} later`}
-                  title="Move later"
-                  disabled={
-                    lessonIndex === topicLessons.length - 1 ||
-                    moveLessonOrder.isPending
-                  }
-                  onClick={() =>
-                    moveLessonOrder.mutate({
-                      lessonId: lesson.id,
-                      direction: 1,
-                    })
-                  }
-                  className="rounded-lg px-1.5 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-35 cursor-pointer"
-                >
-                  →
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              aria-label={`Move lesson ${lesson.title}`}
-              onClick={() => {
-                setMovingLesson(lesson);
-                setMoveTargetSubjectId(lesson.subjectId);
-              }}
-              disabled={moveLessonToTopic.isPending}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-ink-secondary hover:bg-surface-soft disabled:opacity-50 cursor-pointer"
-            >
-              Move
-            </button>
-            <button
-              type="button"
-              aria-label={`Edit lesson ${lesson.title}`}
-              onClick={() => openLessonEditor(lesson)}
-              disabled={updateLesson.isPending}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-accent hover:bg-surface-soft disabled:opacity-50"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  window.confirm(`Delete "${lesson.title}" and its materials?`)
-                ) {
-                  deleteLesson.mutate(lesson.id);
-                }
-              }}
-              disabled={deleteLesson.isPending}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-            >
-              Delete
-            </button>
-          </div>}
+          {canManageContent && (
+            <div className="absolute left-3 top-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                draggable={!moveLessonOrder.isPending}
+                disabled={moveLessonOrder.isPending}
+                aria-label={`Drag ${lesson.title} lesson`}
+                title="Drag to reorder"
+                onDragStart={(event) => {
+                  setDraggedLessonId(lesson.id);
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", lesson.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedLessonId(null);
+                  setDragOverLessonId(null);
+                }}
+                className="cursor-grab text-ink-muted active:cursor-grabbing disabled:cursor-default"
+              >
+                ⠿
+              </button>
+              <span className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                Lesson
+              </span>
+            </div>
+          )}
         </div>
       ))
     : [];
-
-  const currentPreview =
-    previewDocument &&
-    previewDocument.lessonId === activeLesson?.id &&
-    previewDocument.sourceJson === lessonDocumentJson
-      ? previewDocument.result
-      : null;
 
   return (
     <div className="space-y-5">
@@ -1546,8 +1349,79 @@ export default function AdminContentClient({
                             {childTopics.map((subject) => (
                               <div
                                 key={subject.id}
-                                className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-3"
+                                className={`rounded-2xl border p-3 transition-shadow ${
+                                  dragOverTopicId === subject.id
+                                    ? "ring-2 ring-accent"
+                                    : "border-[var(--border-subtle)] bg-canvas"
+                                }`}
+                                onDragOver={(event) => {
+                                  if (!canManageTopics) return;
+                                  event.preventDefault();
+                                  event.dataTransfer.dropEffect = "move";
+                                  setDragOverTopicId(subject.id);
+                                }}
+                                onDragLeave={() => setDragOverTopicId(null)}
+                                onDrop={(event) => {
+                                  event.preventDefault();
+                                  const sourceId =
+                                    draggedTopicId ||
+                                    event.dataTransfer.getData("text/plain");
+                                  const bounds =
+                                    event.currentTarget.getBoundingClientRect();
+                                  const placement =
+                                    event.clientY > bounds.top + bounds.height / 2
+                                      ? "after"
+                                      : "before";
+                                  const reordered = sourceId
+                                    ? reorderCards(
+                                        childTopics,
+                                        sourceId,
+                                        subject.id,
+                                        placement,
+                                      )
+                                    : null;
+                                  if (reordered && programId) {
+                                    reorderTopics.mutate({
+                                      parentId: activeSubject?.id ?? null,
+                                      subjectIds: reordered.map(
+                                        (topic) => topic.id,
+                                      ),
+                                    });
+                                  }
+                                  setDraggedTopicId(null);
+                                  setDragOverTopicId(null);
+                                }}
                               >
+                                {canManageTopics && (
+                                  <div className="mb-1 flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      draggable={!reorderTopics.isPending}
+                                      disabled={reorderTopics.isPending}
+                                      aria-label={`Drag ${subject.name} topic`}
+                                      title="Drag to reorder"
+                                      onDragStart={(event) => {
+                                        setDraggedTopicId(subject.id);
+                                        event.dataTransfer.effectAllowed =
+                                          "move";
+                                        event.dataTransfer.setData(
+                                          "text/plain",
+                                          subject.id,
+                                        );
+                                      }}
+                                      onDragEnd={() => {
+                                        setDraggedTopicId(null);
+                                        setDragOverTopicId(null);
+                                      }}
+                                      className="cursor-grab text-ink-muted active:cursor-grabbing disabled:cursor-default"
+                                    >
+                                      ⠿
+                                    </button>
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">
+                                      Topic
+                                    </span>
+                                  </div>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => navigateToTopic(subject.id)}
@@ -1729,7 +1603,15 @@ export default function AdminContentClient({
               >
                 ← Back to {activeSubject?.name ?? "Topic"}
               </button>
-              <div className="flex flex-wrap items-center gap-2">
+              {canManageContent ? (
+                <button
+                  type="button"
+                  onClick={() => setLessonActionLesson(activeLesson)}
+                  className="rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
+                >
+                  Lesson actions
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => setIsLessonPreviewOpen(true)}
@@ -1737,53 +1619,7 @@ export default function AdminContentClient({
                 >
                   View preview
                 </button>
-                {canManageContent && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openLessonEditor(activeLesson)}
-                      className="rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
-                    >
-                      Edit content
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingLessonId(activeLesson.id);
-                        setLessonTitle(activeLesson.title);
-                        setLessonSummary(activeLesson.summary);
-                        setLessonBody(activeLesson.bodyMarkdown ?? "");
-                        setLessonSubjectId(activeLesson.subjectId);
-                        setLessonEstimatedMinutes(
-                          String(activeLesson.estimatedMinutes ?? 20),
-                        );
-                        setIsFreePreview(activeLesson.isFreePreview);
-                      }}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                    >
-                      Edit metadata
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMovingLesson(activeLesson);
-                        setMoveTargetSubjectId(activeLesson.subjectId);
-                      }}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                    >
-                      Move
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deleteLesson.isPending}
-                      onClick={() => deleteLesson.mutate(activeLesson.id)}
-                      className="rounded-xl border border-red-200 bg-surface px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
-                    >
-                      Delete
-                    </button>
-                  </>
-                )}
-              </div>
+              )}
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-accent">
@@ -1914,222 +1750,6 @@ export default function AdminContentClient({
         )}
       </section>
 
-      <div className="space-y-5">
-          {activeLesson && canManageContent && (
-            <section
-              id="embedded-json-import"
-              className="space-y-4 rounded-3xl border border-[var(--border-subtle)] bg-surface p-5 shadow-sm"
-            >
-              <div>
-                <h2 className="font-display text-base font-bold text-ink">
-                  Embedded document for <MathText text={activeLesson.title} />
-                </h2>
-                <p className="mt-1 text-xs text-ink-muted">
-                  Import structured JSON. Unsupported fields and blocks are
-                  converted or reported as warnings.
-                </p>
-              </div>
-              <form
-                className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  importDocument.mutate();
-                }}
-              >
-                <h3 className="text-sm font-bold text-ink">
-                  Embedded lesson JSON
-                </h3>
-                <div className="space-y-2">
-                  <label
-                    htmlFor="lesson-json-file"
-                    className="block text-xs font-semibold text-ink-secondary"
-                  >
-                    Import a JSON file
-                  </label>
-                  <input
-                    id="lesson-json-file"
-                    type="file"
-                    accept=".json,application/json"
-                    onChange={(event) =>
-                      void handleLessonJsonFile(event.target.files?.[0])
-                    }
-                    className="block w-full text-xs text-ink-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-surface-soft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => loadSavedDocument.mutate(activeLesson.id)}
-                    disabled={loadSavedDocument.isPending}
-                    className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {loadSavedDocument.isPending
-                      ? "Loading saved JSON..."
-                      : "Load saved JSON"}
-                  </button>
-                  {lessonJsonFileName && (
-                    <p className="text-xs text-ink-muted">
-                      Loaded: {lessonJsonFileName}
-                    </p>
-                  )}
-                </div>
-                <textarea
-                  value={lessonDocumentJson}
-                  onChange={(event) => {
-                    setLessonDocumentJson(event.target.value);
-                    setPreviewDocument(null);
-                  }}
-                  placeholder={'{"title":"Beam basics","blocks":[{"type":"heading","text":"Introduction"}],"questions":[],"flashcards":[]}'}
-                  aria-label="Embedded lesson JSON"
-                  className="min-h-52 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 font-mono text-xs text-ink"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={previewLessonJson}
-                    disabled={
-                      !lessonDocumentJson.trim() ||
-                      previewImport.isPending
-                    }
-                    className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-xs font-bold text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {previewImport.isPending ? "Validating..." : "Preview JSON"}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      !lessonDocumentJson.trim() ||
-                      !currentPreview ||
-                      previewImport.isPending ||
-                      importDocument.isPending
-                    }
-                    className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {importDocument.isPending
-                      ? "Saving draft..."
-                      : "Save draft & open editor"}
-                  </button>
-                </div>
-              </form>
-              {currentPreview && (
-                <section
-                  aria-label="Imported JSON preview"
-                  className="rounded-2xl border border-accent/30 bg-canvas p-4"
-                >
-                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-                        Staged preview
-                      </p>
-                      <h3 className="mt-1 text-sm font-bold text-ink">
-                        {typeof currentPreview.document.title === "string" &&
-                        currentPreview.document.title
-                          ? currentPreview.document.title
-                          : "Imported lesson"}
-                      </h3>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const html = buildEmbeddedLessonHtml(
-                            currentPreview.document,
-                            `${activeLesson.subjectCode} · Embedded Lesson Preview`,
-                          );
-                          const blob = new Blob([html], { type: "text/html" });
-                          const url = URL.createObjectURL(blob);
-                          window.open(url, "_blank", "noopener,noreferrer");
-                        }}
-                        className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
-                      >
-                        Open in new tab ↗
-                      </button>
-                    </div>
-                  </div>
-                  <div className="mb-3">
-                    <p className="mt-2 text-xs text-ink-secondary">
-                      {currentPreview.questionCount} Question Bank/Practice
-                      question{currentPreview.questionCount === 1 ? "" : "s"}{" "}
-                      and {currentPreview.flashcardCount} Flash Card
-                      {currentPreview.flashcardCount === 1 ? "" : "s"} will be
-                      distributed to this Lesson&apos;s Subject and inherit its
-                      free-preview setting.
-                      {activeLesson.isFreePreview
-                        ? " They will be available in free preview."
-                        : " This Lesson is subscription-only; these items will not appear in a free Reviewee preview."}
-                    </p>
-                    <p className="mt-1 text-xs text-ink-muted">
-                      Re-imports update matching item IDs; items omitted from
-                      later JSON are not automatically deleted.
-                    </p>
-                    {currentPreview.warnings.length > 0 && (
-                      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-800">
-                        {currentPreview.warnings.map((warning, index) => (
-                          <li key={`${index}-${warning}`}>{warning}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                  <iframe
-                    title={`Staged HTML preview for ${activeLesson.title}`}
-                    srcDoc={buildEmbeddedLessonHtml(
-                      currentPreview.document,
-                      `${activeLesson.subjectCode} · Embedded Lesson Preview`,
-                    )}
-                    sandbox="allow-scripts allow-same-origin"
-                    className="h-[78vh] w-full rounded-2xl border border-[var(--border-subtle)] bg-white"
-                  />
-                </section>
-              )}
-
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-canvas p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-ink">
-                      AI Master Prompt
-                    </h3>
-                    <p className="mt-1 text-xs text-ink-muted">
-                      Tailor source material into Lisensyado JSON, then paste or
-                      upload the result.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAiPrompt((visible) => !visible)}
-                    className="shrink-0 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-bold text-ink"
-                  >
-                    {showAiPrompt ? "Hide prompt" : "View prompt"}
-                  </button>
-                </div>
-                {showAiPrompt && (
-                  <div className="mt-3 space-y-2">
-                    <textarea
-                      readOnly
-                      value={aiMasterPrompt}
-                      aria-label="AI Master Prompt"
-                      className="min-h-72 w-full rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-2 font-mono text-xs text-ink"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(aiMasterPrompt);
-                          setFeedback("AI Master Prompt copied.");
-                        } catch {
-                          setFeedback(
-                            "Clipboard access was blocked. Select and copy the prompt text.",
-                          );
-                        }
-                      }}
-                      className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white"
-                    >
-                      Copy prompt
-                    </button>
-                  </div>
-                )}
-              </section>
-            </section>
-          )}
-      </div>
-
       {lessonActionLesson && (
         <div
           className="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 p-4"
@@ -2159,10 +1779,10 @@ export default function AdminContentClient({
                 <MathText text={lessonActionLesson.title} />
               </h2>
               <p className="mt-1 text-xs text-ink-secondary">
-                Choose whether to view the lesson preview or import its embedded JSON document.
+                Choose an action for this lesson.
               </p>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <div className="grid gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => {
@@ -2175,29 +1795,72 @@ export default function AdminContentClient({
                 View preview
               </button>
               {canManageContent && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetId = lessonActionLesson.id;
-                    setSelectedLessonId(targetId);
-                    setLessonActionLesson(null);
-                    setTimeout(() => {
-                      document
-                        .getElementById("embedded-json-import")
-                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }, 50);
-                  }}
-                  className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs font-bold text-ink hover:border-accent cursor-pointer"
-                >
-                  Import embedded JSON
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openLessonEditor(lessonActionLesson);
+                      setLessonActionLesson(null);
+                    }}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs font-bold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Edit content
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lesson = lessonActionLesson;
+                      setEditingLessonId(lesson.id);
+                      setLessonTitle(lesson.title);
+                      setLessonSummary(lesson.summary);
+                      setLessonBody(lesson.bodyMarkdown ?? "");
+                      setLessonSubjectId(lesson.subjectId);
+                      setLessonEstimatedMinutes(
+                        String(lesson.estimatedMinutes ?? 20),
+                      );
+                      setIsFreePreview(lesson.isFreePreview);
+                      setIsCreateLessonOpen(true);
+                      setLessonActionLesson(null);
+                    }}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs font-bold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Edit metadata
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMovingLesson(lessonActionLesson);
+                      setMoveTargetSubjectId(lessonActionLesson.subjectId);
+                      setLessonActionLesson(null);
+                    }}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-4 py-2.5 text-xs font-bold text-ink hover:border-accent cursor-pointer"
+                  >
+                    Move to Topic
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteLesson.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Delete "${lessonActionLesson.title}" and its materials?`,
+                        )
+                      ) {
+                        deleteLesson.mutate(lessonActionLesson.id);
+                      }
+                    }}
+                    className="rounded-xl border border-red-200 bg-surface px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    Delete lesson
+                  </button>
+                </>
               )}
               <button
                 type="button"
                 onClick={() => setLessonActionLesson(null)}
                 className="rounded-xl border border-[var(--border-subtle)] px-4 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-surface-soft cursor-pointer"
               >
-                Cancel
+                Close
               </button>
             </div>
           </section>

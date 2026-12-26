@@ -16,6 +16,10 @@ import {
   resolveRootTopic,
 } from '../courses/root-projection.js';
 import { CoursesService } from '../courses/courses.service.js';
+import {
+  DEFAULT_EXAM_XP_AWARD,
+  EXAM_XP_PER_CORRECT_ANSWER,
+} from '../examinations/examinations.constants.js';
 import { ExaminationsService } from '../examinations/examinations.service.js';
 import { LearningService } from '../learning/learning.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -517,6 +521,7 @@ export class ProgressService {
                 ...r,
                 uniqueExamsCompleted: r.completedAttempts,
                 bestExamCorrectAnswers: 0,
+                examXp: r.completedAttempts * DEFAULT_EXAM_XP_AWARD,
               })),
               flaggedAttemptsExcluded: 0,
             })),
@@ -544,8 +549,9 @@ export class ProgressService {
         lessonsCompleted * 20 +
         flashcardsReviewed * 5 +
         checkinDays * 15 +
-        uniqueExamsCompleted * 50 +
-        bestExamCorrectAnswers * 5;
+        (userExams?.examXp ??
+          uniqueExamsCompleted * DEFAULT_EXAM_XP_AWARD +
+            bestExamCorrectAnswers * EXAM_XP_PER_CORRECT_ANSWER);
 
       return {
         userId: profile.id,

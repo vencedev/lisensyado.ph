@@ -1,0 +1,1 @@
+ALTER TABLE "exams" ADD COLUMN "xp_award" integer DEFAULT 50 NOT NULL;

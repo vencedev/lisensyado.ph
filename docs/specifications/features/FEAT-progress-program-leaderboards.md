@@ -90,6 +90,16 @@ same Program during the current board-exam season.
   registered in that Program.
 - The page offers independent Average Score, Readiness, and Exam Activity
   rankings. No implicit weights combine the metrics.
+- The XP ranking provides an accessible disclosure explaining its point
+  weights, eligible exam rules, and selected time window: 20 XP per lesson
+  completion, 5 XP per flashcard reviewed in the period, 15 XP per daily
+  check-in, and the Admin-configured XP award (50 XP by default) per distinct
+  eligible exam plus 5 XP per correct answer in that exam's best submitted
+  attempt. Check-ins are account-wide.
+- Admins with exam-classification access can set a non-negative integer XP
+  award for each Mock Board or Evaluation exam. The award is granted once per
+  eligible exam based on the best submitted attempt; the correct-answer bonus
+  remains separate.
 - The page automatically uses the Reviewee's primary registered Program and
   does not prompt them to select a Program.
 - The subject filter lists only root Topics; child Topics are not separate

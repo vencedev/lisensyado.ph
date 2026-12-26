@@ -20,6 +20,7 @@ import type { Response } from 'express';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -50,6 +51,7 @@ import {
   LessonAssetUploadUrlDto,
   PublishLessonDraftDto,
   ProgramAuthoringDto,
+  ReorderTopicLessonsDto,
   SaveLessonDraftDto,
   AssessmentItemLockDto,
   UpdateLessonDto,
@@ -81,6 +83,22 @@ export class ContentController {
     @Param('programId') programId: string,
   ): Promise<ProgramAuthoringDto> {
     return this.contentService.getProgramAuthoring(programId);
+  }
+
+  @Patch('subjects/:subjectId/lessons/order')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireCapabilities('content.manage')
+  @ApiNoContentResponse()
+  reorderTopicLessons(
+    @Req() req: AuthenticatedRequest,
+    @Param('subjectId', ParseUUIDPipe) subjectId: string,
+    @Body() dto: ReorderTopicLessonsDto,
+  ): Promise<void> {
+    return this.contentService.reorderTopicLessons(
+      subjectId,
+      dto.lessonIds,
+      req.user.id,
+    );
   }
 
   // route: POST /content/lessons -> SessionGuard + RolesGuard -> create lesson draft
@@ -377,4 +395,5 @@ export class ContentController {
   deleteFlashcard(@Param('flashcardId') flashcardId: string): Promise<void> {
     return this.contentService.deleteFlashcard(flashcardId);
   }
+
 }

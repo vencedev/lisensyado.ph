@@ -210,6 +210,10 @@ export function sanitizePublishedLessonDocument(
           id: raw.id,
           label: typeof raw.label === 'string' ? raw.label : raw.id,
           stem: typeof raw.stem === 'string' ? raw.stem : '',
+          ...(typeof raw.pastBoardExamLabel === 'string' &&
+          raw.pastBoardExamLabel.trim()
+            ? { pastBoardExamLabel: raw.pastBoardExamLabel.trim() }
+            : {}),
           ...(typeof raw.image?.assetId === 'string'
             ? {
                 image: {

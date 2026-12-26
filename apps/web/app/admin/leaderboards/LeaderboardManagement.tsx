@@ -23,6 +23,8 @@ export function LeaderboardManagement() {
   const [examTitle, setExamTitle] = useState("");
   const [examDescription, setExamDescription] = useState("");
   const [examDurationMinutes, setExamDurationMinutes] = useState("180");
+  const [examXpAward, setExamXpAward] = useState("50");
+  const [examXpAwards, setExamXpAwards] = useState<Record<string, string>>({});
   const [examType, setExamType] = useState<ExamType>("mock_board");
   const [examFreePreview, setExamFreePreview] = useState(false);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
@@ -119,6 +121,10 @@ export function LeaderboardManagement() {
           description: examDescription.trim(),
           durationMinutes: Number.isFinite(duration) ? duration : 180,
           examType,
+          xpAward:
+            examType === "mock_board" || examType === "evaluation"
+              ? Number(examXpAward)
+              : 50,
           isFreePreview: examFreePreview,
           isPublished: true,
           questionIds:
@@ -203,12 +209,31 @@ export function LeaderboardManagement() {
         cause instanceof Error ? cause.message : "Exam classification failed",
       ),
   });
+  const updateExamXpAward = useMutation({
+    mutationFn: async ({
+      examId,
+      xpAward,
+    }: {
+      examId: string;
+      xpAward: number;
+    }) => {
+      const res = await api.PATCH("/admin/exams/{examId}/xp-award", {
+        params: { path: { examId } },
+        body: { xpAward },
+      });
+      if (res.error) throw new Error("Failed to update exam XP award");
+    },
+    onSuccess: refreshManagement,
+    onError: (cause) =>
+      setError(cause instanceof Error ? cause.message : "Exam XP award failed"),
+  });
 
   const activeSeason = management.data?.currentSeason;
   const saving =
     createSeason.isPending ||
     correctSchedule.isPending ||
-    updateExamType.isPending;
+    updateExamType.isPending ||
+    updateExamXpAward.isPending;
 
   return (
     <div className="space-y-5">
@@ -399,6 +424,56 @@ export function LeaderboardManagement() {
                     ))}
                   </select>
                 </label>
+                {(exam.examType === "mock_board" ||
+                  exam.examType === "evaluation") && (
+                  <div className="flex items-end gap-2">
+                    <label className="grid gap-1 text-xs font-semibold text-ink-secondary">
+                      XP award
+                      <input
+                        aria-label={`XP award for ${exam.title}`}
+                        type="number"
+                        min={0}
+                        max={2147483647}
+                        step={1}
+                        required
+                        value={examXpAwards[exam.id] ?? String(exam.xpAward)}
+                        disabled={!canManageClassifications || saving}
+                        onChange={(event) =>
+                          setExamXpAwards((awards) => ({
+                            ...awards,
+                            [exam.id]: event.target.value,
+                          }))
+                        }
+                        className="w-28 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink disabled:opacity-50"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={
+                        !canManageClassifications ||
+                        saving ||
+                        !(examXpAwards[exam.id] ?? String(exam.xpAward)).trim() ||
+                        !Number.isInteger(
+                          Number(examXpAwards[exam.id] ?? exam.xpAward),
+                        ) ||
+                        Number(examXpAwards[exam.id] ?? exam.xpAward) < 0 ||
+                        Number(examXpAwards[exam.id] ?? exam.xpAward) >
+                          2147483647
+                      }
+                      onClick={() =>
+                        updateExamXpAward.mutate({
+                          examId: exam.id,
+                          xpAward: Number(
+                            examXpAwards[exam.id] ?? exam.xpAward,
+                          ),
+                        })
+                      }
+                      className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-xs font-semibold text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Save XP award
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -491,6 +566,21 @@ export function LeaderboardManagement() {
                 Free preview
               </label>
             </div>
+            {(examType === "mock_board" || examType === "evaluation") && (
+              <label className="grid max-w-xs gap-1 text-xs font-semibold text-ink-secondary">
+                XP award
+                <input
+                  type="number"
+                  min={0}
+                  max={2147483647}
+                  step={1}
+                  value={examXpAward}
+                  onChange={(event) => setExamXpAward(event.target.value)}
+                  required
+                  className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                />
+              </label>
+            )}
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">

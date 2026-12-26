@@ -11,6 +11,8 @@ import {
   IsString,
   IsUUID,
   IsUrl,
+  ArrayMinSize,
+  ArrayUnique,
   Max,
   MaxLength,
   Min,
@@ -368,6 +370,15 @@ export class UpdateLessonDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+}
+
+export class ReorderTopicLessonsDto {
+  @ApiProperty({ type: [String], format: 'uuid', minItems: 1 })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  lessonIds!: string[];
 }
 
 export class CreateLessonDraftDto extends CreateLessonDto {

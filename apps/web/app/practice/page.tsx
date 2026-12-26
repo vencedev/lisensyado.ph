@@ -89,6 +89,7 @@ type PracticeQuestionGroup = {
   id: string;
   label: string;
   answerSource?: string;
+  pastBoardExamLabel?: string;
   stem: string;
   diagram?: { svg: string; alt: string; caption?: string };
   image?: { url: string; alt: string; caption?: string };
@@ -1625,6 +1626,13 @@ function PracticeCenter() {
                           {entry.group.answerSource && (
                             <span className="rounded-full border border-[var(--border-subtle)] bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
                               <MathText text={entry.group.answerSource} />
+                            </span>
+                          )}
+                          {entry.group.pastBoardExamLabel && (
+                            <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                              <MathText
+                                text={`Past Board Exam · ${entry.group.pastBoardExamLabel}`}
+                              />
                             </span>
                           )}
                         </div>

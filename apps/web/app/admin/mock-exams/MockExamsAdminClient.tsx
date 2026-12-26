@@ -24,6 +24,7 @@ export default function MockExamsAdminClient() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("180");
+  const [xpAward, setXpAward] = useState("50");
   const [examType, setExamType] = useState<ExamType>("mock_board");
   const [isFreePreview, setIsFreePreview] = useState(false);
   const [isPublished, setIsPublished] = useState(true);
@@ -156,6 +157,10 @@ export default function MockExamsAdminClient() {
           title: title.trim(),
           description: description.trim(),
           durationMinutes: safeDuration,
+          xpAward:
+            examType === "mock_board" || examType === "evaluation"
+              ? Number(xpAward)
+              : 50,
           examType,
           isFreePreview,
           isPublished,
@@ -311,6 +316,21 @@ export default function MockExamsAdminClient() {
                   className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
                 />
               </label>
+              {(examType === "mock_board" || examType === "evaluation") && (
+                <label className="grid gap-1.5 text-xs font-semibold text-ink-secondary">
+                  XP award
+                  <input
+                    type="number"
+                    min={0}
+                    max={2147483647}
+                    step={1}
+                    required
+                    value={xpAward}
+                    onChange={(event) => setXpAward(event.target.value)}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2 text-sm text-ink"
+                  />
+                </label>
+              )}
             </div>
 
             <label className="grid gap-1.5 text-xs font-semibold text-ink-secondary">

@@ -7,7 +7,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
+import path from 'node:path';
+import { and, asc, eq, exists, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
 import { StorageService } from '../../common/storage.service.js';
@@ -20,6 +21,7 @@ import {
   flashcards,
   lessonAssets,
   lessonDrafts,
+  lessonEditorLocks,
   lessonMaterials,
   lessonAssessmentItems,
   lessons,
@@ -836,6 +838,12 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         normalizedGroup.answerSource = g.answerSource;
       }
       if (
+        typeof g.pastBoardExamLabel === 'string' &&
+        g.pastBoardExamLabel.trim()
+      ) {
+        normalizedGroup.pastBoardExamLabel = g.pastBoardExamLabel.trim();
+      }
+      if (
         g.diagram &&
         typeof g.diagram === 'object' &&
         !Array.isArray(g.diagram)
@@ -1280,6 +1288,7 @@ export class ContentService {
       group: QuestionGroupSnapshot | null;
       type: string;
       difficulty: 'easy' | 'medium' | 'hard';
+      tags: string[];
       prompt: string;
       diagramSvg: string | null;
       choices: string[];
@@ -1317,6 +1326,7 @@ export class ContentService {
         groupJson: questions.groupJson,
         type: questions.type,
         difficulty: questions.difficulty,
+        tagsJson: questions.tagsJson,
         prompt: questions.prompt,
         diagramSvg: questions.diagramSvg,
         choicesJson: questions.choicesJson,
@@ -1366,6 +1376,7 @@ export class ContentService {
         group: row.groupJson,
         type: row.type,
         difficulty: rawDifficulty,
+        tags: row.tagsJson ? (JSON.parse(row.tagsJson) as string[]) : [],
         prompt: row.prompt,
         diagramSvg: row.diagramSvg ?? null,
         choices: parseChoicesJson(row.choicesJson),
@@ -1589,6 +1600,98 @@ export class ContentService {
       sortOrder: created.sortOrder,
       materials: [],
     };
+  }
+
+  async reorderTopicLessons(
+    subjectId: string,
+    lessonIds: string[],
+    userId: string,
+  ): Promise<void> {
+    const db = this.requireDb();
+    await db.transaction(async (tx) => {
+      const [subject] = await tx
+        .select({ id: subjects.id })
+        .from(subjects)
+        .where(eq(subjects.id, subjectId))
+        .for('update');
+      if (!subject) throw new NotFoundException('Topic not found');
+
+      const topicLessons = await tx
+        .select({ id: lessons.id, sortOrder: lessons.sortOrder })
+        .from(lessons)
+        .where(eq(lessons.subjectId, subjectId))
+        .orderBy(asc(lessons.sortOrder), asc(lessons.id))
+        .for('update');
+      const requestedIds = new Set(lessonIds);
+      if (
+        lessonIds.length !== topicLessons.length ||
+        requestedIds.size !== lessonIds.length ||
+        topicLessons.some((lesson) => !requestedIds.has(lesson.id))
+      ) {
+        throw new ConflictException(
+          'The Topic lessons changed. Refresh and try reordering again.',
+        );
+      }
+
+      const drafts = await tx
+        .select({
+          lessonId: lessonDrafts.lessonId,
+          sortOrder: lessonDrafts.sortOrder,
+        })
+        .from(lessonDrafts)
+        .where(inArray(lessonDrafts.lessonId, lessonIds))
+        .for('update');
+      const draftSortOrders = new Map(
+        drafts.map((draft) => [draft.lessonId, draft.sortOrder]),
+      );
+      const lessonSortOrders = new Map(
+        topicLessons.map((lesson) => [lesson.id, lesson.sortOrder]),
+      );
+      const changedLessonIds = lessonIds.filter(
+        (lessonId, sortOrder) =>
+          lessonSortOrders.get(lessonId) !== sortOrder ||
+          (draftSortOrders.has(lessonId) &&
+            draftSortOrders.get(lessonId) !== sortOrder),
+      );
+      if (changedLessonIds.length === 0) return;
+
+      const activeEditorLocks = await tx
+        .select({ lessonId: lessonEditorLocks.lessonId })
+        .from(lessonEditorLocks)
+        .where(
+          and(
+            inArray(lessonEditorLocks.lessonId, changedLessonIds),
+            gt(lessonEditorLocks.expiresAt, new Date()),
+          ),
+        );
+      if (activeEditorLocks.length > 0) {
+        throw new ConflictException(
+          'Close active lesson editors before reordering these lessons.',
+        );
+      }
+
+      for (const [sortOrder, lessonId] of lessonIds.entries()) {
+        if (lessonSortOrders.get(lessonId) !== sortOrder) {
+          await tx
+            .update(lessons)
+            .set({ sortOrder })
+            .where(
+              and(eq(lessons.id, lessonId), eq(lessons.subjectId, subjectId)),
+            );
+        }
+        if (draftSortOrders.has(lessonId) && draftSortOrders.get(lessonId) !== sortOrder) {
+          await tx
+            .update(lessonDrafts)
+            .set({
+              sortOrder,
+              updatedBy: userId,
+              version: sql`${lessonDrafts.version} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(lessonDrafts.lessonId, lessonId));
+        }
+      }
+    });
   }
 
   async updateLesson(lessonId: string, dto: UpdateLessonDto): Promise<void> {

@@ -12,6 +12,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
       group: {
         id: "scenario-1",
         label: "Shared scenario",
+        pastBoardExamLabel: "November 2024 CELE · Problem 12",
         stem: "Use the shared data below.",
         image: { url: "/learning/lessons/lesson-1/assets/shared", alt:"Shared mastery diagram" },
         table: {
@@ -34,6 +35,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
       group: {
         id: "scenario-1",
         label: "Shared scenario",
+        pastBoardExamLabel: "November 2024 CELE · Problem 12",
         stem: "Use the shared data below.",
         image: { url: "/learning/lessons/lesson-1/assets/shared", alt:"Shared mastery diagram" },
         table: {
@@ -53,6 +55,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
       groupId: null,
       groupOrder: null,
       group: null,
+      tags: ["Past Board Exam · November 2024 CELE · Problem 13"],
       type: "numerical",
       difficulty: "easy",
       prompt: `What is measurement ${value}?`,
@@ -231,7 +234,18 @@ test("lesson mastery selects three random problems and keeps groups together", a
     "Answered 0 of 4 questions across 3 problem groups",
   );
   await expect(dialog.getByRole("group", { name: /^Problem / })).toHaveCount(3);
+  const groupedProblem = dialog.getByRole("group", { name: "Problem 1" });
+  await expect(groupedProblem).toHaveClass(/rounded-2xl border/);
+  await expect(groupedProblem.locator(".rounded-2xl.border")).toHaveCount(0);
   await expect(dialog.getByText("Use the shared data below.")).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "Past Board Exam · November 2024 CELE · Problem 12",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("Past Board Exam · November 2024 CELE · Problem 13"),
+  ).toHaveCount(2);
   await expect(dialog.getByAltText("Shared mastery diagram")).toHaveAttribute("src", /:4000\/learning\/lessons\/lesson-1\/assets\/shared$/);
   await expect(
     dialog.getByText("What is the first measurement?", { exact: true }),

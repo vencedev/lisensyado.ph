@@ -1,5 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 
 if (process.env.NODE_ENV !== 'production') {
@@ -9,7 +10,8 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json', { limit: '25mb' });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

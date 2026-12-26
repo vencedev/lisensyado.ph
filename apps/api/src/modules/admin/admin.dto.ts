@@ -115,6 +115,9 @@ export class AdminExamClassificationDto {
 
   @ApiProperty()
   isPublished!: boolean;
+
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  xpAward!: number;
 }
 
 export class AdminLeaderboardManagementDto {
@@ -136,6 +139,14 @@ export class UpdateExamTypeDto {
   examType!: ExamType;
 }
 
+export class UpdateExamXpAwardDto {
+  @ApiProperty({ minimum: 0, maximum: 2147483647 })
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  xpAward!: number;
+}
+
 export class CreateAdminExamDto {
   @ApiProperty({ minLength: 3 })
   @IsString()
@@ -151,6 +162,13 @@ export class CreateAdminExamDto {
   @Min(5)
   @Max(600)
   durationMinutes!: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 2147483647, default: 50 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  xpAward?: number;
 
   @ApiPropertyOptional({ enum: EXAM_TYPES, default: 'mock_board' })
   @IsOptional()

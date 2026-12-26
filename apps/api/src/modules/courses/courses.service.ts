@@ -7,7 +7,16 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { aliasedTable, and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import {
+  aliasedTable,
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+} from 'drizzle-orm';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
 import {
@@ -169,6 +178,33 @@ export function buildSubjectTree(subjects: SubjectDto[]): SubjectTreeDto[] {
   }
 
   return roots;
+}
+
+export function buildSubjectReorderUpdates(
+  siblings: Array<{ id: string; sortOrder: number }>,
+  subjectIds: string[],
+): Array<{ id: string; sortOrder: number }> {
+  const siblingsById = new Map(siblings.map((subject) => [subject.id, subject]));
+  const requestedIds = new Set(subjectIds);
+  if (
+    subjectIds.length !== siblings.length ||
+    requestedIds.size !== subjectIds.length ||
+    siblings.some((subject) => !requestedIds.has(subject.id))
+  ) {
+    throw new ConflictException(
+      'The Topic list changed. Refresh and try reordering again.',
+    );
+  }
+
+  return subjectIds.flatMap((id, sortOrder) => {
+    const sibling = siblingsById.get(id);
+    if (!sibling) {
+      throw new ConflictException(
+        'The Topic list changed. Refresh and try reordering again.',
+      );
+    }
+    return sibling.sortOrder === sortOrder ? [] : [{ id, sortOrder }];
+  });
 }
 
 @Injectable()
@@ -577,6 +613,66 @@ export class CoursesService {
         throw new NotFoundException('Topic not found');
       }
       return updated;
+    });
+  }
+
+  async reorderSubjects(
+    programId: string,
+    parentId: string | null,
+    subjectIds: string[],
+  ): Promise<void> {
+    const db = this.requireDb();
+    await db.transaction(async (tx) => {
+      const [program] = await tx
+        .select({ id: programs.id })
+        .from(programs)
+        .where(eq(programs.id, programId))
+        .for('update')
+        .limit(1);
+      if (!program) throw new NotFoundException('Program not found');
+
+      if (parentId !== null) {
+        const [parent] = await tx
+          .select({ id: subjects.id })
+          .from(subjects)
+          .where(
+            and(
+              eq(subjects.id, parentId),
+              eq(subjects.programId, programId),
+            ),
+          )
+          .for('update')
+          .limit(1);
+        if (!parent) {
+          throw new NotFoundException('Parent Topic not found in this Program');
+        }
+      }
+
+      const siblings = await tx
+        .select({ id: subjects.id, sortOrder: subjects.sortOrder })
+        .from(subjects)
+        .where(
+          and(
+            eq(subjects.programId, programId),
+            parentId === null
+              ? isNull(subjects.parentId)
+              : eq(subjects.parentId, parentId),
+          ),
+        )
+        .orderBy(asc(subjects.sortOrder), asc(subjects.id))
+        .for('update');
+
+      for (const update of buildSubjectReorderUpdates(siblings, subjectIds)) {
+        await tx
+          .update(subjects)
+          .set({ sortOrder: update.sortOrder })
+          .where(
+            and(
+              eq(subjects.id, update.id),
+              eq(subjects.programId, programId),
+            ),
+          );
+      }
     });
   }
 
