@@ -109,6 +109,7 @@ const SUPPORTED_EMBEDDED_BLOCK_TYPES = new Set([
   'diagram',
   'question',
   'flashcard',
+  'toc',
 ]);
 
 function isSafeInlineSvg(svg: string): boolean {
@@ -190,6 +191,18 @@ export function parseDetailedSolutionJson(
     return normalizeDetailedSolution(JSON.parse(raw));
   } catch {
     return null;
+  }
+}
+
+function parseChoicesJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
   }
 }
 
@@ -292,6 +305,35 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         return [];
       }
     }
+    if (type === 'video' && block.url) {
+      if (typeof block.url !== 'string')
+        throw new BadRequestException('Expected a video URL.');
+      const url = new URL(normalizeLessonVideoUrl(block.url));
+      const host = url.hostname.replace(/^www\./, '');
+      const youtube = [
+        'youtube.com',
+        'm.youtube.com',
+        'youtube-nocookie.com',
+        'youtu.be',
+      ].includes(host);
+      const vimeo = ['vimeo.com', 'player.vimeo.com'].includes(host);
+      const id =
+        host === 'youtu.be'
+          ? url.pathname.slice(1)
+          : url.pathname === '/watch'
+            ? url.searchParams.get('v')
+            : /^\/(?:embed|shorts|live)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+      const supported = youtube
+        ? /^[a-zA-Z0-9_-]{11}$/.test(id ?? '')
+        : vimeo
+          ? /^\/(?:video\/)?\d+\/?$/.test(url.pathname)
+          : /\.(mp4|webm|ogg)$/i.test(url.pathname);
+      if (!supported || block.assetId) {
+        throw new BadRequestException(
+          'Choose one uploaded video or a supported HTTPS video link.',
+        );
+      }
+    }
     const allowedKeys: Record<string, Set<string>> = {
       heading: new Set(['level', 'text']),
       paragraph: new Set(['text']),
@@ -322,6 +364,9 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         'tags',
         'prompt',
         'diagramSvg',
+        'assetId',
+        'imageAlt',
+        'imageCaption',
         'choices',
         'answerKey',
         'accepted',
@@ -335,6 +380,7 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         'front',
         'back',
       ]),
+      toc: new Set(['title']),
     };
     const normalized: Record<string, unknown> = {
       id:
@@ -422,6 +468,21 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
         });
         continue;
       }
+      if (type === 'video' && key === 'url') {
+        if (typeof value === 'string' && value.trim())
+          normalized.url = normalizeLessonVideoUrl(value);
+        continue;
+      }
+      if (key === 'groupId' && typeof value === 'string') {
+        if (value.trim()) normalized.groupId = value.trim();
+        continue;
+      }
+      if (['assetId', 'captionsAssetId'].includes(key) && !value) continue;
+      if (
+        ['imageCaption', 'imageAlt'].includes(key) &&
+        typeof value !== 'string'
+      )
+        continue;
       normalized[key] = value;
     }
     return [normalized];
@@ -795,9 +856,18 @@ export function normalizeEmbeddedLessonDocument(input: unknown): {
       }
       if (g.image && typeof g.image === 'object' && !Array.isArray(g.image)) {
         const img = g.image as Record<string, unknown>;
-        if (typeof img.url === 'string' && img.url.trim()) {
+        const assetId =
+          typeof img.assetId === 'string' && img.assetId.trim()
+            ? img.assetId.trim()
+            : undefined;
+        const url =
+          typeof img.url === 'string' && img.url.trim()
+            ? img.url.trim()
+            : undefined;
+        if (assetId || url) {
           normalizedGroup.image = {
-            url: img.url.trim(),
+            ...(assetId ? { assetId } : {}),
+            url: assetId ? '' : url,
             alt: typeof img.alt === 'string' ? img.alt : '',
             ...(typeof img.caption === 'string'
               ? { caption: img.caption }
@@ -1042,6 +1112,7 @@ export class ContentService {
       .where(
         and(
           eq(lessonAssessmentItems.flashcardId, flashcards.id),
+          eq(lessonAssessmentItems.itemType, 'flashcard'),
           eq(lessons.isPublished, true),
         ),
       );
@@ -1057,16 +1128,11 @@ export class ContentService {
       })
       .from(flashcards)
       .innerJoin(subjects, eq(flashcards.subjectId, subjects.id))
-      .leftJoin(lessons, eq(flashcards.sourceLessonId, lessons.id))
       .where(
         and(
           eq(subjects.programId, programId),
           isNull(flashcards.retiredAt),
-          or(
-            isNull(flashcards.sourceLessonId),
-            eq(lessons.isPublished, true),
-            exists(publishedLessonLink),
-          ),
+          exists(publishedLessonLink),
         ),
       )
       .orderBy(asc(subjects.sortOrder), asc(flashcards.sortOrder));
@@ -1274,60 +1340,12 @@ export class ContentService {
         ),
       );
 
-    let candidateRows = [...lessonRows];
-    if (groupQuestionRowsByProblem(candidateRows).length < 3) {
-      const existingIds = new Set(candidateRows.map((r) => r.id));
-      const publishedSubjectLink = db
-        .select({ id: lessonAssessmentItems.id })
-        .from(lessonAssessmentItems)
-        .innerJoin(lessons, eq(lessonAssessmentItems.lessonId, lessons.id))
-        .where(
-          and(
-            eq(lessonAssessmentItems.questionId, questions.id),
-            eq(lessons.isPublished, true),
-          ),
-        );
-      const subjectRows = await db
-        .select({
-          id: questions.id,
-          sourceLessonId: questions.sourceLessonId,
-          sourceItemId: questions.sourceItemId,
-          groupKey: questions.groupKey,
-          groupOrder: questions.groupOrder,
-          groupJson: questions.groupJson,
-          type: questions.type,
-          difficulty: questions.difficulty,
-          prompt: questions.prompt,
-          diagramSvg: questions.diagramSvg,
-          choicesJson: questions.choicesJson,
-          answerKey: questions.answerKey,
-          explanation: questions.explanation,
-          detailedSolutionJson: questions.detailedSolutionJson,
-        })
-        .from(questions)
-        .leftJoin(lessons, eq(questions.sourceLessonId, lessons.id))
-        .where(
-          and(
-            eq(questions.subjectId, lesson.subjectId),
-            isNull(questions.retiredAt),
-            or(
-              isNull(questions.sourceLessonId),
-              eq(lessons.isPublished, true),
-              exists(publishedSubjectLink),
-            ),
-          ),
-        );
-      candidateRows.push(
-        ...subjectRows.filter((row) => !existingIds.has(row.id)),
-      );
-    }
-
     const tierOrder: Array<'easy' | 'medium' | 'hard'> = [
       'easy',
       'medium',
       'hard',
     ];
-    const candidateUnits = groupQuestionRowsByProblem(candidateRows).slice(
+    const candidateUnits = groupQuestionRowsByProblem(lessonRows).slice(
       0,
       6,
     );
@@ -1350,9 +1368,7 @@ export class ContentService {
         difficulty: rawDifficulty,
         prompt: row.prompt,
         diagramSvg: row.diagramSvg ?? null,
-        choices: row.choicesJson
-          ? (JSON.parse(row.choicesJson) as string[])
-          : [],
+        choices: parseChoicesJson(row.choicesJson),
         answerKey: row.answerKey,
         explanation: row.explanation,
         detailedSolution: parseDetailedSolutionJson(row.detailedSolutionJson),
@@ -1882,15 +1898,24 @@ export class ContentService {
         'The published lesson document is unreadable',
       );
     }
-    const referenced = (Array.isArray(document.blocks) ? document.blocks : [])
-      .some((raw) => {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
-        const block = raw as Record<string, unknown>;
-        return (
-          block.assetId === assetId || block.captionsAssetId === assetId
-        );
-      });
-    if (!referenced) throw new NotFoundException('Lesson media not found');
+    const referencedInBlocks = (
+      Array.isArray(document.blocks) ? document.blocks : []
+    ).some((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+      const block = raw as Record<string, unknown>;
+      return block.assetId === assetId || block.captionsAssetId === assetId;
+    });
+    const referencedInGroups = (
+      Array.isArray(document.questionGroups) ? document.questionGroups : []
+    ).some((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+      const group = raw as Record<string, unknown>;
+      const img = group.image as Record<string, unknown> | undefined;
+      return img?.assetId === assetId;
+    });
+    if (!referencedInBlocks && !referencedInGroups) {
+      throw new NotFoundException('Lesson media not found');
+    }
 
     const stream = await this.storage.getObjectStream(asset.objectKey, range);
     return {

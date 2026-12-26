@@ -91,9 +91,9 @@ export const CAPABILITY_CATALOG = [
     key: 'exams.manage_mock_boards',
     name: 'Create Mock Board Exams',
     description: 'Create and publish Mock Board Exams from program questions.',
-    group: 'Leaderboards',
-    href: '/admin/leaderboards',
-    navigationLabel: 'Leaderboards',
+    group: 'Mock Exams',
+    href: '/admin/mock-exams',
+    navigationLabel: 'Mock Exams',
   },
   {
     key: 'payments.view_proofs',

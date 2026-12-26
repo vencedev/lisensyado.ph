@@ -7,9 +7,15 @@ import {
 import { Reflector } from '@nestjs/core';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { RolesGuard } from '../auth/roles.guard.js';
-import { flashcards, lessons, questions } from '../../db/schema.js';
+import {
+  flashcards,
+  lessons,
+  questions,
+  subjects,
+} from '../../db/schema.js';
 import { ContentController } from './content.controller.js';
 import {
   ContentService,
@@ -18,7 +24,9 @@ import {
   validateLessonMaterialUpload,
 } from './content.service.js';
 import {
+  LessonDraftsService,
   assertAssessmentItemProgramScope,
+  assertQuestionBlocksArePublishable,
   hydrateDraftAssessmentBlocks,
   sanitizePublishedLessonDocument,
 } from './lesson-drafts.service.js';
@@ -54,6 +62,73 @@ describe('ContentService & ContentController', () => {
 
     expect(validateSync(dto)).toEqual([]);
     expect(dto.document).toEqual({ title: 'Beam basics', blocks: [] });
+  });
+
+  it('keeps a Lesson mastery set isolated from sibling Lesson questions', async () => {
+    const lesson = {
+      id: 'lesson-1',
+      title: 'Lesson One',
+      subjectId: 'subject-1',
+      subjectCode: 'MSTE',
+      programId: 'program-1',
+      isFreePreview: true,
+      isPublished: true,
+    };
+    const lessonQuestion = {
+      id: 'lesson-question',
+      sourceLessonId: 'lesson-1',
+      sourceItemId: 'lesson-item',
+      groupKey: null,
+      groupOrder: null,
+      groupJson: null,
+      type: 'mcq',
+      difficulty: 'easy',
+      prompt: 'Question for this Lesson',
+      diagramSvg: null,
+      choicesJson: '["A","B"]',
+      answerKey: 'A',
+      explanation: 'Lesson explanation',
+      detailedSolutionJson: null,
+    };
+    const siblingLessonQuestion = {
+      ...lessonQuestion,
+      id: 'sibling-lesson-question',
+      sourceLessonId: 'lesson-2',
+      sourceItemId: 'sibling-item',
+      prompt: 'Question for another Lesson',
+    };
+    let queryIndex = 0;
+    const db = {
+      select: () => {
+        const currentQuery = queryIndex++;
+        const builder = {
+          from: () => builder,
+          innerJoin: () => builder,
+          leftJoin: () => builder,
+          where: () => {
+            if (currentQuery === 2) return builder;
+            const rows =
+              currentQuery === 0
+                ? [lesson]
+                : currentQuery === 1
+                  ? [lessonQuestion]
+                  : [siblingLessonQuestion];
+            return Object.assign(Promise.resolve(rows), {
+              limit: async () => rows,
+            });
+          },
+          getSQL: () => sql`select 1`,
+        };
+        return builder;
+      },
+    };
+    const service = new ContentService(db as never, {} as never);
+
+    const practiceSet = await service.findLessonPracticeSet('lesson-1');
+
+    expect(practiceSet?.questions.map((question) => question.id)).toEqual([
+      'lesson-question',
+    ]);
   });
 
   it('rejects MCQ questions with fewer than 2 choices', async () => {
@@ -905,5 +980,185 @@ describe('ContentService & ContentController', () => {
     ]);
     expect(rows[1]?.[0]?.diagram).toBeUndefined();
     expect(result.warnings.join(' ')).toContain('unsafe SVG');
+  });
+});
+
+describe('lesson editor media and navigation', () => {
+  it.each(['individual', 'group'])(
+    'rejects an unowned %s image before storing the draft',
+    async (kind) => {
+      const assetId = '1404b719-557f-4906-bbff-3e823988777f';
+      const db = {
+        select: () => ({
+          from: (table: unknown) => ({
+            where: () =>
+              table === subjects
+                ? { limit: async () => [{ id: 'subject' }] }
+                : [],
+          }),
+        }),
+      };
+      const service = new LessonDraftsService(db as never, {} as never);
+      const document =
+        kind === 'group'
+          ? {
+              blocks: [{ type: 'question', groupId: 'G' }],
+              questionGroups: [{ id: 'G', image: { assetId } }],
+            }
+          : { blocks: [{ type: 'question', assetId }] };
+      await expect(
+        service.createDraft(
+          {
+            subjectId: 'subject',
+            title: 'Loads',
+            summary: 'Summary',
+            bodyMarkdown: 'Overview',
+            document,
+          },
+          'admin',
+        ),
+      ).rejects.toThrow(/does not belong/);
+    },
+  );
+
+  it('retains shared and individual problem images without sharing assessment answers', () => {
+    const draft = normalizeEmbeddedLessonDocument({
+      blocks: [
+        { type: 'toc', title: 'Sections' },
+        { type: 'heading', text: 'Forces', level: 2 },
+        ...['A', 'B'].map((itemKey) => ({
+          type: 'question',
+          itemKey,
+          groupId: ' G1 ',
+          questionType: 'mcq',
+          prompt: 'Choose the load',
+          choices: ['One', 'Two'],
+          answerKey: 'Two',
+          explanation: 'Private explanation',
+          assetId: 'problem-' + itemKey,
+          imageCaption: 'Caption',
+          imageAlt: 'Beam',
+        })),
+      ],
+      questionGroups: [
+        {
+          id: 'G1',
+          label: 'Case 1',
+          stem: 'Given a beam',
+          answerSource: 'Private notes',
+          image: { assetId: 'shared', alt: 'Group diagram', caption: 'Shared' },
+        },
+        { id: 'unused', stem: 'Hidden', image: { assetId: 'not-linked' } },
+      ],
+    });
+    expect(draft.questions.map((q) => q.groupId)).toEqual(['G1', 'G1']);
+    const saved = normalizeEmbeddedLessonDocument(draft.document);
+    const published = sanitizePublishedLessonDocument(saved.document);
+    expect(published.blocks).toMatchObject([
+      { type: 'toc', title: 'Sections' },
+      { type: 'heading' },
+      {
+        groupId: 'G1',
+        assetId: 'problem-A',
+        imageAlt: 'Beam',
+        imageCaption: 'Caption',
+      },
+      { groupId: 'G1', assetId: 'problem-B' },
+    ]);
+    expect(published.questionGroups).toEqual([
+      {
+        id: 'G1',
+        label: 'Case 1',
+        stem: 'Given a beam',
+        image: { assetId: 'shared', alt: 'Group diagram', caption: 'Shared' },
+      },
+    ]);
+    expect(JSON.stringify(published)).not.toMatch(
+      /Private|answerKey|not-linked/,
+    );
+  });
+
+  it('rejects publishing when a grouped question block has no valid assessment item', () => {
+    const source = {
+      blocks: [
+        {
+          id: 'first-block',
+          type: 'question',
+          itemKey: 'first-question',
+          groupId: 'case-1',
+          questionType: 'mcq',
+          prompt: 'First sub-question?',
+          choices: ['A', 'B'],
+          answerKey: 'A',
+          explanation: 'First explanation.',
+        },
+        {
+          id: 'second-block',
+          type: 'question',
+          itemKey: 'second-question',
+          groupId: 'case-1',
+          questionType: 'mcq',
+          prompt: 'Second sub-question?',
+          choices: ['A', 'B'],
+          answerKey: '',
+          explanation: 'Second explanation.',
+        },
+      ],
+      questionGroups: [
+        {
+          id: 'case-1',
+          questionIds: ['first-question', 'second-question'],
+        },
+      ],
+    };
+    const normalized = normalizeEmbeddedLessonDocument(source);
+
+    expect(normalized.questions.map((question) => question.sourceItemId)).toEqual([
+      'first-question',
+    ]);
+    expect(() =>
+      assertQuestionBlocksArePublishable(
+        normalized.document,
+        normalized.questions,
+      ),
+    ).toThrow(BadRequestException);
+
+    const corrected = normalizeEmbeddedLessonDocument({
+      ...source,
+      blocks: source.blocks.map((block) =>
+        block.itemKey === 'second-question'
+          ? { ...block, answerKey: 'B' }
+          : block,
+      ),
+    });
+    expect(corrected.questions).toHaveLength(2);
+    expect(() =>
+      assertQuestionBlocksArePublishable(
+        corrected.document,
+        corrected.questions,
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    'https://youtu.be/abcdefghijk',
+    'https://player.vimeo.com/video/12345',
+    'https://media.example/beam.mp4?x=2',
+  ])('round trips %s', (url) => {
+    const result = normalizeEmbeddedLessonDocument({
+      blocks: [{ type: 'video', url, assetId: '' }],
+    });
+    expect(result.document.blocks).toMatchObject([{ type: 'video', url }]);
+  });
+
+  it.each([
+    'http://media.example/a.mp4',
+    'https://me:secret@media.example/b.mp4',
+    'https://example.com/embed/123',
+    'https://youtube.com/watch?v=',
+  ])('rejects unsupported video %s', (url) => {
+    expect(() =>
+      normalizeEmbeddedLessonDocument({ blocks: [{ type: 'video', url }] }),
+    ).toThrow(BadRequestException);
   });
 });

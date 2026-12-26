@@ -2,9 +2,7 @@
 
 import { renderToString } from "katex";
 import { Fragment } from "react";
-
-const LATEX_SEGMENT =
-  /(\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g;
+import { mathSegments } from "./math-segments";
 
 export type MathTextHighlight = {
   startOffset: number;
@@ -66,22 +64,6 @@ function renderTextSegment(
   });
 }
 
-function unwrapLatex(segment: string) {
-  if (segment.startsWith("\\(") && segment.endsWith("\\)")) {
-    return { latex: segment.slice(2, -2), displayMode: false };
-  }
-  if (segment.startsWith("\\[") && segment.endsWith("\\]")) {
-    return { latex: segment.slice(2, -2), displayMode: true };
-  }
-  if (segment.startsWith("$$") && segment.endsWith("$$")) {
-    return { latex: segment.slice(2, -2), displayMode: true };
-  }
-  if (segment.startsWith("$") && segment.endsWith("$")) {
-    return { latex: segment.slice(1, -1), displayMode: false };
-  }
-  return null;
-}
-
 export function MathText({
   text,
   highlights = [],
@@ -95,13 +77,12 @@ export function MathText({
 }) {
   let sourceOffset = 0;
 
-  return text.split(LATEX_SEGMENT).map((segment, index) => {
+  return mathSegments(text).map(({ source, latex, display, inlineHtml }, index) => {
     const segmentOffset = sourceOffset;
-    sourceOffset += segment.length;
-    const parsed = unwrapLatex(segment);
-    if (!parsed) {
+    sourceOffset += source.length;
+    if (latex === undefined) {
       return renderTextSegment(
-        segment,
+        source,
         segmentOffset,
         highlights,
         trackSourceOffsets,
@@ -109,8 +90,8 @@ export function MathText({
       );
     }
 
-    const displayMode = forceDisplayMath || parsed.displayMode;
-    const html = renderToString(parsed.latex, {
+    const displayMode = forceDisplayMath || display === true;
+    const html = !displayMode && inlineHtml ? inlineHtml : renderToString(latex, {
       displayMode,
       throwOnError: false,
       trust: false,

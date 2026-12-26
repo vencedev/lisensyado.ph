@@ -27,6 +27,16 @@ delimiters consistently wherever authored content appears, including lessons,
 questions, answers, formal exams, program descriptions, and flashcards. Ordinary
 text remains plain text.
 
+## Lesson editor
+
+- Add a **Table of Contents** block anywhere in the lesson. Its links follow the current heading order and levels, including after a heading is edited or moved.
+- Upload a PNG, JPEG or WebP in a question for a problem-specific diagram. To share a situation and image, use the same Group ID on each related question. The group stem, image, alternative text and caption are shared. Individual images stay on their respective question blocks.
+- Video blocks accept a managed MP4 upload or an HTTPS YouTube, Vimeo, MP4, WebM or Ogg URL. Direct media plays in the browser. Only YouTube and Vimeo use embedded players. External videos depend on provider availability and embedding permissions.
+- Use **Pointer** to move diagram objects, **Rectangle select** or **Freeform select** to move several, and **Pen** to draw a freehand path. Delete selection removes selected objects.
+- Table JSON needs text headers and a rows array with matching column counts. Invalid edits pause autosave and publication. Wait for pending uploads and the draft save before leaving.
+
+Managed media is checked against the lesson on save and verified before publication. Published question blocks include image references and linked group presentation fields. Grading keys and explanations stay out of the public document.
+
 ## Boundary rules
 
 - Examinations consumes approved assessment snapshots/public representations.

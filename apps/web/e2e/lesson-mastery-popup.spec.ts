@@ -13,6 +13,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
         id: "scenario-1",
         label: "Shared scenario",
         stem: "Use the shared data below.",
+        image: { url: "/learning/lessons/lesson-1/assets/shared", alt:"Shared mastery diagram" },
         table: {
           headers: [{ text: "Length" }],
           rows: [[{ text: "3 m" }]],
@@ -21,7 +22,8 @@ test("lesson mastery selects three random problems and keeps groups together", a
       type: "numerical",
       difficulty: "easy",
       prompt: "What is the first measurement?",
-      diagramSvg: null,
+      diagramSvg:
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h8v8H1z"/></svg>',
       choices: [],
     },
     {
@@ -33,6 +35,7 @@ test("lesson mastery selects three random problems and keeps groups together", a
         id: "scenario-1",
         label: "Shared scenario",
         stem: "Use the shared data below.",
+        image: { url: "/learning/lessons/lesson-1/assets/shared", alt:"Shared mastery diagram" },
         table: {
           headers: [{ text: "Length" }],
           rows: [[{ text: "3 m" }]],
@@ -160,6 +163,8 @@ test("lesson mastery selects three random problems and keeps groups together", a
               ]
             : pathname === "/learning/programs/program-1/overview"
               ? overview
+              : pathname === "/learning/lessons/lesson-1/inline-questions"
+                ? [{id:"inline-1",sourceItemId:"beam",prompt:"Calculate F_x",type:"mcq",choices:["1","2"]}]
               : pathname === "/learning/lessons/lesson-1/practice"
                 ? {
                     lessonId: "lesson-1",
@@ -176,7 +181,11 @@ test("lesson mastery selects three random problems and keeps groups together", a
                     },
                   }
                 : pathname === "/learning/lessons/lesson-1/document"
-                  ? { title: "Lesson One", blocks: [] }
+                  ? {
+                    title: "Lesson One",
+                    questionGroups: [{id:"case",label:"Case",stem:"Given F_y = 0",image:{assetId:"shared",alt:"Shared beam"}}],
+                    blocks: [{type:"question",id:"q",itemKey:"beam",groupId:"case",assetId:"local",imageAlt:"Individual beam"}],
+                  }
                   : [];
 
     await route.fulfill({
@@ -191,7 +200,15 @@ test("lesson mastery selects three random problems and keeps groups together", a
   const summary = page.getByRole("region", {
     name: "Lesson practice problems summary",
   });
-  await expect(summary).toContainText("Lesson Practice Problems (4 available)");
+  await expect(summary).toContainText(
+    "Lesson Practice Problem Groups (4 available)",
+  );
+  await expect(summary).toContainText(
+    "Lesson Mastery Check · Easy, Medium & Hard",
+  );
+  await expect(page.getByText("Calculate", { exact: false })).toHaveCount(0);
+  await expect(page.getByAltText("Individual beam")).toHaveCount(0);
+  await expect(page.getByAltText("Shared beam")).toHaveCount(0);
   await expect(summary.getByText("Best: 0%")).toBeVisible();
   await expect(
     page.getByText("What is the first measurement?", { exact: true }),
@@ -202,11 +219,20 @@ test("lesson mastery selects three random problems and keeps groups together", a
   });
   await summary.getByRole("button", { name: "Start mastery check" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Lesson Mastery Check (3 problems)",
+    name: "Lesson Mastery Check (3 problem groups)",
   });
   await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("img", {
+      name: "Reference diagram for What is the first measurement?",
+    }),
+  ).toBeVisible();
+  await expect(dialog).toContainText(
+    "Answered 0 of 4 questions across 3 problem groups",
+  );
   await expect(dialog.getByRole("group", { name: /^Problem / })).toHaveCount(3);
   await expect(dialog.getByText("Use the shared data below.")).toBeVisible();
+  await expect(dialog.getByAltText("Shared mastery diagram")).toHaveAttribute("src", /:4000\/learning\/lessons\/lesson-1\/assets\/shared$/);
   await expect(
     dialog.getByText("What is the first measurement?", { exact: true }),
   ).toBeVisible();

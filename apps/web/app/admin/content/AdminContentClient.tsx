@@ -11,6 +11,8 @@ import {
 } from "@/lib/ai-master-prompt";
 import { buildEmbeddedLessonHtml } from "@/lib/embedded-lesson-html";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
+import { MathText } from "@/components/content/MathText";
+import { normalizeMath } from "@/components/content/math-segments";
 import { useActivePortalId } from "@/lib/active-portal";
 import { api } from "@/lib/api";
 
@@ -66,11 +68,34 @@ function findTopicPath(topics: TopicNode[], topicId: string): TopicNode[] {
   return path;
 }
 
-export default function AdminContentClient() {
+function buildAdminContentPath(
+  programId: string,
+  topicPath: TopicNode[],
+  lessonId?: string,
+): string {
+  if (!programId) return "/admin/content";
+  const segments = [
+    encodeURIComponent(programId),
+    ...topicPath.map((topic) => encodeURIComponent(topic.id)),
+  ];
+  if (lessonId) {
+    segments.push(encodeURIComponent(lessonId));
+  }
+  return `/admin/content/${segments.join("/")}`;
+}
+
+export default function AdminContentClient({
+  routeSegments,
+}: {
+  routeSegments?: string[];
+} = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const activePortalId = useActivePortalId();
-  const [selectedProgramId, setSelectedProgramId] = useState("");
+  const initialRouteProgramId = routeSegments?.[0] ?? "";
+  const [selectedProgramId, setSelectedProgramId] = useState(
+    initialRouteProgramId,
+  );
   const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [selectedLessonId, setSelectedLessonId] = useState("");
   const [isAddTopicOpen, setIsAddTopicOpen] = useState(false);
@@ -287,8 +312,29 @@ export default function AdminContentClient() {
     },
   });
 
+  const lastRouteSegment =
+    routeSegments && routeSegments.length > 0
+      ? routeSegments[routeSegments.length - 1]
+      : "";
+  const routeMatchedLesson =
+    routeSegments && routeSegments.length >= 2
+      ? authoring?.lessons.find((lesson) => lesson.id === lastRouteSegment)
+      : undefined;
+  const routeMatchedTopic =
+    routeSegments && routeSegments.length >= 2 && !routeMatchedLesson
+      ? authoring?.subjects.find((subject) => subject.id === lastRouteSegment)
+      : undefined;
+  const effectiveSubjectId =
+    routeSegments && routeSegments.length >= 2
+      ? (routeMatchedLesson?.subjectId ?? routeMatchedTopic?.id ?? "")
+      : selectedSubjectId;
+  const effectiveLessonId =
+    routeSegments && routeSegments.length >= 2
+      ? (routeMatchedLesson?.id ?? "")
+      : selectedLessonId;
+
   const activeSubject =
-    authoring?.subjects.find((subject) => subject.id === selectedSubjectId);
+    authoring?.subjects.find((subject) => subject.id === effectiveSubjectId);
   const topicTree = buildTopicTree(authoring?.subjects ?? []);
   const activeTopicPath = activeSubject
     ? findTopicPath(topicTree, activeSubject.id)
@@ -300,8 +346,40 @@ export default function AdminContentClient() {
       ) ?? []
     : [];
   const activeLesson =
-    topicLessons.find((lesson) => lesson.id === selectedLessonId) ??
+    topicLessons.find((lesson) => lesson.id === effectiveLessonId) ??
     topicLessons[0];
+  const isDedicatedLessonView = Boolean(
+    routeSegments &&
+      routeSegments.length >= 2 &&
+      activeLesson &&
+      lastRouteSegment === activeLesson.id,
+  );
+
+  function navigateToProgram(nextProgramId: string) {
+    setSelectedProgramId(nextProgramId);
+    setSelectedSubjectId("");
+    setSelectedLessonId("");
+    setFeedback(null);
+    router.push(
+      nextProgramId ? buildAdminContentPath(nextProgramId, []) : "/admin/content",
+    );
+  }
+
+  function navigateToTopic(nextSubjectId: string) {
+    setSelectedSubjectId(nextSubjectId);
+    setSelectedLessonId("");
+    const nextPath = nextSubjectId
+      ? findTopicPath(topicTree, nextSubjectId)
+      : [];
+    router.push(buildAdminContentPath(programId, nextPath));
+  }
+
+  function navigateToLesson(lesson: AuthoringLesson) {
+    setSelectedSubjectId(lesson.subjectId);
+    setSelectedLessonId(lesson.id);
+    const nextPath = findTopicPath(topicTree, lesson.subjectId);
+    router.push(buildAdminContentPath(programId, nextPath, lesson.id));
+  }
   const isEditingLesson = editingLessonId !== null;
   const refreshAuthoring = () =>
     queryClient.invalidateQueries({
@@ -457,9 +535,9 @@ export default function AdminContentClient() {
       const res = await api.POST("/content/lessons/drafts", {
         body: {
           subjectId: activeSubject.id,
-          title: effectiveTitle,
-          summary: effectiveSummary,
-          bodyMarkdown: effectiveBody,
+          title: normalizeMath(effectiveTitle),
+          summary: normalizeMath(effectiveSummary),
+          bodyMarkdown: normalizeMath(effectiveBody),
           estimatedMinutes: Math.max(
             1,
             Number.parseInt(lessonEstimatedMinutes, 10) || 20,
@@ -508,9 +586,9 @@ export default function AdminContentClient() {
       const res = await api.PATCH("/content/lessons/{lessonId}", {
         params: { path: { lessonId: editingLessonId } },
         body: {
-          title: lessonTitle.trim(),
-          summary: lessonSummary.trim(),
-          bodyMarkdown: lessonBody.trim(),
+          title: normalizeMath(lessonTitle.trim()),
+          summary: normalizeMath(lessonSummary.trim()),
+          bodyMarkdown: normalizeMath(lessonBody.trim()),
           ...(lessonSubjectId ? { subjectId: lessonSubjectId } : {}),
           estimatedMinutes: Math.max(
             1,
@@ -813,6 +891,9 @@ export default function AdminContentClient() {
       setSelectedLessonId("");
       setFeedback("Lesson deleted.");
       void refreshAuthoring();
+      if (isDedicatedLessonView) {
+        navigateToTopic(activeSubject?.id ?? "");
+      }
     },
     onError: (error) =>
       setFeedback(
@@ -970,10 +1051,7 @@ export default function AdminContentClient() {
         <div key={lesson.id} className="relative min-h-36">
           <button
             type="button"
-            onClick={() => {
-              setSelectedLessonId(lesson.id);
-              setLessonActionLesson(lesson);
-            }}
+            onClick={() => navigateToLesson(lesson)}
             aria-pressed={activeLesson?.id === lesson.id}
             className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border p-4 pt-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
               activeLesson?.id === lesson.id
@@ -986,7 +1064,7 @@ export default function AdminContentClient() {
               {lesson.isFreePreview ? " · FREE PREVIEW" : " · SUBSCRIPTION"}
             </span>
             <span className="mt-1 break-words text-base font-semibold text-ink">
-              {lesson.title}
+              <MathText text={lesson.title} />
             </span>
           </button>
           {canManageContent && <div className="absolute right-2 top-2 flex items-center gap-1">
@@ -1125,11 +1203,7 @@ export default function AdminContentClient() {
         {programId && (
           <button
             type="button"
-            onClick={() => {
-              setSelectedProgramId("");
-              setSelectedSubjectId("");
-              setSelectedLessonId("");
-            }}
+            onClick={() => navigateToProgram("")}
             className="text-xs font-semibold text-accent hover:underline"
           >
             Available Programs
@@ -1158,12 +1232,7 @@ export default function AdminContentClient() {
                   <button
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => {
-                      setSelectedProgramId(program.id);
-                      setSelectedSubjectId("");
-                      setSelectedLessonId("");
-                      setFeedback(null);
-                    }}
+                    onClick={() => navigateToProgram(program.id)}
                     className={`w-full p-4 text-left ${
                       isSelected ? "border-b border-[var(--border-subtle)]" : "hover:bg-surface-soft/60"
                     }`}
@@ -1460,13 +1529,13 @@ export default function AdminContentClient() {
                         <>
                           {activeSubject && (
                             <nav aria-label="Topic breadcrumb" className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-                              <button type="button" onClick={() => { setSelectedSubjectId(""); setSelectedLessonId(""); }} className="font-semibold text-accent hover:underline">
+                              <button type="button" onClick={() => navigateToTopic("")} className="font-semibold text-accent hover:underline">
                                 All Topics
                               </button>
                               {activeTopicPath.map((topic, index) => (
                                 <span key={topic.id} className="flex items-center gap-2">
                                   {index >= 0 && <span className="text-ink-muted">/</span>}
-                                  <button type="button" onClick={() => { setSelectedSubjectId(topic.id); setSelectedLessonId(""); }} className="font-semibold text-ink-secondary hover:text-accent">
+                                  <button type="button" onClick={() => navigateToTopic(topic.id)} className="font-semibold text-ink-secondary hover:text-accent">
                                     {topic.name}
                                   </button>
                                 </span>
@@ -1481,10 +1550,7 @@ export default function AdminContentClient() {
                               >
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setSelectedSubjectId(subject.id);
-                                    setSelectedLessonId("");
-                                  }}
+                                  onClick={() => navigateToTopic(subject.id)}
                                   className="min-h-20 w-full rounded-xl p-1 text-left"
                                 >
                                   <span className="block text-[11px] font-bold uppercase tracking-wide text-accent">
@@ -1590,11 +1656,7 @@ export default function AdminContentClient() {
         >
           <button
             type="button"
-            onClick={() => {
-              setSelectedProgramId("");
-              setSelectedSubjectId("");
-              setSelectedLessonId("");
-            }}
+            onClick={() => navigateToProgram("")}
             className="font-semibold text-accent hover:underline"
           >
             All Programs
@@ -1604,9 +1666,13 @@ export default function AdminContentClient() {
               <span aria-hidden="true" className="text-ink-muted">
                 /
               </span>
-              <span className="font-semibold text-ink-secondary">
+              <button
+                type="button"
+                onClick={() => navigateToProgram(activeProgram.id)}
+                className="font-semibold text-ink-secondary hover:text-accent"
+              >
                 {activeProgram.code} — {activeProgram.name}
-              </span>
+              </button>
             </span>
           )}
           {activeSubject && (
@@ -1616,10 +1682,7 @@ export default function AdminContentClient() {
               </span>
             <button
               type="button"
-              onClick={() => {
-                setSelectedSubjectId("");
-                setSelectedLessonId("");
-              }}
+              onClick={() => navigateToTopic("")}
               className="font-semibold text-accent hover:underline"
             >
               All Topics
@@ -1632,12 +1695,11 @@ export default function AdminContentClient() {
                 <button
                   type="button"
                   aria-current={
-                    index === activeTopicPath.length - 1 ? "page" : undefined
+                    !isDedicatedLessonView && index === activeTopicPath.length - 1
+                      ? "page"
+                      : undefined
                   }
-                  onClick={() => {
-                    setSelectedSubjectId(topic.id);
-                    setSelectedLessonId("");
-                  }}
+                  onClick={() => navigateToTopic(topic.id)}
                   className="font-semibold text-ink-secondary hover:text-accent"
                 >
                   {topic.name}
@@ -1646,7 +1708,104 @@ export default function AdminContentClient() {
             ))}
             </>
           )}
+          {isDedicatedLessonView && activeLesson && (
+            <span className="flex items-center gap-2">
+              <span aria-hidden="true" className="text-ink-muted">
+                /
+              </span>
+              <span aria-current="page" className="font-bold text-ink">
+                <MathText text={activeLesson.title} />
+              </span>
+            </span>
+          )}
         </nav>
+        {isDedicatedLessonView && activeLesson ? (
+          <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-canvas p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => navigateToTopic(activeSubject?.id ?? "")}
+                className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:border-accent hover:text-ink cursor-pointer"
+              >
+                ← Back to {activeSubject?.name ?? "Topic"}
+              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsLessonPreviewOpen(true)}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-bold text-ink hover:border-accent cursor-pointer"
+                >
+                  View preview
+                </button>
+                {canManageContent && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openLessonEditor(activeLesson)}
+                      className="rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-white hover:bg-accent-hover cursor-pointer"
+                    >
+                      Edit content
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLessonId(activeLesson.id);
+                        setLessonTitle(activeLesson.title);
+                        setLessonSummary(activeLesson.summary);
+                        setLessonBody(activeLesson.bodyMarkdown ?? "");
+                        setLessonSubjectId(activeLesson.subjectId);
+                        setLessonEstimatedMinutes(
+                          String(activeLesson.estimatedMinutes ?? 20),
+                        );
+                        setIsFreePreview(activeLesson.isFreePreview);
+                      }}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                    >
+                      Edit metadata
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMovingLesson(activeLesson);
+                        setMoveTargetSubjectId(activeLesson.subjectId);
+                      }}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                    >
+                      Move
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleteLesson.isPending}
+                      onClick={() => deleteLesson.mutate(activeLesson.id)}
+                      className="rounded-xl border border-red-200 bg-surface px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-accent">
+                {activeLesson.subjectCode}
+                {activeLesson.isFreePreview
+                  ? " · FREE PREVIEW"
+                  : " · SUBSCRIPTION"}
+                {" · ~"}
+                {activeLesson.estimatedMinutes ?? 20} min
+              </p>
+              <h3 className="mt-1 font-display text-xl font-bold text-ink">
+                <MathText text={activeLesson.title} />
+              </h3>
+              {activeLesson.summary && (
+                <p className="mt-1 text-sm text-ink-secondary">
+                  <MathText text={activeLesson.summary} />
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         {authoringLoading ? (
           <p className="text-sm text-ink-muted">Loading topics...</p>
         ) : childTopics.length === 0 ? (
@@ -1670,10 +1829,7 @@ export default function AdminContentClient() {
                 <button
                   type="button"
                   aria-pressed={activeSubject?.id === subject.id}
-                  onClick={() => {
-                    setSelectedSubjectId(subject.id);
-                    setSelectedLessonId("");
-                  }}
+                  onClick={() => navigateToTopic(subject.id)}
                   className="min-h-20 w-full rounded-xl p-1 text-left"
                 >
                   <span className="block text-[11px] font-bold uppercase tracking-wide text-accent">
@@ -1754,6 +1910,8 @@ export default function AdminContentClient() {
             </button>
           </div>
         )}
+        </>
+        )}
       </section>
 
       <div className="space-y-5">
@@ -1764,7 +1922,7 @@ export default function AdminContentClient() {
             >
               <div>
                 <h2 className="font-display text-base font-bold text-ink">
-                  Embedded document for {activeLesson.title}
+                  Embedded document for <MathText text={activeLesson.title} />
                 </h2>
                 <p className="mt-1 text-xs text-ink-muted">
                   Import structured JSON. Unsupported fields and blocks are
@@ -1998,7 +2156,7 @@ export default function AdminContentClient() {
                 id="lesson-action-dialog-title"
                 className="mt-1 font-display text-lg font-bold text-ink"
               >
-                {lessonActionLesson.title}
+                <MathText text={lessonActionLesson.title} />
               </h2>
               <p className="mt-1 text-xs text-ink-secondary">
                 Choose whether to view the lesson preview or import its embedded JSON document.
@@ -2504,7 +2662,7 @@ export default function AdminContentClient() {
                 Move Lesson to Directory / Topic
               </h2>
               <p className="mt-1 text-xs text-ink-secondary">
-                Moving <strong>{movingLesson.title}</strong> will also move its
+                Moving <strong><MathText text={movingLesson.title} /></strong> will also move its
                 linked questions and flashcards.
               </p>
             </div>
@@ -2784,11 +2942,11 @@ function LessonPreviewDialog({
               id="lesson-card-preview-title"
               className="mt-1 font-display text-xl font-bold text-ink"
             >
-              {lesson.title}
+              <MathText text={lesson.title} />
             </h2>
             {lesson.summary && (
               <p className="mt-1 text-sm text-ink-secondary">
-                {lesson.summary}
+                <MathText text={lesson.summary} />
               </p>
             )}
           </div>

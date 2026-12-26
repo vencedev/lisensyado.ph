@@ -1,5 +1,7 @@
 "use client";
 
+import { practiceImageUrl } from "@/lib/lesson-asset";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -482,11 +484,6 @@ function PracticeCenter() {
     ).length;
     const allSelected =
       branchIds.length > 0 && selectedInBranch === branchIds.length;
-    const directLessons = lessonCards.filter((card) => {
-      const lesson = lessonById.get(card.id);
-      if (lesson) return lesson.subjectId === topic.id;
-      return card.subjectCode === topic.code;
-    });
     const branchQuestions = filteredPool.filter((q) =>
       subtree.has(q.subjectId),
     ).length;
@@ -573,7 +570,7 @@ function PracticeCenter() {
                         Step {idx + 1} · {card.subjectCode}
                       </span>
                       <p className="font-semibold text-ink truncate">
-                        {card.title}
+                        <MathText text={card.title} />
                       </p>
                       <p className="text-[11px] text-ink-muted">
                         {card.questions.length} question
@@ -1054,49 +1051,6 @@ function PracticeCenter() {
                 </Link>
               </div>
             )}
-            <section className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-xl font-bold text-ink">
-                    Practice Center
-                  </h2>
-                  <p className="text-xs text-ink-secondary">
-                    Choose a Topic or Lesson card, or generate a randomized or
-                    timed board-exam simulation.
-                  </p>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Filter question source"
-                  className="flex w-full flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold sm:inline-flex sm:w-auto sm:flex-row"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPastBoardOnly(false)}
-                    className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
-                      !pastBoardOnly
-                        ? "bg-accent text-white"
-                        : "text-ink-secondary hover:text-ink"
-                    }`}
-                  >
-                    All Problems ({allQuestions.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPastBoardOnly(true)}
-                    className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
-                      pastBoardOnly
-                        ? "bg-accent text-white"
-                        : "text-ink-secondary hover:text-ink"
-                    }`}
-                  >
-                    Past Board Exams Only (
-                    {allQuestions.filter(isPastBoardQuestion).length})
-                  </button>
-                </div>
-              </div>
-            </section>
-
             <section
               aria-label="Practice history"
               className="rounded-3xl bg-surface border border-[var(--border-subtle)] p-6 shadow-sm space-y-4"
@@ -1200,7 +1154,7 @@ function PracticeCenter() {
                     quantity.
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!requestedLessonId && (
                     <>
                       <button
@@ -1221,6 +1175,35 @@ function PracticeCenter() {
                       </button>
                     </>
                   )}
+                  <div
+                    role="group"
+                    aria-label="Filter question source"
+                    className="flex w-full flex-col gap-1 rounded-xl border border-[var(--border-subtle)] bg-canvas p-1 text-xs font-semibold sm:inline-flex sm:w-auto sm:flex-row"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPastBoardOnly(false)}
+                      className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
+                        !pastBoardOnly
+                          ? "bg-accent text-white"
+                          : "text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      All Problems ({allQuestions.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPastBoardOnly(true)}
+                      className={`w-full rounded-lg px-3 py-1.5 text-center cursor-pointer sm:w-auto ${
+                        pastBoardOnly
+                          ? "bg-accent text-white"
+                          : "text-ink-secondary hover:text-ink"
+                      }`}
+                    >
+                      Past Board Exams Only (
+                      {allQuestions.filter(isPastBoardQuestion).length})
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1259,7 +1242,7 @@ function PracticeCenter() {
                                 {card.subjectCode}
                               </span>
                               <p className="font-semibold text-ink truncate">
-                                {card.title}
+                                <MathText text={card.title} />
                               </p>
                               <p className="text-[11px] text-ink-muted">
                                 {card.questions.length} question
@@ -1484,7 +1467,7 @@ function PracticeCenter() {
                   </button>
                 )}
                 <h2 className="mt-1 text-xl font-bold text-ink">
-                  {currentSession.title}
+                  <MathText text={currentSession.title} />
                 </h2>
                 {currentSession.pastBoardOnly && (
                   <span className="mt-1 inline-block rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -1637,11 +1620,11 @@ function PracticeCenter() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-white">
-                            {entry.group.label}
+                            <MathText text={entry.group.label} />
                           </span>
                           {entry.group.answerSource && (
                             <span className="rounded-full border border-[var(--border-subtle)] bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
-                              {entry.group.answerSource}
+                              <MathText text={entry.group.answerSource} />
                             </span>
                           )}
                         </div>
@@ -1653,6 +1636,21 @@ function PracticeCenter() {
                       <p className="text-sm leading-relaxed text-ink">
                         <MathText text={entry.group.stem} />
                       </p>
+                      {entry.group.image?.url && (
+                        <figure className="mt-2 rounded-xl border border-[var(--border-subtle)] bg-surface p-3 text-center">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={practiceImageUrl(entry.group.image.url)}
+                            alt={entry.group.image.alt || entry.group.label}
+                            className="mx-auto max-h-64 rounded-lg object-contain"
+                          />
+                          {entry.group.image.caption && (
+                            <figcaption className="mt-2 text-xs text-ink-muted">
+                              <MathText text={entry.group.image.caption} />
+                            </figcaption>
+                          )}
+                        </figure>
+                      )}
                       {entry.group.diagram?.svg && (
                         <figure className="question-diagram mt-2 rounded-xl border border-[var(--border-subtle)] bg-surface p-3 text-center">
                           <div

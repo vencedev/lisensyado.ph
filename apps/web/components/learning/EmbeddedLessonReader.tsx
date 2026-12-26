@@ -13,6 +13,9 @@ import {
   MathText,
   type MathTextHighlight,
 } from "@/components/content/MathText";
+import { lessonAssetUrl } from "@/lib/lesson-asset";
+import { resolveLessonVideo } from "@/lib/lesson-video";
+import { mathBlockText } from "@/components/content/math-segments";
 import type { components } from "@/lib/api.types";
 import { api } from "@/lib/api";
 
@@ -38,20 +41,6 @@ type ViewerGesture =
       startScale: number;
       anchor: ViewerPoint;
     };
-
-function lessonAssetUrl(
-  lessonId: string,
-  assetId: string,
-  authoringPreview: boolean,
-): string {
-  const route = authoringPreview
-    ? `/content/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(assetId)}/preview`
-    : `/learning/lessons/${encodeURIComponent(lessonId)}/assets/${encodeURIComponent(assetId)}`;
-  return new URL(
-    route,
-    process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000",
-  ).toString();
-}
 
 function ZoomableImageViewer({
   image,
@@ -320,7 +309,25 @@ type TextSelectionAnchor = {
 };
 
 function BlockText({ value }: { value: unknown }) {
-  return <>{typeof value === "string" ? value : ""}</>;
+  if (typeof value === "number") return <MathText text={String(value)} />;
+  if (value && typeof value === "object") {
+    const cell = value as { text?: unknown; lines?: unknown };
+    return (
+      <>
+        {typeof cell.text === "string" && <MathText text={cell.text} />}
+        {Array.isArray(cell.lines) &&
+          cell.lines.map(
+            (line, index) =>
+              typeof line === "string" && (
+                <span key={index} className="block">
+                  <MathText text={line} />
+                </span>
+              ),
+          )}
+      </>
+    );
+  }
+  return typeof value === "string" ? <MathText text={value} /> : null;
 }
 
 export function EmbeddedLessonReader({
@@ -378,7 +385,7 @@ export function EmbeddedLessonReader({
   const [previousLessonId, setPreviousLessonId] = useState(lessonId);
   const protectStudyContent = !authoringPreview;
   const inlinePracticeQuery = useQuery({
-    queryKey: ["learning", "lesson-practice", lessonId],
+    queryKey: ["learning", "lesson-inline-questions", lessonId],
     enabled: Boolean(lessonId && !previewMode && !authoringPreview),
     queryFn: async () => {
       const res = await api.GET("/learning/lessons/{lessonId}/inline-questions", {
@@ -762,18 +769,7 @@ export function EmbeddedLessonReader({
             className={`${common.className} my-4 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-4 text-center text-sm sm:my-5 sm:px-4 sm:py-5 sm:text-base`}
           >
             {typeof block.latex === "string" ? (
-              <MathText
-                text={
-                  block.latex.startsWith("\\[") ||
-                  block.latex.startsWith("\\(") ||
-                  block.latex.startsWith("$$") ||
-                  block.latex.startsWith("$")
-                    ? block.latex
-                    : block.display === false
-                      ? `\\(${block.latex}\\)`
-                      : `\\[${block.latex}\\]`
-                }
-              />
+              <MathText text={mathBlockText(block.latex, block.display !== false)} />
             ) : (
               <BlockText value={block.latex} />
             )}
@@ -810,7 +806,7 @@ export function EmbeddedLessonReader({
               </div>
             )}
             <pre className="overflow-x-auto p-4 text-sm text-slate-100">
-              <code><BlockText value={block.text} /></code>
+              <code>{typeof block.text === "string" ? block.text : ""}</code>
             </pre>
           </div>
         );
@@ -863,7 +859,7 @@ export function EmbeddedLessonReader({
                 key={id ? `${id}-image-caption` : `image-caption-${index}`}
                 className="border-t border-[var(--border-subtle)] px-4 py-3 text-center text-sm font-semibold text-slate-900"
               >
-                {block.caption}
+                <MathText text={block.caption} />
               </figcaption>
             )}
           </figure>
@@ -913,16 +909,21 @@ export function EmbeddedLessonReader({
       case "video":
         {
           const assetId =
-            typeof block.assetId === "string" ? block.assetId : null;
-          const videoUrl = assetId
-            ? lessonAssetUrl(lessonId, assetId, authoringPreview)
-            : typeof block.url === "string"
-              ? block.url
+            typeof block.assetId === "string" && block.assetId.trim()
+              ? block.assetId.trim()
               : null;
-          if (!videoUrl) return null;
+          const customVideo =
+            !assetId && typeof block.url === "string"
+              ? resolveLessonVideo(block.url)
+              : null;
+          const videoSrc = assetId
+            ? lessonAssetUrl(lessonId, assetId, authoringPreview)
+            : customVideo?.src ?? null;
+          if (!videoSrc) return null;
           const captionsAssetId =
-            typeof block.captionsAssetId === "string"
-              ? block.captionsAssetId
+            typeof block.captionsAssetId === "string" &&
+            block.captionsAssetId.trim()
+              ? block.captionsAssetId.trim()
               : null;
           return (
             <div
@@ -930,16 +931,17 @@ export function EmbeddedLessonReader({
               key={id || index}
               className={`${common.className} my-5 overflow-hidden rounded-2xl border border-[var(--border-subtle)]`}
             >
-              {assetId ? (
+              {assetId || customVideo?.kind === "video" ? (
                 <video
+                  key={videoSrc}
                   controls
                   playsInline
                   preload="metadata"
-                  crossOrigin="use-credentials"
+                  crossOrigin={assetId ? "use-credentials" : undefined}
                   aria-label={typeof block.title === "string" ? block.title : "Lesson video"}
                   className="aspect-video w-full bg-black"
                 >
-                  <source src={videoUrl} type="video/mp4" />
+                  <source src={videoSrc} />
                   {captionsAssetId && (
                     <track
                       kind="captions"
@@ -954,8 +956,10 @@ export function EmbeddedLessonReader({
                 <iframe
                   key={id || `video-${index}`}
                   title={typeof block.title === "string" ? block.title : "Lesson video"}
-                  src={videoUrl}
-                  className="aspect-video w-full"
+                  src={videoSrc}
+                  allow="encrypted-media; picture-in-picture"
+                  allowFullScreen
+                  className="aspect-video w-full border-0"
                 />
               )}
             </div>
@@ -1013,7 +1017,7 @@ export function EmbeddedLessonReader({
                 key={id ? `${id}-diagram-caption` : `diagram-caption-${index}`}
                 className="border-t border-[var(--border-subtle)] px-4 py-3 text-center text-sm font-semibold text-slate-900"
               >
-                {block.caption}
+                <MathText text={block.caption} />
               </figcaption>
             )}
           </figure>
@@ -1055,18 +1059,102 @@ export function EmbeddedLessonReader({
             : []);
         const answer = inlineAnswers[id] ?? "";
         const result = inlineResults[id];
+        const blockAssetId =
+          typeof block.assetId === "string" && block.assetId.trim()
+            ? block.assetId.trim()
+            : null;
+        const problemImageUrl = blockAssetId
+          ? lessonAssetUrl(lessonId, blockAssetId, authoringPreview)
+          : null;
+        const groupId =
+          typeof block.groupId === "string" ? block.groupId.trim() : "";
+        const rawGroups = Array.isArray(
+          (displayedDocument as Record<string, unknown> | undefined)
+            ?.questionGroups,
+        )
+          ? ((displayedDocument as Record<string, unknown>)
+              .questionGroups as Array<{
+              id: string;
+              label?: string;
+              stem?: string;
+              image?: {
+                assetId?: string;
+                url?: string;
+                alt?: string;
+                caption?: string;
+              };
+            }>)
+          : [];
+        const matchedGroup = groupId
+          ? rawGroups.find((g) => g.id === groupId)
+          : undefined;
+        const groupImageSrc = matchedGroup?.image?.assetId
+          ? lessonAssetUrl(lessonId, matchedGroup.image.assetId, authoringPreview)
+          : matchedGroup?.image?.url ?? null;
         return (
           <section
             {...common}
             key={id || index}
             className={`${common.className} my-5 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 sm:p-5`}
           >
-            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-indigo-800">
-              Practice question
-            </p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-indigo-800">
+                Practice question
+              </p>
+              {groupId && (
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-800">
+                  <MathText text={matchedGroup?.label || groupId} />
+                </span>
+              )}
+            </div>
+            {matchedGroup && (matchedGroup.stem || groupImageSrc) && (
+              <div className="mb-3 rounded-xl border border-indigo-200/80 bg-white/80 p-3 space-y-2">
+                {matchedGroup.stem && (
+                  <div className="text-xs leading-relaxed text-slate-700">
+                    <MathText text={matchedGroup.stem} />
+                  </div>
+                )}
+                {groupImageSrc && (
+                  <figure className="overflow-hidden rounded-lg border border-slate-200 bg-white p-2 text-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={groupImageSrc}
+                      alt={matchedGroup.image?.alt || matchedGroup.label || groupId}
+                      crossOrigin={matchedGroup.image?.assetId ? "use-credentials" : undefined}
+                      className="mx-auto max-h-60 object-contain"
+                    />
+                    {matchedGroup.image?.caption && (
+                      <figcaption className="mt-1.5 text-xs text-slate-600">
+                        <MathText text={matchedGroup.image.caption} />
+                      </figcaption>
+                    )}
+                  </figure>
+                )}
+              </div>
+            )}
             <div className="text-sm leading-6 text-ink">
               {prompt ? <MathText text={prompt} /> : <p>Loading question…</p>}
             </div>
+            {problemImageUrl && (
+              <figure className="mt-3 overflow-hidden rounded-xl border border-indigo-200/80 bg-white p-2.5 text-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={problemImageUrl}
+                  alt={
+                    typeof block.imageAlt === "string" && block.imageAlt
+                      ? block.imageAlt
+                      : "Problem diagram"
+                  }
+                  crossOrigin={blockAssetId ? "use-credentials" : undefined}
+                  className="mx-auto max-h-64 object-contain"
+                />
+                {typeof block.imageCaption === "string" && block.imageCaption && (
+                  <figcaption className="mt-1.5 text-xs text-slate-600">
+                    <MathText text={block.imageCaption} />
+                  </figcaption>
+                )}
+              </figure>
+            )}
             {question?.type === "mcq" || (previewMode && choices.length > 0) ? (
               <div className="mt-3 space-y-2">
                 {choices.map((choice, choiceIndex) => (
@@ -1142,6 +1230,77 @@ export function EmbeddedLessonReader({
               </p>
             )}
           </section>
+        );
+      }
+      case "toc": {
+        const allBlocks = Array.isArray(displayedDocument?.blocks)
+          ? (displayedDocument.blocks as LessonBlock[])
+          : [];
+        const tocItems = allBlocks
+          .filter((b) => b.type === "heading" && typeof b.text === "string" && b.text.trim())
+          .map((b) => ({
+            blockId: b.id,
+            text: (b.text as string).trim(),
+            level: typeof b.level === "number" ? b.level : 2,
+          }));
+        const tocTitle =
+          typeof block.title === "string" && block.title.trim()
+            ? block.title.trim()
+            : "Table of Contents";
+        return (
+          <nav
+            {...common}
+            key={id || index}
+            aria-label={tocTitle}
+            className={`${common.className} my-5 rounded-2xl border border-[var(--border-subtle)] bg-surface-soft/50 p-4 sm:p-5`}
+          >
+            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-accent">
+              <MathText text={tocTitle} />
+            </p>
+            {tocItems.length === 0 ? (
+              <p className="mt-2 text-xs text-ink-muted">
+                No section headings yet.
+              </p>
+            ) : (
+              <ol className="mt-3 space-y-1.5 text-sm">
+                {tocItems.map((item, tocIndex) => (
+                  <li
+                    key={`${item.blockId ?? tocIndex}`}
+                    style={{
+                      paddingLeft: `${Math.max(0, ((item.level ?? 2) - 2) * 14)}px`,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = item.blockId;
+                        if (!targetId) return;
+                        if (selectedTopicId && !previewMode)
+                          setSelectedTopicId(null);
+                        window.requestAnimationFrame(() => {
+                          const targetEl =
+                            window.document.querySelector<HTMLElement>(
+                              `[data-block-id="${CSS.escape(targetId)}"]`,
+                            );
+                          targetEl?.scrollIntoView({
+                            behavior: window.matchMedia(
+                              "(prefers-reduced-motion: reduce)",
+                            ).matches
+                              ? "auto"
+                              : "smooth",
+                            block: "start",
+                          });
+                        });
+                      }}
+                      className="text-left font-semibold text-ink hover:text-accent hover:underline cursor-pointer"
+                    >
+                      <MathText text={item.text ?? ""} />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </nav>
         );
       }
       case "flashcard": {
@@ -1314,7 +1473,7 @@ export function EmbeddedLessonReader({
                       }
                       className="block w-full truncate rounded-lg px-2 py-2 text-left text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-950"
                     >
-                      {block.text as string}
+                      <MathText text={block.text as string} />
                     </button>
                   ))}
                 </nav>
@@ -1331,11 +1490,11 @@ export function EmbeddedLessonReader({
                   </span>
                 </div>
                 <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
-                  {title}
+                  <MathText text={title} />
                 </h1>
                 {headerInfo && (
                   <p className="mt-2 text-sm text-slate-300">
-                    {headerInfo.text as string}
+                    <MathText text={headerInfo.text as string} />
                   </p>
                 )}
               </header>
@@ -1400,6 +1559,9 @@ export function EmbeddedLessonReader({
     }
     visibleBlocks = contentBlocks.slice(selectedTopicIndex, endIndex);
   }
+  const readerBlocks = visibleBlocks.filter(
+    (block) => block.type !== "question" && block.type !== "flashcard",
+  );
 
   return (
     <div className="min-h-[520px] space-y-4">
@@ -1466,7 +1628,7 @@ export function EmbeddedLessonReader({
                           : "text-ink-secondary hover:bg-surface-soft"
                       }`}
                     >
-                      {block.text as string}
+                      <MathText text={block.text as string} />
                     </button>
                   );
                 })}
@@ -1588,7 +1750,7 @@ export function EmbeddedLessonReader({
           onKeyDown={preventLessonKeyboardCopy}
           className="rounded-2xl border border-[var(--border-subtle)] bg-surface p-4 sm:p-5"
         >
-          {visibleBlocks.map((block, index) => (
+          {readerBlocks.map((block, index) => (
             <Fragment
               key={`${typeof block.id === "string" ? block.id : "block"}-${index}`}
             >

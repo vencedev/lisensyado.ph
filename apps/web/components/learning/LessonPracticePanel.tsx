@@ -1,5 +1,7 @@
 "use client";
 
+import { practiceImageUrl } from "@/lib/lesson-asset";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
@@ -162,8 +164,20 @@ export function LessonPracticePanel({
       const res = await api.GET("/learning/lessons/{lessonId}/practice", {
         params: { path: { lessonId } },
       });
+      const rawError: unknown = (res as { error?: unknown }).error;
       if (res.error || !res.data) {
-        throw new Error("Unable to load lesson practice problems.");
+        const apiMessage =
+          typeof rawError === "object" &&
+          rawError !== null &&
+          "message" in rawError &&
+          typeof (rawError as { message?: unknown }).message === "string"
+            ? (rawError as { message: string }).message
+            : null;
+        throw new Error(
+          apiMessage
+            ? `Unable to load lesson practice problems: ${apiMessage}`
+            : "Unable to load lesson practice problems.",
+        );
       }
       if (!Array.isArray(res.data.questions)) {
         throw new Error("Invalid lesson practice response.");
@@ -219,10 +233,31 @@ export function LessonPracticePanel({
     !practiceQuery.data ||
     !Array.isArray(practiceQuery.data.questions)
   ) {
+    const errorDetail =
+      practiceQuery.error instanceof Error &&
+      practiceQuery.error.message !== "Unable to load lesson practice problems."
+        ? practiceQuery.error.message
+        : null;
     return (
-      <p role="alert" className="text-xs text-red-700">
-        Unable to load lesson practice problems. Please refresh and try again.
-      </p>
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 p-3 text-xs text-red-700"
+      >
+        <div>
+          <p className="font-semibold">
+            Unable to load lesson practice problems. Please refresh and try
+            again.
+          </p>
+          {errorDetail && <p className="mt-0.5 opacity-90">{errorDetail}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={() => void practiceQuery.refetch()}
+          className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50 cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
     );
   }
 
@@ -242,8 +277,8 @@ export function LessonPracticePanel({
       >
         <p className="font-bold text-ink">Lesson Mastery Practice</p>
         <p className="mt-1">
-          No practice problems are linked to this lesson yet. Publish questions
-          for this lesson or subject to unlock mastery checks.
+          No practice problems are linked to this lesson yet. Publish or link
+          Practice Questions to this Lesson to enable its mastery check.
         </p>
       </section>
     );
@@ -253,6 +288,8 @@ export function LessonPracticePanel({
     (submitResult?.results ?? []).map((r) => [r.questionId, r]),
   );
   const activeProblems = buildLessonPracticeProblems(activeQuestions);
+  const activeProblemGroupLabel =
+    activeProblems.length === 1 ? "problem group" : "problem groups";
   const allAnswered =
     activeQuestions.length > 0 &&
     activeQuestions.every((q) => (answers[q.id] ?? "").trim().length > 0);
@@ -278,15 +315,15 @@ export function LessonPracticePanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-              Topic Mastery Check · Easy, Medium &amp; Hard
+              Lesson Mastery Check · Easy, Medium &amp; Hard
             </p>
             <h4 className="mt-0.5 text-base font-bold text-ink">
-              Lesson Practice Problems ({availableProblemCount} available)
+              Lesson Practice Problem Groups ({availableProblemCount} available)
             </h4>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Each check randomly selects up to {maxProblems} problems. Grouped
-              problems stay together. Your best score counts directly toward
-              Topic Mastery.
+              Each check randomly selects up to {maxProblems} problem groups
+              linked to this lesson. Sub-questions in the same group stay
+              together. Your best score counts directly toward Topic Mastery.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
@@ -361,17 +398,20 @@ export function LessonPracticePanel({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
-                    Topic Mastery Check · Easy, Medium &amp; Hard
+                    Lesson Mastery Check · Easy, Medium &amp; Hard
                   </p>
                   <h2
                     id="lesson-mastery-check-title"
                     className="mt-0.5 text-base font-bold text-ink"
                   >
-                    Lesson Mastery Check ({activeProblems.length} problems)
+                    Lesson Mastery Check ({activeProblems.length}{" "}
+                    {activeProblemGroupLabel})
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-secondary">
-                    Each check randomly selects up to {maxProblems} problems.
-                    Your best score counts directly toward Topic Mastery.
+                    Each check randomly selects up to {maxProblems} problem
+                    groups linked to this lesson. Sub-questions in the same
+                    group stay together. Your best score counts directly toward
+                    Topic Mastery.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
@@ -448,11 +488,11 @@ export function LessonPracticePanel({
                         <div className="space-y-3 rounded-2xl border p-4">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold text-white">
-                              {problem.group.label}
+                              <MathText text={problem.group.label} />
                             </span>
                             {problem.group.answerSource && (
                               <span className="rounded-full border px-2.5 py-1 text-[11px] font-semibold text-ink-secondary">
-                                {problem.group.answerSource}
+                                <MathText text={problem.group.answerSource} />
                               </span>
                             )}
                             <span className="text-[11px] font-semibold text-ink-muted">
@@ -485,11 +525,11 @@ export function LessonPracticePanel({
                               )}
                             </figure>
                           )}
-                          {problem.group.image && (
+                          {problem.group.image?.url && (
                             <figure className="space-y-2">
                               <div className="relative h-72 w-full overflow-hidden rounded-xl border bg-surface">
                                 <Image
-                                  src={problem.group.image.url}
+                                  src={practiceImageUrl(problem.group.image.url)}
                                   alt={
                                     problem.group.image.alt ||
                                     problem.group.label
@@ -603,6 +643,19 @@ export function LessonPracticePanel({
                           <div className="text-sm font-semibold leading-relaxed text-ink">
                             <MathText text={question.prompt} />
                           </div>
+
+                          {question.diagramSvg && (
+                            <figure className="question-diagram rounded-xl border p-3 text-center">
+                              <div
+                                role="img"
+                                aria-label={`Reference diagram for ${question.prompt}`}
+                                className="[&>svg]:mx-auto [&>svg]:max-w-full"
+                                dangerouslySetInnerHTML={{
+                                  __html: question.diagramSvg,
+                                }}
+                              />
+                            </figure>
+                          )}
 
                           {question.type === "mcq" ? (
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -720,7 +773,7 @@ export function LessonPracticePanel({
                     Answered{" "}
                     {Object.values(answers).filter((v) => v.trim()).length} of{" "}
                     {activeQuestions.length} questions across{" "}
-                    {activeProblems.length} problems
+                    {activeProblems.length} {activeProblemGroupLabel}
                   </span>
                   <button
                     type="button"

@@ -56,6 +56,8 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
 
 1. The Reviewee opens a Lesson.
 2. The reader fetches the Lesson's Embedded Lesson Document from object storage.
+   Question and flashcard reference blocks are not rendered inline; their
+   imported items remain available in the Practice and Flash Cards pools.
 3. A table of contents lists the document headings. Selecting a heading shows
    that section, including nested headings, until the next heading at the same
    or a higher level; selecting **All topics** restores the full document.
@@ -137,11 +139,17 @@ Existing PDF, image, and video lesson materials will be permanently removed rath
   SVG content.
 - Publishing validates referenced managed media and atomically updates the
   published lesson and its canonical assessment-item links.
+- Publishing fails with an actionable error if a question block cannot be
+  normalized into a canonical Practice Question; grouped problems are never
+  published with missing sub-questions.
 - The publish confirmation warns that updates to linked assessment items may
   also affect other assessment pools.
 - Structured imported Practice Questions and Flashcards are previewed before
   publishing, scoped to the Lesson's Subject, and inherit its free-preview
   setting.
+- Published question and flashcard reference blocks remain linked to their
+  canonical assessment items but are not rendered inline in the Reviewee
+  reader; those items remain available in Practice and Flash Cards.
 - The optional AI Master Prompt, used with an external AI assistant, can derive
   source-grounded Flashcards; the author must review and publish them. The API
   does not generate assessment content from lesson prose.

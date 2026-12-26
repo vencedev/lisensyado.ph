@@ -451,7 +451,11 @@ export default function StudyPlannerPage() {
       const res = await api.PATCH("/planner/items/{itemId}/toggle", {
         params: { path: { itemId } },
       });
-      if (res.error) throw new Error("Unable to update scheduled activity");
+      if (res.error || !res.data) {
+        throw new Error(
+          "Unable to update scheduled activity. Please try again.",
+        );
+      }
       return res.data;
     },
     onSuccess: () => {
@@ -1719,6 +1723,17 @@ export default function StudyPlannerPage() {
                           : "activities"}
                       </span>
                     </div>
+                    {togglePlanItem.isError && (
+                      <p
+                        role="alert"
+                        className="rounded-xl bg-red-50 p-3 text-xs text-red-800"
+                      >
+                        {getErrorMessage(
+                          togglePlanItem.error,
+                          "Unable to update scheduled activity. Please try again.",
+                        )}
+                      </p>
+                    )}
                     {scheduleQuery.isLoading ? (
                       <p role="status" className="text-xs text-ink-secondary">
                         Loading this month’s schedule...

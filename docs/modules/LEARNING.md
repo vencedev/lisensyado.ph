@@ -19,9 +19,10 @@ Dependencies are through public module interfaces, not private repositories/enti
 - practice activity if not a formal exam
 - learning event emission
 
-Lesson mastery checks select up to three random Practice Question groups per
-start. All sub-questions in a selected group stay together, and grading uses
-only the questions included in that attempt.
+Lesson mastery checks select up to three random Practice Question groups linked
+to the selected Lesson per start; Topic-only questions are not used as
+fallbacks. All sub-questions in a selected group stay together, and grading
+uses only the questions included in that attempt.
 
 Timed Practice attempts are stored as user-owned sessions. The Practice Center
 shows the latest timed session for the active Program and keeps older timed

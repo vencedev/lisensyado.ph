@@ -35,6 +35,7 @@ const ADMIN_NAVIGATION_ORDER = [
   "/admin/payments",
   "/admin/messages",
   "/admin/content",
+  "/admin/mock-exams",
   "/admin/users",
   "/admin/leaderboards",
   "/admin/roles",
@@ -44,6 +45,7 @@ function PortalIcon({ href, size }: { href: string; size: number }) {
   if (href.endsWith("/payments")) return <BankCard2Icon size={size} />;
   if (href.endsWith("/messages")) return <MailIcon size={size} />;
   if (href.endsWith("/content")) return <BookOpenIcon size={size} />;
+  if (href.endsWith("/mock-exams")) return <BadgeCheckIcon size={size} />;
   if (href.endsWith("/leaderboards")) return <AwardIcon size={size} />;
   return <BadgeCheckIcon size={size} />;
 }
@@ -52,6 +54,7 @@ function shortLabel(href: string, label: string) {
   if (href.endsWith("/payments")) return "Payments";
   if (href.endsWith("/messages")) return "Messages";
   if (href.endsWith("/content")) return "Materials";
+  if (href.endsWith("/mock-exams")) return "Mock Exams";
   if (href.endsWith("/leaderboards")) return "Boards";
   if (href.endsWith("/users")) return "Users";
   return label;

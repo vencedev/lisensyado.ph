@@ -1171,6 +1171,7 @@ export class PlannerService implements OnModuleInit {
           scheduledDate: studyPlanItems.scheduledDate,
           targetMinutes: studyPlanItems.targetMinutes,
           completedAt: studyPlanItems.completedAt,
+          completionOverride: studyPlanItems.completionOverride,
           createdAt: studyPlanItems.createdAt,
         })
         .from(studyPlanItems)
@@ -1211,7 +1212,10 @@ export class PlannerService implements OnModuleInit {
         return {
           ...r,
           href: resolved.href,
-          isCompletedLesson: resolved.isCompletedLesson,
+          isCompletedLesson:
+            r.completionOverride === 'incomplete'
+              ? false
+              : resolved.isCompletedLesson,
         };
       })
       .filter((r) => !r.isCompletedLesson);

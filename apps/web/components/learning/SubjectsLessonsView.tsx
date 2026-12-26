@@ -8,6 +8,7 @@ import {
 } from "pulsoicon-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { MathText } from "@/components/content/MathText";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
@@ -144,6 +145,27 @@ function buildFallbackTopics(lessons: LessonViewItem[]): LessonTopicViewItem[] {
   return Array.from(bySubject.values());
 }
 
+function buildModulePath(
+  topicRoots: LessonTopicViewItem[],
+  topicId: string | null,
+  lessonId?: string | null,
+): string {
+  if (!topicId) {
+    return lessonId
+      ? `/modules?lessonId=${encodeURIComponent(lessonId)}`
+      : "/modules";
+  }
+  const path = findTopicPath(topicRoots, topicId);
+  const segments =
+    path.length > 0
+      ? path.map((topic) => encodeURIComponent(topic.id))
+      : [encodeURIComponent(topicId)];
+  if (lessonId) {
+    segments.push(encodeURIComponent(lessonId));
+  }
+  return `/modules/${segments.join("/")}`;
+}
+
 export function SubjectsLessonsView({
   lessons,
   topics,
@@ -152,6 +174,8 @@ export function SubjectsLessonsView({
   previewMode = false,
   programId,
   initialLessonId,
+  initialTopicId,
+  redirectQueryToPath = false,
 }: {
   lessons: LessonViewItem[];
   topics?: LessonTopicViewItem[];
@@ -160,7 +184,10 @@ export function SubjectsLessonsView({
   previewMode?: boolean;
   programId?: string;
   initialLessonId?: string | null;
+  initialTopicId?: string | null;
+  redirectQueryToPath?: boolean;
 }) {
+  const router = useRouter();
   const theme = THEMES.light;
   const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -175,7 +202,7 @@ export function SubjectsLessonsView({
   const initialTopic = initialLesson
     ? findTopic(initialTopicRoots, initialLesson.subjectId) ??
       findTopic(initialTopicRoots, initialLesson.subjectCode)
-    : null;
+    : findTopic(initialTopicRoots, initialTopicId ?? null);
 
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(
     initialTopic?.id ?? null,
@@ -409,19 +436,41 @@ export function SubjectsLessonsView({
       ? orderedLessons[activeLessonIndex + 1]
       : null;
 
-  function openTopic(topic: LessonTopicViewItem) {
-    setSelectedTopicId(topic.id);
+  useEffect(() => {
+    if (!redirectQueryToPath || previewMode || !initialLesson) return;
+    router.replace(
+      buildModulePath(
+        topicRoots,
+        initialTopic?.id ?? null,
+        initialLesson.id,
+      ),
+    );
+  }, [initialLesson, initialTopic, previewMode, redirectQueryToPath, router, topicRoots]);
+
+  function navigateToTopic(topicId: string | null) {
+    setSelectedTopicId(topicId);
     setSelectedLessonId(null);
     setSearchTarget(null);
+    if (!previewMode) {
+      router.push(buildModulePath(topicRoots, topicId));
+    }
+  }
+
+  function openTopic(topic: LessonTopicViewItem) {
+    navigateToTopic(topic.id);
   }
 
   function openLesson(lesson: LessonViewItem) {
     const topic =
       findTopic(topicRoots, lesson.subjectId) ??
       findTopic(topicRoots, lesson.subjectCode);
-    setSelectedTopicId(topic?.id ?? null);
+    const nextTopicId = topic?.id ?? null;
+    setSelectedTopicId(nextTopicId);
     setSelectedLessonId(lesson.id);
     setSearchTarget(null);
+    if (!previewMode) {
+      router.push(buildModulePath(topicRoots, nextTopicId, lesson.id));
+    }
   }
 
   function submitSearch() {
@@ -434,7 +483,7 @@ export function SubjectsLessonsView({
   const searchPanel = (
     <section aria-label="Search Topics and Lessons" className="space-y-3">
       <form
-        className="flex flex-col gap-2 sm:flex-row"
+        className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           submitSearch();
@@ -450,12 +499,12 @@ export function SubjectsLessonsView({
             setSubmittedSearch("");
             setSearchTarget(null);
           }}
-          className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5 text-sm text-ink"
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-canvas px-3 py-2.5 font-sans text-sm text-ink sm:text-base"
         />
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <button
             type="submit"
-            className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white"
+            className="min-h-11 rounded-xl bg-accent px-4 py-2 font-display text-sm font-bold text-white"
           >
             Search
           </button>
@@ -467,7 +516,7 @@ export function SubjectsLessonsView({
                 setSubmittedSearch("");
                 setDebouncedSearch("");
               }}
-              className="rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-semibold text-ink-secondary"
+              className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 py-2 font-display text-sm font-semibold text-ink-secondary"
             >
               Clear
             </button>
@@ -723,10 +772,7 @@ export function SubjectsLessonsView({
       <button
         key={topic.id}
         type="button"
-        onClick={() => {
-          setSelectedTopicId(topic.id);
-          setSelectedLessonId(null);
-        }}
+        onClick={() => navigateToTopic(topic.id)}
         onMouseMove={onCardMove}
         onMouseLeave={onCardLeave}
         style={{
@@ -814,7 +860,7 @@ export function SubjectsLessonsView({
         key={lesson.id}
         type="button"
         aria-pressed={isSelected}
-        onClick={() => setSelectedLessonId(lesson.id)}
+        onClick={() => openLesson(lesson)}
         onMouseMove={onCardMove}
         onMouseLeave={onCardLeave}
         style={{
@@ -988,59 +1034,81 @@ export function SubjectsLessonsView({
     );
   }
 
+  const backLabel = activeLesson
+    ? `Back to ${selectedTopic.name}`
+    : selectedTopic.parentId
+      ? `Back to ${findTopic(topicRoots, selectedTopic.parentId)?.name ?? "parent Topic"}`
+      : "Back to Topics";
+
   return (
     <div ref={workspaceRef} className="mt-6 space-y-5">
       {searchPanel}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex w-full min-w-0 flex-col items-start gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
           <button
             type="button"
             onClick={() => {
               if (activeLesson) {
-                setSelectedLessonId(null);
+                navigateToTopic(selectedTopic.id);
                 return;
               }
-              const parentId = selectedTopic.parentId;
-              setSelectedTopicId(parentId);
-              setSelectedLessonId(null);
+              navigateToTopic(selectedTopic.parentId);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+            aria-label={backLabel}
+            className="inline-flex min-h-11 max-w-full shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 font-display text-sm font-semibold cursor-pointer sm:min-h-0 sm:py-1.5 sm:text-xs"
             style={{ borderColor: theme.border, color: theme.textSecondary }}
           >
             <ArrowLeftIcon size={14} />
-            <span>
-              {activeLesson
-                ? `Back to ${selectedTopic.name}`
-                : selectedTopic.parentId
-                  ? `Back to ${findTopic(topicRoots, selectedTopic.parentId)?.name ?? "parent Topic"}`
-                  : "Back to Topics"}
-            </span>
+            <span className="sm:hidden">Back</span>
+            <span className="hidden sm:inline">{backLabel}</span>
           </button>
-          <nav aria-label="Topic breadcrumb" className="flex items-center gap-1">
+          <nav
+            aria-label="Topic breadcrumb"
+            className="flex w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-1 font-display text-sm sm:w-auto sm:text-xs"
+          >
+            <button
+              type="button"
+              onClick={() => navigateToTopic(null)}
+              className="font-semibold text-ink-secondary hover:text-accent cursor-pointer"
+            >
+              Topics
+            </button>
             {selectedPath.map((topic, index) => (
-              <span key={topic.id} className="flex items-center gap-1">
-                {index > 0 && (
-                  <span aria-hidden="true" className="text-ink-muted">
-                    /
-                  </span>
-                )}
+              <span key={topic.id} className="flex min-w-0 items-center gap-1">
+                <span aria-hidden="true" className="text-ink-muted">
+                  /
+                </span>
                 <button
                   type="button"
-                  aria-current={index === selectedPath.length - 1 ? "page" : undefined}
-                  onClick={() => {
-                    setSelectedTopicId(topic.id);
-                    setSelectedLessonId(null);
-                  }}
-                  className="text-xs font-semibold text-ink-secondary hover:text-accent"
+                  aria-current={
+                    !activeLesson && index === selectedPath.length - 1
+                      ? "page"
+                      : undefined
+                  }
+                  onClick={() => navigateToTopic(topic.id)}
+                  className="min-w-0 break-words text-left font-semibold text-ink-secondary hover:text-accent cursor-pointer"
                 >
                   {topic.name}
                 </button>
               </span>
             ))}
+            {activeLesson && (
+              <span className="flex min-w-0 items-center gap-1">
+                <span aria-hidden="true" className="text-ink-muted">
+                  /
+                </span>
+                <span
+                  aria-current="page"
+                  className="min-w-0 break-words font-bold text-ink"
+                >
+                  <MathText text={activeLesson.title} />
+                </span>
+              </span>
+            )}
           </nav>
         </div>
         <span
-          className="rounded-full px-3 py-1 text-xs font-extrabold"
+          className="self-start rounded-full px-3 py-1 font-display text-xs font-extrabold sm:self-auto"
           style={{ backgroundColor: theme.surfaceSoft, color: theme.accent }}
         >
           {selectedTopic.code} • {topicLessons.length} Lesson

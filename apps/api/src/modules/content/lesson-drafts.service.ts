@@ -7,7 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DRIZZLE_DB } from '../../db/db.module.js';
 import type { Database, DatabaseTransaction } from '../../db/index.js';
@@ -85,44 +85,145 @@ export function assertAssessmentItemProgramScope(
   }
 }
 
+export function assertQuestionBlocksArePublishable(
+  document: Record<string, unknown>,
+  questionsToPublish: ReadonlyArray<{ sourceItemId: string }>,
+): void {
+  const questionKeys = new Set(
+    questionsToPublish.map((question) => question.sourceItemId),
+  );
+  const blocks = Array.isArray(document.blocks) ? document.blocks : [];
+  const issues: string[] = [];
+  let questionNumber = 0;
+
+  for (const raw of blocks) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const block = raw as Record<string, unknown>;
+    if (block.type !== 'question') continue;
+    questionNumber += 1;
+    if (typeof block.questionId === 'string' && block.questionId.trim()) {
+      continue;
+    }
+    const itemKey =
+      typeof block.itemKey === 'string' ? block.itemKey.trim() : '';
+    if (!itemKey || !questionKeys.has(itemKey)) {
+      const missing: string[] = [];
+      const prompt =
+        typeof block.prompt === 'string' ? block.prompt.trim() : '';
+      const answerKey =
+        typeof block.answerKey === 'string' ? block.answerKey.trim() : '';
+      const explanation =
+        typeof block.explanation === 'string' ? block.explanation.trim() : '';
+      const qType = block.questionType;
+      const choices = Array.isArray(block.choices)
+        ? block.choices.map((c) => (typeof c === 'string' ? c.trim() : ''))
+        : [];
+      if (prompt.length < 3) missing.push('Problem (min 3 chars)');
+      if (!answerKey) missing.push('Correct answer');
+      if (explanation.length < 2) missing.push('Explanation (min 2 chars)');
+      if (
+        qType === 'mcq' &&
+        (choices.length < 2 || choices.some((choice) => !choice))
+      ) {
+        missing.push('at least 2 non-empty Choices');
+      }
+      issues.push(
+        missing.length > 0
+          ? `Question #${questionNumber} is missing: ${missing.join(', ')}`
+          : `Question #${questionNumber} has invalid or duplicate question content`,
+      );
+    }
+  }
+
+  if (issues.length > 0) {
+    throw new BadRequestException(
+      `Every lesson question block must include valid question content before publishing. ${issues.join('; ')}.`,
+    );
+  }
+}
+
 export function sanitizePublishedLessonDocument(
   document: Record<string, unknown>,
 ): Record<string, unknown> {
   const blocks = Array.isArray(document.blocks) ? document.blocks : [];
+  const linkedGroups = new Set<string>();
   return {
     ...document,
     blocks: blocks.flatMap((raw) => {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
       const block = raw as Record<string, unknown>;
       if (block.type === 'question') {
-        return [{
-          id: block.id,
-          type: block.type,
-          ...(typeof block.questionId === 'string'
-            ? { questionId: block.questionId }
-            : {}),
-          ...(typeof block.itemKey === 'string'
-            ? { itemKey: block.itemKey }
-            : {}),
-        }];
+        if (typeof block.groupId === 'string') linkedGroups.add(block.groupId);
+        return [
+          {
+            ...(typeof block.groupId === 'string'
+              ? { groupId: block.groupId }
+              : {}),
+            ...(typeof block.assetId === 'string'
+              ? {
+                  assetId: block.assetId,
+                  imageAlt:
+                    typeof block.imageAlt === 'string' ? block.imageAlt : '',
+                  ...(typeof block.imageCaption === 'string'
+                    ? { imageCaption: block.imageCaption }
+                    : {}),
+                }
+              : {}),
+            id: block.id,
+            type: block.type,
+            ...(typeof block.questionId === 'string'
+              ? { questionId: block.questionId }
+              : {}),
+            ...(typeof block.itemKey === 'string'
+              ? { itemKey: block.itemKey }
+              : {}),
+          },
+        ];
       }
       if (block.type === 'flashcard') {
-        return [{
-          id: block.id,
-          type: block.type,
-          ...(typeof block.flashcardId === 'string'
-            ? { flashcardId: block.flashcardId }
-            : {}),
-          ...(typeof block.itemKey === 'string'
-            ? { itemKey: block.itemKey }
-            : {}),
-        }];
+        return [
+          {
+            id: block.id,
+            type: block.type,
+            ...(typeof block.flashcardId === 'string'
+              ? { flashcardId: block.flashcardId }
+              : {}),
+            ...(typeof block.itemKey === 'string'
+              ? { itemKey: block.itemKey }
+              : {}),
+          },
+        ];
       }
       return [block];
     }),
     questions: [],
     flashcards: [],
-    questionGroups: [],
+    // Only the student-facing fields of referenced groups may leave the draft.
+    questionGroups: (Array.isArray(document.questionGroups)
+      ? document.questionGroups
+      : []
+    ).flatMap((raw) => {
+      if (!raw || typeof raw.id !== 'string' || !linkedGroups.has(raw.id))
+        return [];
+      return [
+        {
+          id: raw.id,
+          label: typeof raw.label === 'string' ? raw.label : raw.id,
+          stem: typeof raw.stem === 'string' ? raw.stem : '',
+          ...(typeof raw.image?.assetId === 'string'
+            ? {
+                image: {
+                  assetId: raw.image.assetId,
+                  alt: typeof raw.image.alt === 'string' ? raw.image.alt : '',
+                  ...(typeof raw.image.caption === 'string'
+                    ? { caption: raw.image.caption }
+                    : {}),
+                },
+              }
+            : {}),
+        },
+      ];
+    }),
   };
 }
 
@@ -709,12 +810,18 @@ export class LessonDraftsService {
         'This draft changed in another session. Reload before publishing.',
       );
     }
-    if (!draft.documentObjectKey) {
+    const draftKey = draft.documentObjectKey;
+    if (!draftKey) {
       throw new ConflictException('Save the lesson draft before publishing.');
     }
-    const document = normalizeEmbeddedLessonDocument(
-      await this.readDocument(draft.documentObjectKey),
-    ).document;
+    const normalized = normalizeEmbeddedLessonDocument(
+      await this.readDocument(draftKey),
+    );
+    assertQuestionBlocksArePublishable(
+      normalized.document,
+      normalized.questions,
+    );
+    const document = normalized.document;
     const publishedDocument = sanitizePublishedLessonDocument(document);
     const referencedAssetIds = await this.assertManagedMedia(
       lessonId,
@@ -767,7 +874,22 @@ export class LessonDraftsService {
           .where(eq(lessons.id, lessonId))
           .returning({ id: lessons.id });
         if (!updated) throw new NotFoundException('Lesson not found');
-        await tx.delete(lessonDrafts).where(eq(lessonDrafts.lessonId, lessonId));
+        // A save from another tab can finish while the media is being verified.
+        const [consumed] = await tx
+          .delete(lessonDrafts)
+          .where(
+            and(
+              eq(lessonDrafts.lessonId, lessonId),
+              eq(lessonDrafts.version, version),
+              eq(lessonDrafts.documentObjectKey, draftKey),
+            ),
+          )
+          .returning({ lessonId: lessonDrafts.lessonId });
+        if (!consumed) {
+          throw new ConflictException(
+            'The draft changed during publication. Reload before publishing.',
+          );
+        }
         await tx
           .delete(lessonEditorLocks)
           .where(
@@ -903,6 +1025,15 @@ export class LessonDraftsService {
     const groupById = new Map(
       normalized.questionGroups.map((group) => [group.id, group]),
     );
+    for (const group of groupById.values()) {
+      if (group.image?.assetId) {
+        group.image.url =
+          '/learning/lessons/' +
+          encodeURIComponent(lessonId) +
+          '/assets/' +
+          encodeURIComponent(group.image.assetId);
+      }
+    }
     const questionIds = new Map<string, string>();
     for (const question of normalized.questions) {
       const groupJson = question.groupId
@@ -1122,6 +1253,24 @@ export class LessonDraftsService {
         links.map((link) => ({ lessonId, ...link })),
       );
     }
+    const activeFlashcardIds = links
+      .filter((link) => link.itemType === 'flashcard' && link.flashcardId)
+      .map((link) => link.flashcardId as string);
+    await tx
+      .update(flashcards)
+      .set({ retiredAt: new Date() })
+      .where(
+        activeFlashcardIds.length > 0
+          ? and(
+              eq(flashcards.sourceLessonId, lessonId),
+              isNull(flashcards.retiredAt),
+              notInArray(flashcards.id, activeFlashcardIds),
+            )
+          : and(
+              eq(flashcards.sourceLessonId, lessonId),
+              isNull(flashcards.retiredAt),
+            ),
+      );
   }
 
   private async requireSubject(subjectId: string): Promise<void> {
@@ -1190,6 +1339,21 @@ export class LessonDraftsService {
   ): Promise<string[]> {
     const blocks = Array.isArray(document.blocks) ? document.blocks : [];
     const references = new Map<string, 'image' | 'video' | 'caption'>();
+    function register(id: unknown, type: 'image' | 'video' | 'caption') {
+      if (
+        typeof id !== 'string' ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ||
+        (references.has(id) && references.get(id) !== type)
+      ) {
+        throw new ConflictException('Invalid lesson media reference.');
+      }
+      references.set(id, type);
+    }
+    if (Array.isArray(document.questionGroups)) {
+      for (const group of document.questionGroups) {
+        if (group?.image?.assetId) register(group.image.assetId, 'image');
+      }
+    }
     for (const [index, raw] of blocks.entries()) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
       const block = raw as Record<string, unknown>;
@@ -1203,28 +1367,25 @@ export class LessonDraftsService {
           `Image block ${index + 1} must use a managed uploaded asset.`,
         );
       }
-      if (block.type === 'image' && typeof block.assetId === 'string') {
-        references.set(block.assetId, 'image');
-      }
       if (
-        block.type === 'video' &&
-        (typeof block.assetId !== 'string' ||
-          !block.assetId.trim() ||
-          typeof block.url === 'string')
+        (block.type === 'image' || block.type === 'question') &&
+        block.assetId
       ) {
-        throw new ConflictException(
-          `Video block ${index + 1} must use a managed uploaded asset.`,
-        );
+        register(block.assetId, 'image');
       }
-      if (block.type === 'video' && typeof block.assetId === 'string') {
-        references.set(block.assetId, 'video');
+      if (block.type === 'video') {
+        if (block.assetId) register(block.assetId, 'video');
+        else if (!block.url)
+          throw new ConflictException(
+            'Upload a video or enter a supported video URL.',
+          );
       }
       if (
         block.type === 'video' &&
         typeof block.captionsAssetId === 'string' &&
         block.captionsAssetId.trim()
       ) {
-        references.set(block.captionsAssetId, 'caption');
+        register(block.captionsAssetId, 'caption');
       }
     }
 

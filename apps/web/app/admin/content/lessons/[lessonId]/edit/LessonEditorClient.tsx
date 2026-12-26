@@ -9,7 +9,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { lessonAssetUrl } from "@/lib/lesson-asset";
+import { resolveLessonVideo } from "@/lib/lesson-video";
 import { useRouter } from "next/navigation";
+import { MathText } from "@/components/content/MathText";
+import {
+  mathBlockText,
+  normalizeLessonBlock,
+  normalizeMath,
+} from "@/components/content/math-segments";
 import { EmbeddedLessonReader } from "@/components/learning/EmbeddedLessonReader";
 import type { components } from "@/lib/api.types";
 import { api } from "@/lib/api";
@@ -30,9 +38,11 @@ type BlockType =
   | "columns"
   | "diagram"
   | "question"
-  | "flashcard";
+  | "flashcard"
+  | "toc";
 
 const blockTypes: BlockType[] = [
+  "toc",
   "heading",
   "paragraph",
   "list",
@@ -47,6 +57,11 @@ const blockTypes: BlockType[] = [
   "question",
   "flashcard",
 ];
+
+function blockLabel(type: BlockType): string {
+  if (type === "toc") return "Table of Contents";
+  return type;
+}
 
 function makeBlock(type: BlockType): Block {
   const id = crypto.randomUUID();
@@ -98,7 +113,75 @@ function makeBlock(type: BlockType): Block {
         front: "",
         back: "",
       };
+    case "toc":
+      return {
+        id,
+        type,
+        title: "Table of Contents",
+      };
   }
+}
+
+type QuestionGroupDraft = {
+  id: string;
+  label: string;
+  stem: string;
+  questionIds: string[];
+  image?: {
+    assetId?: string;
+    url?: string;
+    alt: string;
+    caption?: string;
+  };
+};
+
+function collectQuestionGroups(
+  blocks: Block[],
+  settings: QuestionGroupDraft[],
+) {
+  const groups = new Map<string, QuestionGroupDraft>();
+  for (const block of blocks) {
+    if (block.type !== "question") continue;
+    const id = asString(block.groupId).trim();
+    if (!id) continue;
+    let group = groups.get(id);
+    if (!group) {
+      group = {
+        id,
+        label: id,
+        stem: "",
+        ...settings.find((item) => item.id === id),
+        questionIds: [],
+      };
+      groups.set(id, group);
+    }
+    const key = asString(block.itemKey) || asString(block.questionId);
+    if (key) group.questionIds.push(key);
+  }
+  return Array.from(groups.values());
+}
+
+function parseTable(text: string) {
+  try {
+    const value = JSON.parse(text);
+    if (
+      !Array.isArray(value?.headers) ||
+      !Array.isArray(value.rows) ||
+      !value.headers.every((h: unknown) => typeof h === "string") ||
+      !value.rows.every(
+        (row: unknown) =>
+          Array.isArray(row) && row.length === value.headers.length,
+      )
+    )
+      return null;
+    return { headers: value.headers, rows: value.rows };
+  } catch {
+    return null;
+  }
+}
+
+function hasLatexSyntax(text: string) {
+  return /[\\$^_=\u0391-\u03c9]/u.test(text);
 }
 
 function asString(value: unknown): string {
@@ -109,14 +192,34 @@ type DiagramPoint = { x: number; y: number };
 type DiagramShape =
   | { kind: "rect"; index: number; x: number; y: number; width: number; height: number }
   | { kind: "line"; index: number; x1: number; y1: number; x2: number; y2: number }
-  | { kind: "text"; index: number; x: number; y: number; text: string; fontSize: number };
+  | { kind: "text"; index: number; x: number; y: number; text: string; fontSize: number }
+  | { kind: "path"; index: number; points: DiagramPoint[] };
 type DiagramTool =
   | "select"
   | "rectangle-select"
   | "freeform-select"
+  | "pen"
   | "rectangle"
   | "line"
   | "text";
+
+function parsePathPoints(d: string): DiagramPoint[] {
+  if (!/^M[-\d. ,]+(?:L[-\d. ,]+)+$/.test(d.trim())) return [];
+  const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+  const points: DiagramPoint[] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    if (Number.isFinite(nums[i]) && Number.isFinite(nums[i + 1])) {
+      points.push({ x: nums[i], y: nums[i + 1] });
+    }
+  }
+  return points;
+}
+
+function serializePathPoints(points: DiagramPoint[]): string {
+  return points
+    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${Math.round(pt.x)} ${Math.round(pt.y)}`)
+    .join(" ");
+}
 type SelectionGesture = {
   kind: "rectangle" | "freeform";
   start: DiagramPoint;
@@ -166,6 +269,13 @@ function getDiagramShapes(svg: string): DiagramShape[] {
           fontSize: numberAttribute("font-size", 16),
         });
         break;
+      case "path": {
+        const points = parsePathPoints(element.getAttribute("d") ?? "");
+        if (points.length > 0) {
+          shapes.push({ kind: "path", index, points });
+        }
+        break;
+      }
       default:
         break;
     }
@@ -193,6 +303,18 @@ function findDiagramShape(svg: string, point: DiagramPoint): DiagramShape | null
       if (Math.hypot(point.x - shape.x1 - projection * dx, point.y - shape.y1 - projection * dy) <= 12) {
         return shape;
       }
+    } else if (shape.kind === "path") {
+      for (let i = 0; i < shape.points.length; i += 1) {
+        const a = shape.points[i];
+        const b = shape.points[i + 1] ?? a;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const lenSq = dx * dx + dy * dy;
+        const proj = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq));
+        if (Math.hypot(point.x - a.x - proj * dx, point.y - a.y - proj * dy) <= 12) {
+          return shape;
+        }
+      }
     } else {
       const width = shape.text.length * shape.fontSize * 0.6;
       if (
@@ -212,6 +334,14 @@ function getDiagramShapeCenter(shape: DiagramShape): DiagramPoint {
   }
   if (shape.kind === "line") {
     return { x: (shape.x1 + shape.x2) / 2, y: (shape.y1 + shape.y2) / 2 };
+  }
+  if (shape.kind === "path") {
+    const xs = shape.points.map((p) => p.x);
+    const ys = shape.points.map((p) => p.y);
+    return {
+      x: (Math.min(...xs) + Math.max(...xs)) / 2,
+      y: (Math.min(...ys) + Math.max(...ys)) / 2,
+    };
   }
   return {
     x: shape.x + (shape.text.length * shape.fontSize * 0.6) / 2,
@@ -286,6 +416,9 @@ function moveDiagramShapes(
       moveAttribute("y1", dy);
       moveAttribute("x2", dx);
       moveAttribute("y2", dy);
+    } else if (shape.kind === "path") {
+      const moved = shape.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+      element.setAttribute("d", serializePathPoints(moved));
     } else {
       moveAttribute("x", dx);
       moveAttribute("y", dy);
@@ -302,6 +435,12 @@ function offsetDiagramShape(shape: DiagramShape, dx: number, dy: number): Diagra
       y1: shape.y1 + dy,
       x2: shape.x2 + dx,
       y2: shape.y2 + dy,
+    };
+  }
+  if (shape.kind === "path") {
+    return {
+      ...shape,
+      points: shape.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy })),
     };
   }
   return { ...shape, x: shape.x + dx, y: shape.y + dy };
@@ -328,6 +467,7 @@ function DiagramEditor({
   const [label, setLabel] = useState("");
   const [start, setStart] = useState<DiagramPoint | null>(null);
   const [cursor, setCursor] = useState<DiagramPoint | null>(null);
+  const [penPoints, setPenPoints] = useState<DiagramPoint[] | null>(null);
   const [diagramError, setDiagramError] = useState<string | null>(null);
   const [moving, setMoving] = useState<{
     shapes: DiagramShape[];
@@ -403,48 +543,76 @@ function DiagramEditor({
           offsetDiagramShape(shape, moveOffset.x, moveOffset.y),
         )
       : selectedShapes;
-  const toolLabels: Record<DiagramTool, string> = {
-    select: "Select",
-    "rectangle-select": "Rectangle select",
-    "freeform-select": "Freeform select",
-    rectangle: "Rectangle",
-    line: "Line",
-    text: "Text",
-  };
+  const selectionTools: Array<{ id: DiagramTool; label: string }> = [
+    { id: "select", label: "Pointer" },
+    { id: "rectangle-select", label: "Rectangle select" },
+    { id: "freeform-select", label: "Freeform select" },
+  ];
+  const shapeTools: Array<{ id: DiagramTool; label: string }> = [
+    { id: "pen", label: "Pen" },
+    { id: "rectangle", label: "Rectangle" },
+    { id: "line", label: "Line" },
+    { id: "text", label: "Text" },
+  ];
+  const toolButtonClass =
+    "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 aria-pressed:border-indigo-400 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-800";
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            "select",
-            "rectangle-select",
-            "freeform-select",
-            "rectangle",
-            "line",
-            "text",
-          ] as const
-        ).map((item) => (
-          <button
-            key={item}
-            type="button"
-            disabled={disabled}
-            aria-label={toolLabels[item]}
-            aria-pressed={tool === item}
-            onClick={() => setTool(item)}
-            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold capitalize aria-pressed:border-indigo-400 aria-pressed:bg-indigo-50"
-          >
-            {toolLabels[item]}
-          </button>
-        ))}
-        <button
-          type="button"
-          disabled={disabled || selectedShapes.length === 0}
-          aria-label="Delete selected diagram objects"
-          onClick={deleteSelectedShapes}
-          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40"
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div
+          role="group"
+          aria-label="Selection tools"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5"
         >
-          Delete selection
-        </button>
+          <span className="px-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Selection
+          </span>
+          {selectionTools.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={disabled}
+              aria-label={item.label}
+              aria-pressed={tool === item.id}
+              onClick={() => setTool(item.id)}
+              className={toolButtonClass}
+            >
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={disabled || selectedShapes.length === 0}
+            aria-label="Delete selected diagram objects"
+            onClick={deleteSelectedShapes}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-red-700 disabled:opacity-40"
+          >
+            Delete selection
+          </button>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Shapes and drawing tools"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5"
+        >
+          <span className="px-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            Shapes &amp; Draw
+          </span>
+          {shapeTools.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={disabled}
+              aria-label={item.label}
+              aria-pressed={tool === item.id}
+              onClick={() => setTool(item.id)}
+              className={toolButtonClass}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
         {selectedShapes.length > 0 && (
           <span aria-live="polite" className="text-xs text-slate-500">
             {selectedShapes.length}{" "}
@@ -515,6 +683,12 @@ function DiagramEditor({
               );
               return;
             }
+            if (tool === "pen") {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setPenPoints([point]);
+              setCursor(point);
+              return;
+            }
             event.currentTarget.setPointerCapture(event.pointerId);
             setStart(point);
             setCursor(point);
@@ -523,6 +697,17 @@ function DiagramEditor({
             const point = getPoint(event);
             if (!point) return;
             if (moving || start) setCursor(point);
+            if (penPoints) {
+              setCursor(point);
+              setPenPoints((current) => {
+                if (!current) return current;
+                const last = current[current.length - 1];
+                if (last && Math.hypot(point.x - last.x, point.y - last.y) < 3) {
+                  return current;
+                }
+                return [...current, point];
+              });
+            }
             if (selecting) {
               setCursor(point);
               setSelecting((current) => {
@@ -536,6 +721,18 @@ function DiagramEditor({
             }
           }}
           onPointerUp={(event) => {
+            if (penPoints) {
+              const pts =
+                penPoints.length === 1
+                  ? [penPoints[0], { x: penPoints[0].x + 1, y: penPoints[0].y + 1 }]
+                  : penPoints;
+              setPenPoints(null);
+              setCursor(null);
+              insertMarkup(
+                `<path d="${serializePathPoints(pts)}" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`,
+              );
+              return;
+            }
             if (moving) {
               const end = cursor ?? moving.start;
               if (end && (end.x !== moving.start.x || end.y !== moving.start.y)) {
@@ -578,6 +775,7 @@ function DiagramEditor({
           onPointerCancel={() => {
             setStart(null);
             setCursor(null);
+            setPenPoints(null);
             setMoving(null);
             setSelecting(null);
           }}
@@ -590,6 +788,17 @@ function DiagramEditor({
           }}
         >
           <rect width="640" height="360" fill="transparent" />
+          {penPoints && penPoints.length > 0 && (
+            <polyline
+              points={penPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+              fill="none"
+              stroke="#4f46e5"
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pointerEvents="none"
+            />
+          )}
           {start && previewEnd && tool === "rectangle" && (
             <rect
               x={Math.min(start.x, previewEnd.x)}
@@ -662,6 +871,15 @@ function DiagramEditor({
                   strokeWidth="3"
                 />
               )}
+              {shape.kind === "path" && (
+                <polyline
+                  points={shape.points.map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  stroke="#4f46e5"
+                  strokeDasharray="5 4"
+                  strokeWidth="3"
+                />
+              )}
               {shape.kind === "text" && (
                 <>
                   {moving && (
@@ -692,14 +910,16 @@ function DiagramEditor({
       </div>
       <p className="text-[11px] text-slate-500">
         {tool === "select"
-          ? "Click to select one object. Drag it to move; Delete removes selected objects."
+          ? "Pointer: click to select one object. Drag to move; Delete removes selected objects."
           : tool === "rectangle-select"
             ? "Drag a rectangle around object centers to select multiple objects."
             : tool === "freeform-select"
               ? "Draw a loop around object centers to select multiple objects."
-              : tool === "text"
-                ? "Select Text, then click to place a label."
-                : "Drag to draw a rectangle or line."}
+              : tool === "pen"
+                ? "Pen: drag anywhere on the canvas to draw freehand."
+                : tool === "text"
+                  ? "Select Text, then click to place a label."
+                  : "Drag to draw a rectangle or line."}
       </p>
       {diagramError && (
         <p role="alert" className="text-xs text-red-700">
@@ -766,28 +986,34 @@ export default function LessonEditorClient({
   const lockAcquired = lockOverride ?? lockQuery.data?.acquired ?? false;
 
   useEffect(() => {
-    if (!lockAcquired) return;
-    const interval = setInterval(() => {
-      void api
-        .PATCH("/content/lessons/{lessonId}/editor-lock", {
+    if (!lockQuery.data?.acquired) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function renew() {
+      try {
+        const res = await api.PATCH("/content/lessons/{lessonId}/editor-lock", {
           params: { path: { lessonId } },
-        })
-        .then((res) => {
-          const acquired = !res.error && Boolean(res.data?.acquired);
-          setLockOverride(acquired);
-          setLockMessage(
-            acquired
-              ? null
-              : "The edit lock expired or was taken by another editor. Your current changes are read-only.",
-          );
-        })
-        .catch(() => {
-          setLockOverride(false);
-          setLockMessage("Unable to renew the edit lock. Saving is paused.");
         });
-    }, 60_000);
-    return () => clearInterval(interval);
-  }, [lessonId, lockAcquired]);
+        if (stopped) return;
+        if (res.error || !res.data?.acquired) {
+          if (res.response.status >= 500 || res.response.status === 429) throw new Error();
+          setLockOverride(false);
+          setLockMessage("The edit lock expired or belongs to another editor. Copy unsaved changes before reloading.");
+          return;
+        }
+        setLockOverride(null);
+        setLockMessage(null);
+        timer = setTimeout(renew, 60_000);
+      } catch {
+        if (stopped) return;
+        setLockOverride(false);
+        setLockMessage("Saving paused. Retrying the edit lock in 10 seconds.");
+        timer = setTimeout(renew, 10_000);
+      }
+    }
+    timer = setTimeout(renew, 60_000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [lessonId, lockQuery.data?.acquired]);
 
   if (lockQuery.isLoading || draftQuery.isLoading) {
     return <p className="p-8 text-sm text-slate-500">Loading lesson draft…</p>;
@@ -844,6 +1070,15 @@ function LessonEditorForm({
       ? (initialDraft.document.blocks as Block[])
       : [],
   );
+  const [originalBlocks] = useState(() => new Set(blocks));
+  const [questionGroups, setQuestionGroups] = useState<QuestionGroupDraft[]>(
+    Array.isArray(
+      (initialDraft.document as Record<string, unknown>).questionGroups,
+    )
+      ? ((initialDraft.document as Record<string, unknown>)
+          .questionGroups as QuestionGroupDraft[])
+      : [],
+  );
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -851,6 +1086,63 @@ function LessonEditorForm({
   const [dirty, setDirty] = useState(false);
   const [savePaused, setSavePaused] = useState(false);
   const [tableDrafts, setTableDrafts] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  // Asset previews are authorized against the last saved draft.
+  const savedAssetIds = useMemo(() => {
+    const ids = new Set<string>();
+    const doc = draft.document;
+    if (Array.isArray(doc.blocks))
+      for (const item of doc.blocks) {
+        if (item?.assetId) ids.add(item.assetId);
+        if (item?.captionsAssetId) ids.add(item.captionsAssetId);
+      }
+    if (Array.isArray(doc.questionGroups))
+      for (const group of doc.questionGroups) {
+        if (group?.image?.assetId) ids.add(group.image.assetId);
+      }
+    return ids;
+  }, [draft.document]);
+  const linkedGroups = useMemo(
+    () => collectQuestionGroups(blocks, questionGroups),
+    [blocks, questionGroups],
+  );
+  const mediaPending =
+    blocks.some((block) =>
+      [block.assetId, block.captionsAssetId].some(
+        (id) => typeof id === "string" && id && !savedAssetIds.has(id),
+      ),
+    ) ||
+    linkedGroups.some(
+      (group) =>
+        group.image?.assetId && !savedAssetIds.has(group.image.assetId),
+    );
+  const invalidTable = blocks.some(
+    (block) =>
+      block.type === "table" &&
+      tableDrafts[block.id] !== undefined &&
+      !parseTable(tableDrafts[block.id]),
+  );
+  const missingImage = blocks.some(
+    (block) => block.type === "image" && !block.assetId,
+  );
+  const invalidVideo = blocks.some(
+    (block) =>
+      block.type === "video" &&
+      !block.assetId &&
+      !resolveLessonVideo(asString(block.url)),
+  );
+  const blocked =
+    invalidTable || missingImage || invalidVideo || uploading || leaving;
+  useEffect(() => {
+    if (!dirty && !uploading) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, uploading]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const versionRef = useRef(initialDraft.version);
   const editRevisionRef = useRef(0);
@@ -868,26 +1160,55 @@ function LessonEditorForm({
   });
 
   const document = useMemo(
-    () => ({ title: title.trim(), blocks }),
-    [title, blocks],
+    () => ({
+      title: title.trim(),
+      blocks,
+      questionGroups: linkedGroups,
+    }),
+    [title, blocks, linkedGroups],
   );
   const getDraftInput = useCallback((): DraftInput => {
     if (!draft) throw new Error("The lesson draft has not loaded.");
+    // Keep the caret stable while typing and leave untouched shared items alone.
+    const savedTitle = normalizeMath(title);
     return {
       version: versionRef.current,
       subjectId,
-      title,
-      summary,
-      bodyMarkdown,
+      title: savedTitle,
+      summary: normalizeMath(summary),
+      bodyMarkdown: normalizeMath(bodyMarkdown),
       isFreePreview,
       estimatedMinutes,
       sortOrder,
-      document,
+      document: {
+        title: savedTitle.trim(),
+        ...(initialDraft.document.metadata
+          ? { metadata: initialDraft.document.metadata }
+          : {}),
+        questionGroups: document.questionGroups.map((group) => ({
+          ...group,
+          label: normalizeMath(group.label),
+          stem: normalizeMath(group.stem),
+          ...(group.image?.caption
+            ? {
+                image: {
+                  ...group.image,
+                  caption: normalizeMath(group.image.caption),
+                },
+              }
+            : {}),
+        })),
+        blocks: document.blocks.map((block) =>
+          originalBlocks.has(block) ? block : normalizeLessonBlock(block),
+        ),
+      },
     };
   }, [
     bodyMarkdown,
     document,
     draft,
+    originalBlocks,
+    initialDraft.document.metadata,
     estimatedMinutes,
     isFreePreview,
     sortOrder,
@@ -911,6 +1232,7 @@ function LessonEditorForm({
     },
     onSuccess: (value, variables) => {
       setDraft(value);
+      queryClient.setQueryData(["content", "lesson-draft", lessonId], value);
       versionRef.current = value.version;
       if (variables.revision === editRevisionRef.current) {
         setDirty(false);
@@ -931,7 +1253,7 @@ function LessonEditorForm({
   });
 
   useEffect(() => {
-    if (!dirty || !draft || !lockAcquired || saveDraft.isPending || savePaused) return;
+    if (blocked || !dirty || !draft || !lockAcquired || saveDraft.isPending || savePaused) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       saveDraft.mutate({
@@ -943,6 +1265,7 @@ function LessonEditorForm({
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
   }, [
+    blocked,
     bodyMarkdown,
     dirty,
     document,
@@ -962,21 +1285,42 @@ function LessonEditorForm({
   const publish = useMutation({
     mutationFn: async () => {
       if (!draft) throw new Error("The lesson draft has not loaded.");
-      if (dirty || saveDraft.isPending) throw new Error("Wait for autosave before publishing.");
+      if (blocked || dirty || saveDraft.isPending) throw new Error("Wait for autosave before publishing.");
       const res = await api.POST("/content/lessons/{lessonId}/draft/publish", {
         params: { path: { lessonId } },
         body: { version: draft.version, confirmSharedUpdates: true },
       });
-      if (res.error) throw new Error("Unable to publish this lesson.");
+      const responseError: unknown = res.error;
+      if (!res.response.ok) {
+        const message =
+          responseError &&
+          typeof responseError === "object" &&
+          "message" in responseError &&
+          typeof responseError.message === "string"
+            ? responseError.message
+            : "Unable to publish this lesson.";
+        throw new Error(message);
+      }
     },
     onSuccess: async () => {
       setMessage("Lesson published.");
-      await queryClient.invalidateQueries({ queryKey: ["content", "authoring"] });
-      router.push("/admin/content");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["content", "authoring"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["content", "lesson-draft", lessonId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["content", "lesson-document", lessonId],
+        }),
+      ]);
+      router.refresh();
     },
     onError: (error) =>
       setMessage(error instanceof Error ? error.message : "Unable to publish this lesson."),
   });
+
+  const busy = uploading || leaving || publish.isPending;
+  const readOnly = !lockAcquired || busy;
 
   function markDirty() {
     editRevisionRef.current += 1;
@@ -985,7 +1329,29 @@ function LessonEditorForm({
     setMessage("Unsaved changes…");
   }
 
+  const backHref = useMemo(() => {
+    if (!programId) return "/admin/content";
+    const subjects = authoringQuery.data?.subjects ?? [];
+    const byId = new Map(subjects.map((subject) => [subject.id, subject]));
+    const topicIds: string[] = [];
+    const visited = new Set<string>();
+    let cursor: string | null | undefined = subjectId;
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      topicIds.unshift(cursor);
+      cursor = byId.get(cursor)?.parentId ?? null;
+    }
+    const segments = [
+      encodeURIComponent(programId),
+      ...topicIds.map((id) => encodeURIComponent(id)),
+    ];
+    return `/admin/content/${segments.join("/")}`;
+  }, [authoringQuery.data?.subjects, programId, subjectId]);
+
   async function leaveEditor() {
+    if ((blocked && lockAcquired) || publish.isPending || saveDraft.isPending) return;
+    setLeaving(true);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
     try {
       if (dirty) {
         if (!lockAcquired) {
@@ -996,13 +1362,15 @@ function LessonEditorForm({
           revision: editRevisionRef.current,
         });
       }
+      if (!lockAcquired) { router.push(backHref); return; }
       const released = await api.DELETE(
         "/content/lessons/{lessonId}/editor-lock",
         { params: { path: { lessonId } } },
       );
       if (released.error) throw new Error("Unable to release the edit lock.");
-      router.push("/admin/content");
+      router.push(backHref);
     } catch (error) {
+      setLeaving(false);
       setMessage(error instanceof Error ? error.message : "Unable to leave the editor safely.");
     }
   }
@@ -1035,7 +1403,17 @@ function LessonEditorForm({
 
   function appendBlock(type: BlockType) {
     const block = makeBlock(type);
-    setBlocks((current) => [...current, block]);
+    setBlocks((current) => {
+      const activeIndex = activeBlockId
+        ? current.findIndex((item) => item.id === activeBlockId)
+        : -1;
+      if (activeIndex === -1) {
+        return [...current, block];
+      }
+      const next = [...current];
+      next.splice(activeIndex + 1, 0, block);
+      return next;
+    });
     setActiveBlockId(block.id);
     markDirty();
   }
@@ -1050,8 +1428,9 @@ function LessonEditorForm({
     block: Block,
     type: "image" | "video" | "caption",
     file: File | undefined,
+    onUploadedAssetId?: (assetId: string) => void,
   ) {
-    if (!file) return;
+    if (!file || readOnly) return;
     let contentType: components["schemas"]["LessonAssetUploadRequestDto"]["contentType"];
     if (type === "caption") {
       contentType = "text/vtt";
@@ -1073,6 +1452,7 @@ function LessonEditorForm({
       return;
     }
     try {
+      setUploading(true);
       const prepared = await api.POST(
         "/content/lessons/{lessonId}/assets/upload-url",
         {
@@ -1099,36 +1479,97 @@ function LessonEditorForm({
         body: file,
       });
       if (!uploaded.ok) throw new Error("The media upload failed.");
-      const key = type === "caption" ? "captionsAssetId" : "assetId";
-      updateBlock(block.id, key, prepared.data.assetId);
+      if (type === "video") updateBlock(block.id, "url", "");
+      if (onUploadedAssetId) {
+        onUploadedAssetId(prepared.data.assetId);
+      } else {
+        const key = type === "caption" ? "captionsAssetId" : "assetId";
+        updateBlock(block.id, key, prepared.data.assetId);
+      }
       setMessage(`${file.name} uploaded. The draft will save automatically.`);
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Unable to upload this file.",
       );
+    } finally {
+      setUploading(false);
     }
   }
 
+  function upsertQuestionGroup(
+    groupId: string,
+    updater: (current: QuestionGroupDraft) => QuestionGroupDraft,
+  ) {
+    setQuestionGroups((prev) => {
+      const idx = prev.findIndex((g) => g.id === groupId);
+      const base: QuestionGroupDraft =
+        idx >= 0
+          ? prev[idx]
+          : {
+              id: groupId,
+              label: groupId,
+              stem: "",
+              questionIds: [],
+            };
+      const updated = updater(base);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = updated;
+        return next;
+      }
+      return [...prev, updated];
+    });
+    markDirty();
+  }
+
   function renderBlockFields(block: Block) {
-    const field = (key: string, label: string, multiline = false) => (
-      <label key={key} className="block text-xs font-semibold text-slate-600">
-        {label}
-        {multiline ? (
-          <textarea
-            value={asString(block[key])}
-            onChange={(event) => updateBlock(block.id, key, event.target.value)}
-            rows={key === "text" || key === "prompt" || key === "explanation" ? 4 : 2}
-            className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-          />
-        ) : (
-          <input
-            value={asString(block[key])}
-            onChange={(event) => updateBlock(block.id, key, event.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
-          />
-        )}
-      </label>
-    );
+    const field = (key: string, label: string, multiline = false) => {
+      const value = asString(block[key]);
+      const preview =
+        key === "latex" ? mathBlockText(value, block.display !== false) : value;
+      const showPreview =
+        block.type !== "code" &&
+        key !== "alt" && key !== "imageAlt" &&
+        (key === "latex" || hasLatexSyntax(value));
+      return (
+        <div key={key} className="min-w-0">
+          <label className="block text-xs font-semibold text-slate-600">
+            {label}
+            {multiline ? (
+              <textarea
+                value={value}
+                onChange={(event) =>
+                  updateBlock(block.id, key, event.target.value)
+                }
+                rows={
+                  key === "text" || key === "prompt" || key === "explanation"
+                    ? 4
+                    : 2
+                }
+                className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+              />
+            ) : (
+              <input
+                value={value}
+                onChange={(event) =>
+                  updateBlock(block.id, key, event.target.value)
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
+              />
+            )}
+          </label>
+          {showPreview && value.trim() && (
+            <div
+              aria-label={label + " preview"}
+              role="group"
+              className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-sm"
+            >
+              <MathText text={preview} />
+            </div>
+          )}
+        </div>
+      );
+    };
 
     switch (block.type) {
       case "heading":
@@ -1184,21 +1625,30 @@ function LessonEditorForm({
                 Numbered list
               </label>
             )}
-            {(Array.isArray(block.items) ? block.items : Array.isArray(block.columns) ? block.columns : []).map((value, index) => (
-              <textarea
-                key={`${block.id}-${index}`}
-                value={typeof value === "string" ? value : ""}
-                aria-label={`${block.type} item ${index + 1}`}
-                onChange={(event) => {
-                  const key = block.type === "list" ? "items" : "columns";
-                  const values = Array.isArray(block[key]) ? [...(block[key] as unknown[])] : [];
-                  values[index] = event.target.value;
-                  updateBlock(block.id, key, values);
-                }}
-                rows={2}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-              />
-            ))}
+            {(Array.isArray(block.items) ? block.items : Array.isArray(block.columns) ? block.columns : []).map((value, index) => {
+              const textVal = typeof value === "string" ? value : "";
+              return (
+                <div key={`${block.id}-${index}`} className="space-y-1">
+                  <textarea
+                    value={textVal}
+                    aria-label={`${block.type} item ${index + 1}`}
+                    onChange={(event) => {
+                      const key = block.type === "list" ? "items" : "columns";
+                      const values = Array.isArray(block[key]) ? [...(block[key] as unknown[])] : [];
+                      values[index] = event.target.value;
+                      updateBlock(block.id, key, values);
+                    }}
+                    rows={2}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                  />
+                  {hasLatexSyntax(textVal) && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800">
+                      <MathText text={textVal} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {block.type === "list" && (
               <button
                 type="button"
@@ -1218,13 +1668,11 @@ function LessonEditorForm({
               value={tableDrafts[block.id] ?? JSON.stringify({ headers: block.headers ?? [], rows: block.rows ?? [] }, null, 2)}
               onChange={(event) => {
                 setTableDrafts((current) => ({ ...current, [block.id]: event.target.value }));
-                try {
-                  const parsed = JSON.parse(event.target.value) as { headers?: unknown[]; rows?: unknown[][] };
-                  setBlocks((current) => current.map((item) => item.id === block.id ? { ...item, headers: parsed.headers ?? [], rows: parsed.rows ?? [] } : item));
-                  markDirty();
-                } catch {
-                  setMessage("Table JSON is incomplete; fix it before autosave.");
+                const parsed = parseTable(event.target.value);
+                if (parsed) {
+                  setBlocks(current => current.map(item => item.id === block.id ? { ...item, ...parsed } : item));
                 }
+                markDirty();
               }}
               rows={7}
               className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs"
@@ -1239,7 +1687,7 @@ function LessonEditorForm({
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                disabled={!lockAcquired}
+                disabled={readOnly}
                 onChange={(event) => void uploadAssetFile(block, "image", event.target.files?.[0])}
                 className="mt-1 block w-full text-sm"
               />
@@ -1254,27 +1702,64 @@ function LessonEditorForm({
           <div className="space-y-3">
             {field("title", "Video title")}
             <label className="block text-xs font-semibold text-slate-600">
-              Upload MP4 video
+              Custom video URL (HTTPS YouTube, Vimeo, MP4, WebM or Ogg)
               <input
-                type="file"
-                accept="video/mp4,.mp4"
-                disabled={!lockAcquired}
-                onChange={(event) => void uploadAssetFile(block, "video", event.target.files?.[0])}
-                className="mt-1 block w-full text-sm"
+                type="url"
+                value={asString(block.url)}
+                placeholder="https://www.youtube.com/watch?v=... or https://..."
+                onChange={(event) =>
+                  { updateBlock(block.id, "assetId", ""); updateBlock(block.id, "url", event.target.value); }
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900"
               />
             </label>
-            <p className="text-[11px] text-slate-500">{asString(block.assetId) ? `Managed asset: ${asString(block.assetId)}` : "No video uploaded yet. Maximum file size: 2 GiB."}</p>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+              <label className="block text-xs font-semibold text-slate-600">
+                Or upload MP4 video
+                <input
+                  type="file"
+                  accept="video/mp4,.mp4"
+                  disabled={readOnly}
+                  onChange={(event) =>
+                    void uploadAssetFile(block, "video", event.target.files?.[0])
+                  }
+                  className="mt-1 block w-full text-sm"
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                <span>
+                  {asString(block.assetId)
+                    ? `Managed asset: ${asString(block.assetId)} (used instead of custom URL)`
+                    : "No uploaded video yet. Maximum file size: 2 GiB."}
+                </span>
+                {asString(block.assetId) && (
+                  <button
+                    type="button"
+                    onClick={() => updateBlock(block.id, "assetId", "")}
+                    className="font-semibold text-red-700 hover:underline"
+                  >
+                    Clear uploaded video
+                  </button>
+                )}
+              </div>
+            </div>
             <label className="block text-xs font-semibold text-slate-600">
               Optional WebVTT captions
               <input
                 type="file"
                 accept=".vtt,text/vtt"
-                disabled={!lockAcquired}
-                onChange={(event) => void uploadAssetFile(block, "caption", event.target.files?.[0])}
+                disabled={readOnly}
+                onChange={(event) =>
+                  void uploadAssetFile(block, "caption", event.target.files?.[0])
+                }
                 className="mt-1 block w-full text-sm"
               />
             </label>
-            {asString(block.captionsAssetId) && <p className="text-[11px] text-slate-500">Captions asset: {asString(block.captionsAssetId)}</p>}
+            {asString(block.captionsAssetId) && (
+              <p className="text-[11px] text-slate-500">
+                Captions asset: {asString(block.captionsAssetId)}
+              </p>
+            )}
           </div>
         );
       case "diagram":
@@ -1282,45 +1767,276 @@ function LessonEditorForm({
           <div className="space-y-3">
             <DiagramEditor
               value={asString(block.svg)}
-              disabled={!lockAcquired}
+              disabled={readOnly}
               onChange={(svg) => updateBlock(block.id, "svg", svg)}
             />
             {field("alt", "Alternative text")}
             {field("caption", "Caption")}
           </div>
         );
-      case "question":
+      case "question": {
+        const questionType = asString(block.questionType) || "mcq";
+        const groupId = asString(block.groupId).trim();
+        const activeGroup = groupId
+          ? questionGroups.find((g) => g.id === groupId)
+          : undefined;
+        const problemImgUrl = asString(block.assetId)
+          ? lessonAssetUrl(lessonId, asString(block.assetId), true)
+          : "";
+        const groupImgUrl = activeGroup?.image?.assetId
+          ? lessonAssetUrl(lessonId, activeGroup.image.assetId, true)
+          : activeGroup?.image?.url ?? "";
+        const choicesList = Array.isArray(block.choices)
+          ? block.choices.filter((c): c is string => typeof c === "string")
+          : [];
         return (
           <div className="space-y-3">
-            <label className="block text-xs font-semibold text-slate-600">
-              Answer type
-              <select
-                value={asString(block.questionType) || "mcq"}
-                onChange={(event) => updateBlock(block.id, "questionType", event.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-              >
-                <option value="mcq">Multiple choice</option>
-                <option value="numerical">Numerical</option>
-              </select>
-            </label>
-            {field("prompt", "Problem", true)}
-            {block.questionType === "mcq" && (
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-semibold text-slate-600">
-                Choices (one per line)
+                Answer type
+                <select
+                  value={questionType}
+                  onChange={(event) => updateBlock(block.id, "questionType", event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="mcq">Multiple choice</option>
+                  <option value="numerical">Numerical</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                Group ID (reuse across related problems)
+                <input
+                  value={asString(block.groupId)}
+                  list={"groups-"+block.id} placeholder="e.g. G1"
+                  onChange={(event) => updateBlock(block.id, "groupId", event.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-xs font-semibold text-slate-600">
+                <datalist id={"groups-"+block.id}>{linkedGroups.map(g=><option key={g.id} value={g.id}/>)}</datalist>
+                Order in group
+                <input
+                  type="number"
+                  min={1}
+                  value={typeof block.order === "number" ? block.order : ""}
+                  placeholder="1"
+                  onChange={(event) =>
+                    updateBlock(
+                      block.id,
+                      "order",
+                      event.target.value ? Number(event.target.value) : undefined,
+                    )
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+
+            {groupId && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2.5">
+                <p className="text-xs font-bold text-indigo-900">
+                  Shared group settings ({groupId})
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    Group label
+                    <input
+                      value={activeGroup?.label ?? groupId}
+                      onChange={(event) =>
+                        upsertQuestionGroup(groupId, (g) => ({
+                          ...g,
+                          label: event.target.value,
+                        }))
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-normal"
+                    />
+                  </label>
+                  {activeGroup?.image && <label className="block text-xs font-semibold">Shared image alt text
+                    <input className="mt-1 w-full rounded-xl border bg-white p-2" value={activeGroup.image.alt}
+                      onChange={e=>upsertQuestionGroup(groupId,g=>({...g,image:g.image && {...g.image,alt:e.target.value}}))}/>
+                  </label>}
+                </div>
+                <label className="block text-xs font-semibold text-slate-600">
+                  Shared group stem / situation (LaTeX supported)
+                  <textarea
+                    rows={2}
+                    value={activeGroup?.stem ?? ""}
+                    onChange={(event) =>
+                      upsertQuestionGroup(groupId, (g) => ({
+                        ...g,
+                        stem: event.target.value,
+                      }))
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-normal"
+                  />
+                </label>
+                {activeGroup?.image && <label className="block text-xs font-semibold">Shared image caption
+                  <input className="mt-1 w-full rounded-xl border bg-white p-2"
+                    value={activeGroup.image.caption ?? ""}
+                    onChange={e=>upsertQuestionGroup(groupId,g=>({...g,image:g.image && {...g.image,caption:e.target.value}}))}/>
+                </label>}
+                {activeGroup?.image?.caption && <MathText text={activeGroup.image.caption} />}
+                {activeGroup?.stem && <MathText text={activeGroup.stem} />}
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="text-xs font-semibold text-slate-600">
+                    Upload shared group image
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={readOnly}
+                      onChange={(event) =>
+                        void uploadAssetFile(
+                          block,
+                          "image",
+                          event.target.files?.[0],
+                          (assetId) =>
+                            upsertQuestionGroup(groupId, (g) => ({
+                              ...g,
+                              image: {
+                                alt: g.image?.alt ?? g.label ?? groupId,
+                                ...g.image,
+                                assetId,
+                              },
+                            })),
+                        )
+                      }
+                      className="mt-1 block text-xs"
+                    />
+                  </label>
+                  {groupImgUrl && (!activeGroup?.image?.assetId || savedAssetIds.has(activeGroup.image.assetId)) && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={groupImgUrl}
+                      alt={activeGroup?.image?.alt || groupId}
+                      crossOrigin={activeGroup?.image?.assetId ? "use-credentials" : undefined}
+                      className="h-16 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                    />
+                  )}
+                  {groupImgUrl && <button type="button" className="text-xs text-red-700" onClick={()=>upsertQuestionGroup(groupId, g=>({...g, image:undefined}))}>Remove shared image</button>}
+                </div>
+              </div>
+            )}
+
+            {field("prompt", "Problem", true)}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+              <p className="text-xs font-semibold text-slate-700">
+                Attach Problem Image (optional)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Upload image
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={readOnly}
+                    onChange={(event) =>
+                      void uploadAssetFile(block, "image", event.target.files?.[0])
+                    }
+                    className="mt-1 block w-full text-xs"
+                  />
+                </label>
+
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {field("imageAlt", "Image alt text")}
+                {field("imageCaption", "Image caption")}
+              </div>
+              {problemImgUrl && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  {savedAssetIds.has(asString(block.assetId)) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={problemImgUrl}
+                    alt={asString(block.imageAlt) || "Problem attachment"}
+                    crossOrigin="use-credentials"
+                    className="max-h-28 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                  />) : <span>Saving image...</span>}
+                  <button
+                    type="button"
+                    onClick={() => updateBlock(block.id, "assetId", "")}
+                    className="text-xs font-semibold text-red-700 hover:underline"
+                  >
+                    Remove image
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {questionType === "mcq" && (
+              <label className="block text-xs font-semibold text-slate-600">
+                Choices (one per line · LaTeX supported)
                 <textarea
                   value={Array.isArray(block.choices) ? block.choices.join("\n") : ""}
                   onChange={(event) => updateBlock(block.id, "choices", event.target.value.split("\n"))}
                   rows={4}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
                 />
+                {choicesList.some(hasLatexSyntax) && (
+                  <div className="mt-1.5 space-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-normal text-slate-800">
+                    {choicesList.map((choice, idx) => (
+                      <div key={idx}>
+                        <span className="mr-1 font-bold text-slate-500">
+                          {idx + 1}.
+                        </span>
+                        <MathText text={choice} />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </label>
             )}
             {field("answerKey", "Correct answer")}
             {field("explanation", "Explanation", true)}
           </div>
         );
+      }
+      case "toc": {
+        const displayItems = blocks
+          .filter((b) => b.type === "heading" && asString(b.text).trim())
+          .map((b) => ({
+            blockId: b.id,
+            text: asString(b.text).trim(),
+            level: typeof b.level === "number" ? b.level : 2,
+          }));
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div className="flex-1">{field("title", "TOC title")}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              {displayItems.length === 0 ? (
+                <p className="text-slate-500">
+                  Add headings to populate the table of contents automatically.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {displayItems.map((item, idx) => (
+                    <li
+                      key={`${item.blockId ?? idx}`}
+                      className="flex items-center gap-2 text-slate-700"
+                      style={{ paddingLeft: `${Math.max(0, ((item.level ?? 2) - 2) * 12)}px` }}
+                    >
+                      <span className="text-slate-400">•</span>
+                      <MathText text={item.text ?? ""} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        );
+      }
       case "flashcard":
-        return <div className="grid gap-3 sm:grid-cols-2">{field("front", "Front", true)}{field("back", "Back", true)}</div>;
+        return (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field("front", "Front", true)}
+            {field("back", "Back", true)}
+            <p className="text-xs text-slate-500 sm:col-span-2">
+              Use <code>{"\\(...\\)"}</code> for inline math or <code>{"\\[...\\]"}</code> for a separate equation.
+            </p>
+          </div>
+        );
       default:
         return null;
     }
@@ -1331,11 +2047,11 @@ function LessonEditorForm({
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <button type="button" disabled={saveDraft.isPending} onClick={() => void leaveEditor()} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40">
+            <button type="button" disabled={(blocked && lockAcquired) || publish.isPending || saveDraft.isPending} onClick={() => void leaveEditor()} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40">
               ← Content
             </button>
             <div>
-              <p className="text-sm font-bold">{title || "Lesson editor"}</p>
+              <p className="text-sm font-bold"><MathText text={title || "Lesson editor"} /></p>
               <p className="text-xs text-slate-500">
                 {saveDraft.isPending
                   ? "Saving…"
@@ -1347,7 +2063,7 @@ function LessonEditorForm({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {savePaused && lockAcquired && (
+            {savePaused && lockAcquired && !blocked && !saveDraft.isPending && (
               <button
                 type="button"
                 onClick={() => saveDraft.mutate({
@@ -1359,12 +2075,20 @@ function LessonEditorForm({
                 Retry save
               </button>
             )}
-            <button type="button" onClick={() => setPreviewOpen((open) => !open)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">
+            <button type="button" disabled={!previewOpen && (blocked || mediaPending)} onClick={() => setPreviewOpen((open) => !open)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">
               {previewOpen ? "Edit" : "Preview"}
             </button>
             <button
               type="button"
-              disabled={!lockAcquired || dirty || saveDraft.isPending || publish.isPending || !draft}
+              disabled={(blocked && lockAcquired) || publish.isPending || saveDraft.isPending}
+              onClick={() => void leaveEditor()}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              {leaving ? "Closing…" : "Close editor"}
+            </button>
+            <button
+              type="button"
+              disabled={blocked || !lockAcquired || dirty || saveDraft.isPending || publish.isPending || !draft}
               onClick={() => {
                 if (
                   window.confirm(
@@ -1382,7 +2106,11 @@ function LessonEditorForm({
         </div>
       </header>
 
-      {message && <p role="status" className="mx-auto max-w-[1440px] px-4 pt-3 text-sm text-slate-600 sm:px-6">{message}</p>}
+      {invalidTable && <p role="alert" className="p-3 text-sm text-red-700">Fix the table JSON before saving. Provide text headers and matching row lengths.</p>}
+      {missingImage && !uploading && <p role="alert" className="p-3 text-sm text-red-700">Upload an image or remove the empty image block before saving.</p>}
+      {invalidVideo && !uploading && <p role="alert" className="p-3 text-sm text-red-700">Upload a video or enter an HTTPS YouTube, Vimeo or direct MP4, WebM or Ogg link before saving.</p>}
+      {uploading && <p role="status" className="p-3 text-sm">Uploading lesson media...</p>}
+      {message && !busy && <p role="status" className="mx-auto max-w-[1440px] px-4 pt-3 text-sm text-slate-600 sm:px-6">{message}</p>}
       {publish.isError && (
         <p role="alert" className="mx-auto max-w-[1440px] px-4 pt-3 text-sm text-red-700 sm:px-6">
           {publish.error.message}
@@ -1398,27 +2126,28 @@ function LessonEditorForm({
           <EmbeddedLessonReader lessonId={lessonId} programId="" initialDocument={document} previewMode authoringPreview />
         </div>
       ) : (
-        <div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 lg:grid-cols-[220px_minmax(0,1fr)] sm:px-6">
+        <div inert={busy} className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 lg:grid-cols-[220px_minmax(0,1fr)] sm:px-6">
           <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-4 lg:sticky lg:top-24">
             <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">Add a block</p>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
               {blockTypes.map((type) => (
-                <button key={type} type="button" disabled={!lockAcquired} onClick={() => appendBlock(type)} className="rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-semibold capitalize hover:border-indigo-300 hover:bg-indigo-50 disabled:opacity-40">
-                  + {type}
+                <button key={type} type="button" disabled={readOnly} onClick={() => appendBlock(type)} className="rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-semibold capitalize hover:border-indigo-300 hover:bg-indigo-50 disabled:opacity-40">
+                  + {blockLabel(type)}
                 </button>
               ))}
             </div>
             <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
               <label className="block text-xs font-semibold text-slate-600">
                 Short summary
-                <input value={summary} disabled={!lockAcquired} onChange={(event) => { setSummary(event.target.value); markDirty(); }} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
+                <input value={summary} disabled={readOnly} onChange={(event) => { setSummary(event.target.value); markDirty(); }} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
               </label>
+              {hasLatexSyntax(summary) && <div className="overflow-x-auto text-sm"><MathText text={summary} /></div>}
               {authoringQuery.data && (
                 <label className="block text-xs font-semibold text-slate-600">
                   Topic
                   <select
                     value={subjectId}
-                    disabled={!lockAcquired}
+                    disabled={readOnly}
                     onChange={(event) => { setSubjectId(event.target.value); markDirty(); }}
                     className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm"
                   >
@@ -1432,10 +2161,10 @@ function LessonEditorForm({
               )}
               <label className="block text-xs font-semibold text-slate-600">
                 Estimated minutes
-                <input type="number" min={1} max={600} value={estimatedMinutes} disabled={!lockAcquired} onChange={(event) => { setEstimatedMinutes(Number(event.target.value)); markDirty(); }} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
+                <input type="number" min={1} max={600} value={estimatedMinutes} disabled={readOnly} onChange={(event) => { setEstimatedMinutes(Number(event.target.value)); markDirty(); }} className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-sm" />
               </label>
               <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={isFreePreview} disabled={!lockAcquired} onChange={(event) => { setIsFreePreview(event.target.checked); markDirty(); }} />
+                <input type="checkbox" checked={isFreePreview} disabled={readOnly} onChange={(event) => { setIsFreePreview(event.target.checked); markDirty(); }} />
                 Free preview
               </label>
             </div>
@@ -1445,7 +2174,7 @@ function LessonEditorForm({
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
               <input
                 value={title}
-                disabled={!lockAcquired}
+                disabled={readOnly}
                 onChange={(event) => { setTitle(event.target.value); markDirty(); }}
                 aria-label="Lesson title"
                 placeholder="Untitled lesson"
@@ -1453,13 +2182,14 @@ function LessonEditorForm({
               />
               <textarea
                 value={bodyMarkdown}
-                disabled={!lockAcquired}
+                disabled={readOnly}
                 onChange={(event) => { setBodyMarkdown(event.target.value); markDirty(); }}
                 aria-label="Lesson overview"
                 placeholder="Add a short introduction…"
                 rows={2}
                 className="mt-3 w-full resize-y border-0 bg-transparent text-sm leading-6 text-slate-500 outline-none"
               />
+              {hasLatexSyntax(bodyMarkdown) && <div className="mt-2 overflow-x-auto whitespace-pre-wrap text-sm"><MathText text={bodyMarkdown} /></div>}
             </div>
             {blocks.length === 0 && (
               <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
@@ -1481,8 +2211,8 @@ function LessonEditorForm({
                   <div className="flex min-w-0 items-center gap-2">
                     <button
                       type="button"
-                      draggable={lockAcquired}
-                      disabled={!lockAcquired}
+                      draggable={!readOnly}
+                      disabled={readOnly}
                       aria-label={`Drag ${block.type} block`}
                       onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = "move";
@@ -1493,15 +2223,15 @@ function LessonEditorForm({
                     >
                       ⠿
                     </button>
-                    <span className="truncate text-xs font-bold uppercase tracking-wide text-slate-500">{block.type}</span>
+                    <span className="truncate text-xs font-bold uppercase tracking-wide text-slate-500">{blockLabel(block.type as BlockType)}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    <button type="button" aria-label="Move block up" disabled={!lockAcquired || index === 0} onClick={() => moveByOffset(block.id, -1)} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30">↑</button>
-                    <button type="button" aria-label="Move block down" disabled={!lockAcquired || index === blocks.length - 1} onClick={() => moveByOffset(block.id, 1)} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30">↓</button>
-                    <button type="button" aria-label={`Remove ${block.type} block`} disabled={!lockAcquired} onClick={() => removeBlock(block.id)} className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-30">Remove</button>
+                    <button type="button" aria-label="Move block up" disabled={readOnly || index === 0} onClick={() => moveByOffset(block.id, -1)} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30">↑</button>
+                    <button type="button" aria-label="Move block down" disabled={readOnly || index === blocks.length - 1} onClick={() => moveByOffset(block.id, 1)} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30">↓</button>
+                    <button type="button" aria-label={`Remove ${block.type} block`} disabled={readOnly} onClick={() => removeBlock(block.id)} className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-30">Remove</button>
                   </div>
                 </div>
-                <fieldset disabled={!lockAcquired} className="space-y-3">
+                <fieldset disabled={readOnly} className="space-y-3">
                   {renderBlockFields(block)}
                 </fieldset>
               </article>

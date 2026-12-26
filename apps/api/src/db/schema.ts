@@ -521,7 +521,7 @@ export type QuestionGroupSnapshot = {
   answerSource?: string;
   stem: string;
   diagram?: { svg: string; alt: string; caption?: string };
-  image?: { url: string; alt: string; caption?: string };
+  image?: { assetId?: string; url: string; alt: string; caption?: string };
   table?: { headers: unknown[]; rows: unknown[][] };
 };
 

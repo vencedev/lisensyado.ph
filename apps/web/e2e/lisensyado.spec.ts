@@ -1080,6 +1080,8 @@ test.describe("Lisensyado E2E journeys", () => {
           fullName: "Reader Test",
           role: "reviewee",
         };
+      } else if (pathname === "/auth/portal-access") {
+        data = { capabilities: [], staffRoles: [] };
       } else if (pathname === "/programs/registrations") {
         data = [
           {
@@ -1154,6 +1156,16 @@ test.describe("Lisensyado E2E journeys", () => {
               type: "paragraph",
               text: "First topic paragraph.",
             },
+            {
+              id: "inline-question-block",
+              type: "question",
+              itemKey: "inline-question",
+            },
+            {
+              id: "inline-flashcard-block",
+              type: "flashcard",
+              itemKey: "inline-flashcard",
+            },
             { id: "second-topic", type: "heading", level: 2, text: "Second Topic" },
             {
               id: "second-paragraph",
@@ -1162,6 +1174,32 @@ test.describe("Lisensyado E2E journeys", () => {
             },
           ],
         };
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson/inline-questions"
+      ) {
+        data = [
+          {
+            id: "inline-question-id",
+            sourceItemId: "inline-question",
+            prompt: "Who is me?",
+            type: "mcq",
+            choices: ["a. you", "b. me", "c. they", "d. vence"],
+          },
+        ];
+      } else if (
+        pathname === "/learning/lessons/reader-test-lesson/flashcards"
+      ) {
+        data = [
+          {
+            id: "inline-flashcard-id",
+            sourceItemId: "inline-flashcard",
+            subjectCode: "STR",
+            front: "Hidden card front",
+            back: "Hidden card back",
+            isFreePreview: true,
+            activated: false,
+          },
+        ];
       } else if (
         pathname === "/learning/lessons/reader-test-lesson-2/document"
       ) {
@@ -1209,6 +1247,7 @@ test.describe("Lisensyado E2E journeys", () => {
       });
     });
 
+    await page.setViewportSize({ width: 517, height: 900 });
     await page.goto("/modules");
     await page.getByRole("button", { name: /MSTE/ }).first().click();
     await page.getByRole("button", { name: /Structures/ }).click();
@@ -1229,10 +1268,38 @@ test.describe("Lisensyado E2E journeys", () => {
     ).toHaveCount(0);
 
     await page.getByRole("button", { name: /Beam Basics/ }).click();
+    const searchPanel = page.getByRole("region", {
+      name: "Search Topics and Lessons",
+    });
+    const searchInput = searchPanel.getByRole("searchbox", {
+      name: "Search Topics, lessons, and content",
+    });
+    const searchButton = searchPanel.getByRole("button", {
+      name: "Search",
+      exact: true,
+    });
+    await expect(searchInput).toBeVisible();
+    await expect(searchButton).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Topic breadcrumb" }),
+    ).toBeVisible();
     const reader = page.getByRole("region", {
       name: "Embedded lesson document",
     });
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    const documentWidth = await page
+      .locator("html")
+      .evaluate((element) => element.scrollWidth);
+    expect(documentWidth).toBeLessThanOrEqual(viewportWidth);
     await expect(reader).toContainText("First topic paragraph.");
+    await expect(reader.getByText("Who is me?", { exact: true })).toHaveCount(0);
+    await expect(reader.getByText("vence", { exact: true })).toHaveCount(0);
+    await expect(
+      reader.getByRole("button", { name: /Flashcard ·/ }),
+    ).toHaveCount(0);
+    await expect(
+      reader.getByRole("region", { name: "Lesson flashcards activation" }),
+    ).toContainText("0 of 1 active in your Flash Cards deck.");
     await page.getByRole("button", { name: "Back to Structures" }).click();
     await page.getByRole("button", { name: /Shear Design/ }).click();
     await expect(reader).toContainText("Shear design content.");
@@ -2259,8 +2326,39 @@ test.describe("Lisensyado E2E journeys", () => {
     const practiceExplanation = String.raw`Use \(\arctan(3/4)\) to find the angle.`;
     const flashcardAnswer = String.raw`\((1+i)^n\) — converts present worth \(P\) to future worth \(F\) after \(n\) periods.`;
 
+    const question = {
+      id: "latex-test-question",
+      subjectId: "topic-mste",
+      subjectCode: "MSTE",
+      sourceLessonId: "latex-test-lesson",
+      lessonTitle: "Compound Interest",
+      tags: [],
+      type: "mcq",
+      prompt: practicePrompt,
+      choices: [
+        String.raw`\(36.87^\circ\)`,
+        "35 degrees",
+        "40 degrees",
+        "45 degrees",
+      ],
+    };
     await page.route("http://localhost:4000/**", async (route) => {
       const { pathname } = new URL(route.request().url());
+      if (
+        pathname === "/learning/practice/attempts" &&
+        route.request().method() === "POST"
+      ) {
+        await route.fulfill({
+          json: {
+            id: "math-attempt",
+            status: "in_progress",
+            timed: false,
+            sourceTitle: "Random Practice",
+            questions: [{ ...question, questionId: question.id }],
+          },
+        });
+        return;
+      }
       const data =
         pathname === "/auth/me"
           ? {
@@ -2274,59 +2372,60 @@ test.describe("Lisensyado E2E journeys", () => {
             }
           : pathname === "/auth/portal-access"
             ? { capabilities: [], staffRoles: [] }
-          : pathname === "/programs/registrations"
-            ? [
-                {
-                  programId: "latex-test-program",
-                  code: "CE",
-                  name: "Civil Engineering",
-                },
-              ]
-            : pathname === "/learning/programs/latex-test-program/overview"
-              ? {
-                  lessons: [
-                    {
-                      id: "latex-test-lesson",
-                      subjectCode: "MSTE",
-                      title: "Compound Interest",
-                      summary: String.raw`Apply the \(F/P\) factor.`,
-                      bodyMarkdown: String.raw`Equivalent value: \[F = P(1+i)^n\]`,
-                      isFreePreview: true,
-                      locked: false,
-                      completed: false,
-                    },
-                  ],
-                  practiceQuestions: [
-                    {
-                      id: "latex-test-question",
-                      subjectCode: "MSTE",
-                      type: "mcq",
-                      prompt: practicePrompt,
-                      choices: [
-                        String.raw`\(36.87^\circ\)`,
-                        "35 degrees",
-                        "40 degrees",
-                        "45 degrees",
-                      ],
-                    },
-                  ],
-                  flashcards: [
-                    {
-                      id: "latex-test-card",
-                      subjectCode: "MSTE",
-                      front: String.raw`Compound Amount Factor \((F/P, i, n)\)`,
-                      back: flashcardAnswer,
-                      lastRating: null,
-                    },
-                  ],
-                }
-              : pathname === "/learning/practice/check"
+            : pathname === "/programs/registrations"
+              ? [
+                  {
+                    programId: "latex-test-program",
+                    code: "CE",
+                    name: "Civil Engineering",
+                  },
+                ]
+              : pathname === "/learning/programs/latex-test-program/overview"
                 ? {
-                    correct: false,
-                    correctAnswer: String.raw`\(36.87^\circ\)`,
-                    explanation: practiceExplanation,
+                    topics: [
+                      {
+                        id: "topic-mste",
+                        parentId: null,
+                        code: "MSTE",
+                        name: "Mathematics",
+                        description: "",
+                        sortOrder: 0,
+                        children: [],
+                      },
+                    ],
+                    lessons: [
+                      {
+                        id: "latex-test-lesson",
+                        subjectId: "topic-mste",
+                        materials: [],
+                        subjectCode: "MSTE",
+                        title: "Compound Interest",
+                        summary: String.raw`Apply the \(F/P\) factor.`,
+                        bodyMarkdown: String.raw`Equivalent value: \[F = P(1+i)^n\]`,
+                        isFreePreview: true,
+                        locked: false,
+                        completed: false,
+                      },
+                    ],
+                    practiceQuestions: [question],
+                    flashcards: [
+                      {
+                        id: "latex-test-card",
+                        subjectId: "topic-mste",
+                        subjectCode: "MSTE",
+                        front: String.raw`Compound Amount Factor \((F/P, i, n)\)`,
+                        back: flashcardAnswer + "\n\\sum F_x = 0 \\sum F_y = 0",
+                        lastRating: null,
+                      },
+                    ],
                   }
-                : [];
+                : pathname === "/learning/practice/check"
+                  ? {
+                      correct: false,
+                      correctAnswer: String.raw`\(36.87^\circ\)`,
+                      explanation: practiceExplanation,
+                    }
+                  : [];
 
       await route.fulfill({
         status: 200,
@@ -2343,10 +2442,17 @@ test.describe("Lisensyado E2E journeys", () => {
       .click();
 
     const renderedFormulas = page.locator(".flip-back-body .katex");
-    await expect(renderedFormulas).toHaveCount(4);
+    await expect(renderedFormulas).toHaveCount(5);
+    await expect(renderedFormulas.last().locator(".katex-html")).toContainText(
+      "∑",
+    );
     await expect(renderedFormulas.first()).toBeVisible();
 
-    await page.goto("/practice");
+    await page.goto("/practice?lessonId=latex-test-lesson");
+    await page
+      .getByRole("button", { name: /Generate Random Practice \(1\)/i })
+      .click();
+    await page.getByRole("button", { name: "Start normal practice" }).click();
     await expect(page.locator(".katex")).toHaveCount(2);
     await page
       .locator("button")
@@ -2361,6 +2467,10 @@ test.describe("Lisensyado E2E journeys", () => {
 
     await page.goto("/learn/latex-test-program?tab=lessons");
     await page.getByRole("button", { name: /MSTE/ }).first().click();
+    await page
+      .getByRole("button", { name: /Compound Interest/ })
+      .first()
+      .click();
     await expect(page.locator(".katex")).toHaveCount(2);
     await expect(page.locator(".katex-display")).toHaveCount(1);
   });
@@ -4342,6 +4452,7 @@ test.describe("Lisensyado E2E journeys", () => {
     attemptSubmitted = false;
     attemptQuestions = questions;
     activeExpiresAt = "";
+    await page.setViewportSize({ width: 837, height: 844 });
     await page.goto("/practice");
     await page.getByRole("button", { name: /MSTE Mathematics/ }).click();
     await expect(topicDialog).toBeVisible();
@@ -4353,6 +4464,31 @@ test.describe("Lisensyado E2E journeys", () => {
       .fill("1");
     await topicDialog.getByRole("button", { name: "Close" }).click();
 
+    await expect(
+      page.getByRole("heading", { name: "Practice Center" }),
+    ).toHaveCount(0);
+    const randomPracticeRegion = page.getByRole("region", {
+      name: "Random practice generator",
+    });
+    const questionSourceFilter = randomPracticeRegion.getByRole("group", {
+      name: "Filter question source",
+    });
+    await expect(questionSourceFilter).toBeVisible();
+    const clearButton = randomPracticeRegion.getByRole("button", {
+      name: "Clear",
+      exact: true,
+    });
+    const filterBox = await questionSourceFilter.boundingBox();
+    const clearBox = await clearButton.boundingBox();
+    expect(filterBox?.y).toBeLessThan(
+      (clearBox?.y ?? 0) + (clearBox?.height ?? 0),
+    );
+    expect((filterBox?.y ?? 0) + (filterBox?.height ?? 0)).toBeGreaterThan(
+      clearBox?.y ?? 0,
+    );
+    expect(filterBox?.x).toBeGreaterThan(
+      (clearBox?.x ?? 0) + (clearBox?.width ?? 0),
+    );
     await page
       .getByRole("button", { name: /Past Board Exams Only/i })
       .click();

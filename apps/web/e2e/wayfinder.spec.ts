@@ -118,6 +118,7 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
   let updatedPlanner: components["schemas"]["StudyPlannerDto"] = planner;
   const scheduleRequests: Array<{ startDate: string; endDate: string }> = [];
   let setupRequest: { dailyMinutes: number } | null = null;
+  let failNextToggle = false;
   let submittedAnswers: Array<{ questionId: string; answer: string }> = [];
   let subscriptions: components["schemas"]["SubscriptionDto"][] = [
     {
@@ -209,6 +210,34 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
         (item) =>
           item.scheduledDate >= startDate && item.scheduledDate <= endDate,
       );
+    } else if (
+      pathname === "/planner/items/plan-item-2/toggle" &&
+      request.method() === "PATCH"
+    ) {
+      if (failNextToggle) {
+        failNextToggle = false;
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Toggle failed" }),
+        });
+        return;
+      }
+      const item = updatedPlanner.schedule.find(
+        (candidate) => candidate.id === "plan-item-2",
+      );
+      if (!item) throw new Error("Practice plan item is missing from fixture");
+      const updatedItem = {
+        ...item,
+        completedAt: item.completedAt ? null : "2026-03-18T03:00:00.000Z",
+      };
+      updatedPlanner = {
+        ...updatedPlanner,
+        schedule: updatedPlanner.schedule.map((candidate) =>
+          candidate.id === updatedItem.id ? updatedItem : candidate,
+        ),
+      };
+      body = updatedItem;
     } else if (pathname === "/learning/practice/diagnostics/latest") {
       body = latestAttempt;
     } else if (
@@ -340,7 +369,7 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     .click();
   await expect(studyPlanPrompt).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Study Planner" }),
+    page.getByRole("heading", { name: "Study Planner", exact: true }),
   ).toBeVisible();
   for (const stepNumber of ["02", "03", "04"]) {
     await expect(page.getByText(stepNumber, { exact: true })).toHaveCount(0);
@@ -441,8 +470,22 @@ test("Study Planner completes setup, diagnostic, report, and adaptive schedule",
     'section[aria-labelledby="study-planner-schedule-title"] article',
   );
   await expect(dayAgenda.getByText("Lesson 1", { exact: true })).toBeVisible();
+  const practiceTask = dayAgenda.filter({
+    hasText: "Practice Problems: Lesson 1",
+  });
+  await expect(practiceTask).toContainText("Practice Problems: Lesson 1");
+  await practiceTask.getByRole("button", { name: "Mark done" }).click();
+  await expect(practiceTask.getByText("✓ Done")).toBeVisible();
+  await practiceTask.getByRole("button", { name: "Undo" }).click();
+  await expect(practiceTask.getByRole("button", { name: "Mark done" })).toBeVisible();
+
+  await practiceTask.getByRole("button", { name: "Mark done" }).click();
+  await expect(practiceTask.getByRole("button", { name: "Undo" })).toBeVisible();
+  failNextToggle = true;
+  await practiceTask.getByRole("button", { name: "Undo" }).click();
+  await expect(practiceTask.getByText("✓ Done")).toBeVisible();
   await expect(
-    dayAgenda.getByText("Practice Problems: Lesson 1", { exact: true }),
+    page.getByRole("alert").filter({ hasText: "Unable to update scheduled activity" }),
   ).toBeVisible();
   await expect(page.getByText("Flashcards: Lesson 1")).toBeVisible();
   await expect(

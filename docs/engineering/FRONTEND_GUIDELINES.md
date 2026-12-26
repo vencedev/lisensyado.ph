@@ -55,6 +55,7 @@ Every data-driven view should handle loading, empty, error, and success states. 
 - All text involving math, formulas, equations, variables, Greek symbols, subscripts, or technical notation must use LaTeX (`\(...\)` inline, `\[...\]` display) in stored content, API payloads, prompts, and UI copy.
 - Always render math-capable text (lesson titles, summaries, prompts, choices, explanations, flashcards, recommendations, trail entries, exam titles, and table cells) with `<MathText>` (`apps/web/components/content/MathText.tsx`) rather than plain JSX strings.
 - Standalone HTML previews must use KaTeX auto-render configured for `\[...\]`, `\(...\)`, and `$$...$$`.
+- The lesson editor uses `normalizeMath` from `components/content/math-segments.ts` on save. `MathText` uses the same detection for existing undelimited formulas. Use explicit delimiters for ambiguous text such as a single Latin variable, complex expressions, or multiword units. Keep code and numerical grading keys literal.
 
 ## Testing
 
